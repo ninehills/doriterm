@@ -13,7 +13,7 @@ test("pasting the whole install line opens the mesh invite it carries", async ({
     await page.addInitScript(() => localStorage.removeItem("doriface.connection"));
     await page.goto("/pair");
     await expect(page.getByRole("heading", { name: "Join a mesh" })).toBeVisible({ timeout: 15_000 });
-    const line = `curl -fsSL https://get.doriterm.com | DORIFACE_JOIN='<${link}>' sh`;
+    const line = `curl -fsSL https://dori.ninehills.tech | DORIFACE_JOIN='<${link}>' sh`;
     await page.getByLabel("Invite link or code").fill(line);
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Join this mesh", exact: true })).toBeVisible({ timeout: 30_000 });

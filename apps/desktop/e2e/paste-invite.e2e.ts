@@ -10,7 +10,7 @@ import { launchOptions } from "./launch.ts";
 
 const signPub = new Uint8Array(32).map((_, index) => (index * 37 + 11) % 256);
 const INVITE = buildPairingUrl({
-  webOrigin: "https://app.doriterm.com",
+  webOrigin: "https://dori.ninehills.tech",
   hostId: hostIdOf(signPub),
   noiseStaticPub: new Uint8Array(32).map((_, index) => (index * 53 + 7) % 256),
   signPub,

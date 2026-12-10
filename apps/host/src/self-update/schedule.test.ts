@@ -34,7 +34,7 @@ test("the service checks five minutes after start, then every six hours with jit
   const runs: (() => void)[] = [];
   const outcomes: (UpdateOutcome | Error)[] = [
     { kind: "held", version: "0.1.17", rollout: 10 },
-    new Error("get.doriterm.com answered HTTP 503"),
+    new Error("dori.ninehills.tech answered HTTP 503"),
     { kind: "updated", version: "0.1.17" },
   ];
   const logged: string[] = [];
@@ -64,7 +64,7 @@ test("the service checks five minutes after start, then every six hours with jit
   expect(timers).toEqual([FIRST_CHECK_MS, CHECK_EVERY_MS + 15 * 60 * 1000, CHECK_EVERY_MS + 15 * 60 * 1000]);
   expect(logged).toEqual([
     "doriface-host 0.1.17 is rolling out to 10% of hosts, not yet this one",
-    "self-update: get.doriterm.com answered HTTP 503",
+    "self-update: dori.ninehills.tech answered HTTP 503",
     "doriface-host 0.1.17 is installed; restarting into it",
   ]);
   expect(updated).toEqual(["0.1.17"]);

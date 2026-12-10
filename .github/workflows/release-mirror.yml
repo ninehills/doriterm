@@ -1,6 +1,6 @@
 name: Mirror a release
 
-# The one mirror job (#1969, docs/releasing.md): copies a release into the release bucket behind get.doriterm.com (or
+# The one mirror job (#1969, docs/releasing.md): copies a release into the release bucket behind dori.ninehills.tech (or
 # its staging copy), moves its channel (stable, or beta for a prerelease tag) and probes the origin. release.yml calls it
 # after Publish (production) and after the smoke of a manual draft (staging); a tag's draft is signed before Publish by
 # release.yml's own sign job, not here (#2297). Run by hand, it mirrors a release that is
@@ -56,7 +56,7 @@ jobs:
       # null, and null == false in GitHub's loose equality: compare its JSON text instead, which tells them apart.
       REQUIRE_PUBLISHED: ${{ toJSON(inputs.published) != 'false' }}
       BUCKET: ${{ inputs.target == 'production' && 'doriterm-releases' || 'doriterm-releases-staging' }}
-      ORIGIN: ${{ inputs.target == 'production' && 'https://get.doriterm.com' || 'https://staging.get.doriterm.com' }}
+      ORIGIN: ${{ inputs.target == 'production' && 'https://dori.ninehills.tech' || 'https://staging.dori.ninehills.tech' }}
       ROLLOUT: ${{ vars.RELEASE_ROLLOUT_PERCENT || '100' }}
       MINIMUM: ${{ vars.RELEASE_MINIMUM_VERSION }}
     steps:

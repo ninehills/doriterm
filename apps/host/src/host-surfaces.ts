@@ -114,6 +114,7 @@ export function ownerSurfaces({
             open: (agent) => e2ee.hostMesh.pairDevice(agent),
             agentWaiting: () => e2ee.hostMesh.pending.list().some((waiting) => waiting.kind === "agent"),
             relayUrl: options.relay?.url ?? DEFAULT_RELAY_URL,
+            webOrigin: options.webOrigin,
           }),
     // The app's own host joins another host's mesh as a machine: `mesh join --yes` with a one-line invite (#3416).
     meshJoin:

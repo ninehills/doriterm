@@ -24,7 +24,7 @@ const FEED_LINE = new RegExp(
 );
 
 /**
- * GitHub's latest release feed as get.doriterm.com serves it before a channel's first mirror (#1969): every file it
+ * GitHub's latest release feed as dori.ninehills.tech serves it before a channel's first mirror (#1969): every file it
  * names becomes its absolute GitHub Releases URL, which electron-updater's generic provider downloads as given. The
  * feed must consist only of the line shapes electron-builder writes, name one version and only plain release file
  * names, else it is refused (null). No stagingPercentage is

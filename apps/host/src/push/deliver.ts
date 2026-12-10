@@ -6,24 +6,28 @@ import { encryptPushPayload, type VapidKey, vapidAuthorization } from "./web-pus
  * (WNS), plus doriface's push bridge, which forwards the same ciphertext to the iOS and Android apps through APNs and
  * FCM (#705). The host posts only to these over https, so a paired device cannot point it at another server.
  */
-const PUSH_SERVICES = [
+export const DEFAULT_PUSH_SERVICES: readonly string[] = [
   "fcm.googleapis.com",
   "push.services.mozilla.com",
   "push.apple.com",
   "notify.windows.com",
-  "push-doriface.omo.dev",
+  "dori.ninehills.tech",
 ];
 
 /**
  * `extraOrigins` is for tests: a private push service the host may also post to (`--push-test-origin`). Port 0
  * stands for any port on that scheme and host, so a test service can bind a free port of its own.
  */
-export function pushEndpointAllowed(endpoint: string, extraOrigins: readonly string[] = []): boolean {
+export function pushEndpointAllowed(
+  endpoint: string,
+  extraOrigins: readonly string[] = [],
+  allowedServices: readonly string[] = DEFAULT_PUSH_SERVICES,
+): boolean {
   if (!URL.canParse(endpoint)) return false;
   const url = new URL(endpoint);
   if (extraOrigins.some((origin) => sameTestOrigin(origin, url))) return true;
   if (url.protocol !== "https:" || url.username !== "" || url.password !== "" || url.port !== "") return false;
-  return PUSH_SERVICES.some((service) => url.hostname === service || url.hostname.endsWith(`.${service}`));
+  return allowedServices.some((service) => url.hostname === service || url.hostname.endsWith(`.${service}`));
 }
 
 function sameTestOrigin(origin: string, url: URL): boolean {

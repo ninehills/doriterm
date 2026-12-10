@@ -7,9 +7,8 @@ import { switchConnectTab } from "./connect-tabs.ts";
 
 test.use({ serviceWorkers: "block" });
 
-const DEV_BUILD = process.env["E2E_WEB_MODE"] === "development";
 // Any port: a session's second and third sockets dial the relay's other HTTPS ports (#1418).
-const PRODUCTION = /^wss:\/\/relay-doriface\.omo\.dev(:\d+)?\//;
+const PRODUCTION = /^wss:\/\/dori\.ninehills\.tech(:\d+)?\//;
 const CUSTOM = /^wss:\/\/relay\.custom\.invalid(:\d+)?\//;
 const DIRECT = "ws://192.168.1.20:7767";
 
@@ -33,9 +32,7 @@ test("Settings > This device has no Direct address and shows the relay with no f
   await saveRelayLink(page);
   await page.goto("/settings");
   await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "This device" }).click();
-  await expect(
-    page.getByText(DEV_BUILD ? "relay.custom.invalid" : "relay-doriface.omo.dev", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("relay.custom.invalid", { exact: true })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Direct address" })).toHaveCount(0);
   await expect(page.getByText("Direct address")).toHaveCount(0);
   await expect(page.getByText(DIRECT)).toHaveCount(0);

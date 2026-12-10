@@ -1,6 +1,6 @@
 # Releasing and the download host
 
-Doriterm publishes every release on GitHub Releases and serves it from `get.doriterm.com` (#1969). GitHub Releases
+Doriterm publishes every release on GitHub Releases and serves it from `dori.ninehills.tech` (#1969). GitHub Releases
 stays the source of truth: the mirror copies a published release into a private R2 bucket, and the Worker in
 `apps/get` answers from that bucket, falling back to GitHub for any file that is not there.
 
@@ -8,7 +8,7 @@ stays the source of truth: the mirror copies a published release into a private 
 
 `release.yml` builds a `vX.Y.Z` tag into a draft, smoke-tests the draft on Linux, macOS and Windows, signs the draft's
 `SHA256SUMS.txt` (the `Sign the draft's checksums` job, in the `release-mirror-staging` environment, which attaches
-`SHA256SUMS.txt.sig` to the draft), publishes it, and then runs the `Mirror to get.doriterm.com` job. Publish waits for
+`SHA256SUMS.txt.sig` to the draft), publishes it, and then runs the `Mirror to dori.ninehills.tech` job. Publish waits for
 the sign job and refuses a draft without `SHA256SUMS.txt.sig`, so no release is ever public unsigned (#2297); install.sh
 refuses a release from v0.1.18 on that has no signature. If the sign job fails, re-run it; the draft stays a draft.
 
@@ -30,11 +30,11 @@ A tag with a prerelease suffix (`v0.2.0-rc.1`) goes to the `beta` channel, any o
 stable when stable is newer. The repository variable `RELEASE_ROLLOUT_PERCENT` sets the first rollout (default 100) and
 `RELEASE_MINIMUM_VERSION` the lowest version that can update itself to this one.
 
-A failure anywhere leaves the previous pointer in place: get.doriterm.com keeps offering the previous version,
+A failure anywhere leaves the previous pointer in place: dori.ninehills.tech keeps offering the previous version,
 `/v/<new version>/` redirects to GitHub, and the GitHub release stays published. Re-run the job once the cause is fixed.
 
 A manual dispatch of `release.yml` from `dev` builds a draft and mirrors it into the staging bucket behind
-`staging.get.doriterm.com`, so the whole path can be tried without publishing anything (from another branch it builds
+`staging.dori.ninehills.tech`, so the whole path can be tried without publishing anything (from another branch it builds
 the draft and skips the mirror, since the staging environment holds the real signing key). Builds are not byte for byte
 reproducible and a mirrored file is never replaced, so a second dispatch of the same version fails against the staging
 bucket: try again with a new prerelease version, or empty that version's folder in the staging bucket first.
@@ -45,7 +45,7 @@ Both mirrors run the one job in `release-mirror.yml`. Run it by hand (Actions, R
 target (`staging` or `production`) to mirror a release that is already published, such as one published before the
 mirror existed, or to finish a mirror whose run failed. It refuses a tag that is not a published release; a re-run
 accepts the objects an earlier run left and moves the channel only forward. Mirror to `staging` first and read
-`https://staging.get.doriterm.com/desktop/<channel>/latest-mac.yml` back before `production`.
+`https://staging.dori.ninehills.tech/desktop/<channel>/latest-mac.yml` back before `production`.
 
 ## Moving a channel
 
@@ -82,8 +82,8 @@ The origin serves `/core/latest.json` (byte for byte the manifest `core/latest` 
 
 An older version can be mirrored for pinned installs (`HC_VERSION`) and leaves `core/latest` alone. A new herdr-core
 reaches hosts only after this run; raising the host's herdr-core floor is mirror first, then the pull request. Mirror to
-`staging` first and read `https://staging.get.doriterm.com/core/latest.json` back before `production`; a `production`
-run refuses a version whose `https://staging.get.doriterm.com/core/<version>/manifest.json` is not served.
+`staging` first and read `https://staging.dori.ninehills.tech/core/latest.json` back before `production`; a `production`
+run refuses a version whose `https://staging.dori.ninehills.tech/core/<version>/manifest.json` is not served.
 
 ## Staged rollout
 
@@ -107,6 +107,6 @@ next release, the first whose builds trust the new key alone, with the new key o
 
 ## Download counts
 
-`https://get.doriterm.com/stats/downloads` reports the downloads and update checks counted by the Worker, rolled up
+`https://dori.ninehills.tech/stats/downloads` reports the downloads and update checks counted by the Worker, rolled up
 hourly. Each count records what was fetched, through which route, from where it was served, the channel, version,
 platform and country; never an address, a user agent, a cookie or an install id.

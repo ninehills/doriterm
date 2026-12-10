@@ -1,6 +1,6 @@
 /** Release versions, files, object keys and the stable `/dl/<key>` names (#1969). */
 
-export const GITHUB_REPOSITORY = "sisyphuslabs/doriterm";
+export const GITHUB_REPOSITORY = "ninehills/doriterm";
 export const CHANNELS = ["stable", "beta"] as const;
 export type Channel = (typeof CHANNELS)[number];
 

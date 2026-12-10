@@ -9,6 +9,7 @@ import { type ConnectTarget, parseTarget } from "../connect/target.ts";
 import { defaultStateDir } from "../state/files.ts";
 import { loadDeviceKey } from "../state/known-hosts.ts";
 import { resolveRelayTraffic } from "../relay/traffic.ts";
+import { relayUrlFromEnv } from "../env-config.ts";
 
 export const CONNECT_USAGE = `usage: doriface-host connect <hostId | pairing link | code> [options]
 
@@ -124,7 +125,7 @@ export async function connectCommand(args: readonly string[], log: (line: string
     stateDir,
     device: loadDeviceKey(stateDir),
     relayUrl: values.relay,
-    defaultRelayUrl: DEFAULT_RELAY_URL,
+    defaultRelayUrl: relayUrlFromEnv(process.env),
     deviceName: values.name ?? hostname(),
     fingerprint: values.fingerprint,
     replace: values.replace === true,

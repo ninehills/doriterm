@@ -96,7 +96,9 @@ describe("drift fails the check", () => {
 
   test("a notice page left out of the sitemap, the probe and staging's Worker routes", async () => {
     const dir = copyOfRepo();
-    await edit(dir, "apps/landing/public/sitemap.xml", (text) => text.replace("https://doriterm.com/telemetry/", "x"));
+    await edit(dir, "apps/landing/public/sitemap.xml", (text) =>
+      text.replace("https://dori.ninehills.tech/telemetry/", "x"),
+    );
     await edit(dir, ".github/scripts/probe-landing.ts", (text) => text.replace('"/telemetry/"', '"/t/"'));
     await edit(dir, "apps/landing/wrangler.jsonc", (text) => text.replace('"/telemetry/*"', '"/t/*"'));
     expect(await checkPrivacyDocs(dir)).toEqual([
@@ -115,8 +117,8 @@ describe("drift fails the check", () => {
 
 describe("pageProblems", () => {
   const head =
-    '<link rel="canonical" href="https://doriterm.com/privacy/" />' +
-    '<link rel="alternate" hreflang="en" href="https://doriterm.com/privacy/" />';
+    '<link rel="canonical" href="https://dori.ninehills.tech/privacy/" />' +
+    '<link rel="alternate" hreflang="en" href="https://dori.ninehills.tech/privacy/" />';
 
   test("passes a page whose contents links all land", () => {
     expect(pageProblems("privacy", `${head}<a href="#a">A</a><h2 id="a">A</h2>`)).toEqual([]);
@@ -124,8 +126,8 @@ describe("pageProblems", () => {
 
   test("names a contents link with no matching id, a placeholder and missing head links", () => {
     expect(pageProblems("privacy", '<a href="#gone">x</a><p>TBD</p>')).toEqual([
-      "/privacy/: no canonical link to https://doriterm.com/privacy/",
-      '/privacy/: no hreflang="en" link to https://doriterm.com/privacy/',
+      "/privacy/: no canonical link to https://dori.ninehills.tech/privacy/",
+      '/privacy/: no hreflang="en" link to https://dori.ninehills.tech/privacy/',
       "/privacy/: the link #gone has no matching id",
       '/privacy/: placeholder "TBD"',
     ]);

@@ -29,7 +29,7 @@ async function desktopWindow(browser: Browser, loopbackUrl: string): Promise<Pag
   });
   const settings = {
     mode: "loopback",
-    relayUrl: "wss://relay-doriface.omo.dev",
+    relayUrl: "wss://dori.ninehills.tech",
     directUrl: "",
     hostId: "",
     loopbackUrl,

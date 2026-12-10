@@ -76,7 +76,7 @@ test("with storage refused, telemetry asks nothing and sends nothing, even in a 
   page,
 }) => {
   const collector: string[] = [];
-  await page.route("https://t.omo.dev/**", (route) => {
+  await page.route("https://dori.ninehills.tech/v1/{register,logs,forget}", (route) => {
     collector.push(route.request().url());
     return route.abort();
   });

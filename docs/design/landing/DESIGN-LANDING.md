@@ -1,11 +1,11 @@
-# doriterm.com landing: design system
+# dori.ninehills.tech landing: design system
 
-The marketing page for doriterm.com lives in `apps/landing/`: plain HTML, CSS and one ES module for the page, plus `mockup/index.html` (served at `/mockup/`, a folder index, so Workers static assets serve it without a redirect), which renders the app's own components with sample data. `bun run --cwd apps/landing build` (Vite) writes a static `dist/` that any static host serves as it is. It extends the product's [DESIGN.md](../../../DESIGN.md): the colours are the app's Night and Day palettes, and the status grammar and hairline depth carry over. This file covers only what a landing page adds: display type, a looser spacing scale, motion that explains, and the components the page is built from. Full-page captures are in this folder (`<width>-<theme>.png`, Chromium, reduced motion).
+The marketing page for dori.ninehills.tech lives in `apps/landing/`: plain HTML, CSS and one ES module for the page, plus `mockup/index.html` (served at `/mockup/`, a folder index, so Workers static assets serve it without a redirect), which renders the app's own components with sample data. `bun run --cwd apps/landing build` (Vite) writes a static `dist/` that any static host serves as it is. It extends the product's [DESIGN.md](../../../DESIGN.md): the colours are the app's Night and Day palettes, and the status grammar and hairline depth carry over. This file covers only what a landing page adds: display type, a looser spacing scale, motion that explains, and the components the page is built from. Full-page captures are in this folder (`<width>-<theme>.png`, Chromium, reduced motion).
 
 ## Product rulings the page follows
 
 - doriterm is a terminal. The page makes no file-editing or IDE claim, and the sample data shows terminals and coding agents only.
-- The app lives at `https://app.doriterm.com`; doriterm.com is this page. Every primary button says **Open the app** and goes there; the desktop download is the secondary action.
+- The app lives at `https://dori.ninehills.tech`. Every primary button says **Open the app** and goes there; the desktop download is the secondary action.
 - Hero copy is the owner's: the headline `Your devices. One terminal.` (two beats) and directly under it `Every machine you own, linked through an end-to-end encrypted mesh.`
 - Any view of the app inside a window or phone frame is the app's components rendered live, never a screenshot (section 5, "Live mockups").
 
@@ -182,4 +182,4 @@ Every product statement on the page is backed by this repository. A change to on
 | AGPL-3.0                                                                                                                                                                                       | `LICENSE`                                                                                                                                                                                         |
 | Sections 02-07: browser panes, the Files viewers and diff, the phone Agents list and answer card, MCP's one tool and the Doriterm skill, the Devices hub map                                   | `CHANGELOG.md` and `changes/unreleased/` for #3099, #3100, #3123, #3127, #3129, #3133, #3135, #3177, #3184, #3189, #3202, #3206, #3216, #3217, #3273, #2789; only what the live web build carries |
 
-Illustrations that are not claims: the QR encodes `https://doriterm.com`, the code `7KQ4 M2XD` and the fingerprint digits are samples, and the terminal output in the pipe is example output.
+Illustrations that are not claims: the QR encodes `https://dori.ninehills.tech`, the code `7KQ4 M2XD` and the fingerprint digits are samples, and the terminal output in the pipe is example output.

@@ -141,12 +141,12 @@ describe("an existing service", () => {
 describe("the host's own output", () => {
   test("the relay state is the latest relay line", () => {
     const log = [
-      "relay: connecting to wss://relay-doriface.omo.dev",
-      "relay: connected to wss://relay-doriface.omo.dev",
+      "relay: connecting to wss://dori.ninehills.tech",
+      "relay: connected to wss://dori.ninehills.tech",
       "relay: uplink closed (1006); reconnecting in 2 s",
     ].join("\n");
     expect(lastRelayState(log)).toBe("reconnecting");
-    expect(lastRelayState(`${log}\nrelay: connected to wss://relay-doriface.omo.dev`)).toBe("connected");
+    expect(lastRelayState(`${log}\nrelay: connected to wss://dori.ninehills.tech`)).toBe("connected");
     expect(lastRelayState("listening on 127.0.0.1:7766")).toBeUndefined();
   });
 

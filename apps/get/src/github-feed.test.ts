@@ -5,7 +5,7 @@ import { githubFeed } from "./github-feed.ts";
 import { route } from "./index.ts";
 import { harness, macFeed, mirror, point } from "./testing/fakes.ts";
 
-const RELEASES = "https://github.com/sisyphuslabs/doriterm/releases";
+const RELEASES = "https://github.com/ninehills/doriterm/releases";
 
 function withGitHub(feeds: Readonly<Record<string, string>>) {
   const h = harness();
@@ -18,7 +18,7 @@ function withGitHub(feeds: Readonly<Record<string, string>>) {
       return body === undefined ? new Response("Not Found", { status: 404 }) : new Response(body);
     },
   };
-  const get = (path: string) => route(new Request(`https://get.doriterm.com${path}`), ctx);
+  const get = (path: string) => route(new Request(`https://dori.ninehills.tech${path}`), ctx);
   return { ...h, ctx, asked, get };
 }
 

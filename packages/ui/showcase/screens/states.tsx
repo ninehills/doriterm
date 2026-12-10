@@ -32,7 +32,7 @@ export function RelayUnreachable() {
           </Button>
         }
       >
-        relay-doriface.omo.dev did not answer. On the host's network you can connect directly instead.
+        dori.ninehills.tech did not answer. On the host's network you can connect directly instead.
       </Notice>
       <div className="flex flex-1 items-center justify-center">
         <EmptyState

@@ -19,10 +19,7 @@ import { join } from "node:path";
 export const STEP_TAG = "sh from-zero";
 
 /** The guide's clone line; the run moves the clone to the commit under test right after the block that holds it. */
-export const CLONE_LINE = "git clone https://github.com/sisyphuslabs/doriterm.git";
-
-/** What `bun run test` prints, on one line, when the private relay suites in tests/relay did not run. */
-export const RELAY_NOTICE = "tests/relay skipped: ";
+export const CLONE_LINE = "git clone https://github.com/ninehills/doriterm.git";
 
 /**
  * The PATH of a stock Linux install. /usr/local and /opt are left out: on a CI image they hold preinstalled toolchains
@@ -32,13 +29,13 @@ export const SYSTEM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin";
 
 const PASSED = ["USER", "LANG", "TERM"] as const;
 
-/** The fenced blocks tagged `sh from-zero`, in order, without their fences. */
-export function guideSteps(markdown: string): string[] {
+/** The fenced blocks tagged `tag` (default `sh from-zero`), in order, without their fences. */
+export function guideSteps(markdown: string, tag: string = STEP_TAG): string[] {
   const steps: string[] = [];
   let open: string[] | undefined;
   for (const line of markdown.split("\n")) {
     if (open === undefined) {
-      if (line.trim() === "```" + STEP_TAG) open = [];
+      if (line.trim() === "```" + tag) open = [];
     } else if (line.trim() === "```") {
       steps.push(open.join("\n"));
       open = undefined;
@@ -46,7 +43,7 @@ export function guideSteps(markdown: string): string[] {
       open.push(line);
     }
   }
-  if (open !== undefined) throw new Error("a `sh from-zero` block is never closed");
+  if (open !== undefined) throw new Error(`a \`${tag}\` block is never closed`);
   return steps;
 }
 
@@ -128,19 +125,12 @@ async function main(guide: string): Promise<number> {
     );
     return 1;
   }
-  const [code, output] = await run(["bash", scriptPath], work, env);
+  const [code] = await run(["bash", scriptPath], work, env);
   if (code !== 0) {
     console.error(`::error::a step of the from-zero guide failed (exit ${code}); the log group above names it.`);
     return code;
   }
-  const notice = output.split("\n").find((line) => line.startsWith(RELAY_NOTICE));
-  if (notice === undefined) {
-    console.error(
-      `::error::bun run check never printed '${RELAY_NOTICE}…', the line that says why tests/relay did not run.`,
-    );
-    return 1;
-  }
-  console.log(`from zero: every step passed with nothing private; the relay suites said: ${notice}`);
+  console.log("from zero: every step passed with nothing private");
   return 0;
 }
 

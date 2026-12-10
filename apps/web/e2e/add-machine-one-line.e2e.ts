@@ -31,7 +31,7 @@ test("the dialog's one line, run on a second machine, joins it to this host's me
     const command = dialog.getByLabel("Join command");
     await expect(command).toBeVisible({ timeout: 30_000 });
     const text = (await command.innerText()).trim();
-    const match = /^curl -fsSL https:\/\/get\.doriterm\.com \| DORIFACE_JOIN='(doriface:\/\/pair#[^']+)' sh$/.exec(
+    const match = /^curl -fsSL https:\/\/dori\.ninehills\.tech \| DORIFACE_JOIN='(doriface:\/\/pair#[^']+)' sh$/.exec(
       text,
     );
     const link = match?.[1] ?? "";

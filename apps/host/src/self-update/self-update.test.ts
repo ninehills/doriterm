@@ -7,7 +7,7 @@ import { compareVersions, parseHostManifest } from "./manifest.ts";
 import { selfUpdate, SelfUpdateError, type SelfUpdateOptions } from "./self-update.ts";
 import { parseChannel } from "../commands/update.ts";
 
-const ORIGIN = "https://get.doriterm.com";
+const ORIGIN = "https://dori.ninehills.tech";
 // Any 32 bytes are an Ed25519 seed.
 const key = crypto.getRandomValues(new Uint8Array(32));
 const otherKey = crypto.getRandomValues(new Uint8Array(32));

@@ -21,7 +21,7 @@ async function twoReleases(): Promise<MemoryBucket> {
         rollout: 100,
         runId: "1",
         now: "t",
-        origin: "https://get.doriterm.com",
+        origin: "https://dori.ninehills.tech",
         dir: release.dir,
         assets: release.assets,
         secretKey: key,
@@ -38,7 +38,7 @@ async function twoReleases(): Promise<MemoryBucket> {
 const ctx = (bucket: MemoryBucket) => ({
   store: bucket,
   channel: "stable" as const,
-  origin: "https://get.doriterm.com",
+  origin: "https://dori.ninehills.tech",
   secretKey: key,
   now: "2026-11-12T04:00:00Z",
   trustedKeys: trusted,

@@ -1,6 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import { Button, Notice, SegmentedControl, Spinner } from "@doriface/ui";
 import { useEffect, useRef, useState } from "react";
+import { hostLabel, WEB_ORIGINS } from "../config/origin.ts";
 import { useJoinOffer } from "./join-command.ts";
 import type { MachineEntry } from "./machines.ts";
 
@@ -53,8 +54,7 @@ export function joinShown(system: JoinSystem, offer: { readonly command: string;
     ? {
         label: "Join invite",
         text: offer.link,
-        where:
-          "On the Windows PC, install Doriterm from get.doriterm.com, then open this invite there (or paste it into Connect a device) and choose Join this computer:",
+        where: `On the Windows PC, install Doriterm from ${hostLabel(WEB_ORIGINS.getOrigin)}, then open this invite there (or paste it into Connect a device) and choose Join this computer:`,
       }
     : {
         label: "Join command",

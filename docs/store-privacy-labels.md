@@ -42,5 +42,5 @@ Every row is processed ephemerally: no. Every row is required: no; all are off u
 ## Checklist before a store submission
 
 - [ ] The rows above match the fields in [telemetry-and-privacy.md](telemetry-and-privacy.md).
-- [ ] The privacy policy URL in both stores is `https://terminal.dori.bot/privacy/` and answers 200.
+- [ ] The privacy policy URL in both stores is `https://dori.ninehills.tech/privacy/` and answers 200.
 - [ ] A new event, attribute or SDK in the mobile build has a row here and in the store forms.

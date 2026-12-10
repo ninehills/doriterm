@@ -16,7 +16,7 @@ import { MemoryBucket } from "./support/release-bucket.ts";
 const key = crypto.getRandomValues(new Uint8Array(32));
 const rotated = crypto.getRandomValues(new Uint8Array(32));
 const trusted = [releasePublicKey(key)];
-const ORIGIN = "https://get.doriterm.com";
+const ORIGIN = "https://dori.ninehills.tech";
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 const quiet = () => undefined;

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import worker, { type Env, STORAGE_MARK_COOKIE } from "./worker.ts";
 
-const ORIGIN = "https://app.doriterm.com";
+const ORIGIN = "https://dori.ninehills.tech";
 
 function assets(): { env: Env; seen: Request[]; shell: Response } {
   const seen: Request[] = [];

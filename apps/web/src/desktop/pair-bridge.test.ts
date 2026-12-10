@@ -14,7 +14,7 @@ const OFFER = {
 
 describe("the pairing offer the shell relays to the page", () => {
   test("carries the phone's web link when the host sends one, and takes an older host's offer without it", () => {
-    const phoneLink = "https://doriface.omo.dev/pair#h=1&k=x";
+    const phoneLink = "https://dori.ninehills.tech/pair#h=1&k=x";
     expect(pairAnswer({ state: "pending", offer: { ...OFFER, phoneLink } })).toEqual({
       state: "pending",
       offer: { ...OFFER, phoneLink },

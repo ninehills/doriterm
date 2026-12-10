@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { UpdateStatus } from "../src/shared/update.ts";
-import { isBelow, STALL_MS, type Updater, UpdateWatch } from "../src/main/updater.ts";
+import {
+  isBelow,
+  resolveUpdateOrigin,
+  STALL_MS,
+  UPDATE_ORIGIN,
+  type Updater,
+  UpdateWatch,
+} from "../src/main/updater.ts";
 
 /** electron-updater's autoUpdater as far as the watch uses it: its events are fired by hand. */
 function fakeUpdater(check: () => Promise<unknown> = async () => null) {
@@ -67,11 +74,11 @@ function watch(version = "0.1.16", check?: () => Promise<unknown>) {
 }
 
 describe("UpdateWatch", () => {
-  test("it reads get.doriterm.com's stable feed, downloads what is offered and stages it for Restart to update", () => {
+  test("it reads dori.ninehills.tech's stable feed, downloads what is offered and stages it for Restart to update", () => {
     const w = watch();
     w.updates.start();
     expect(w.updater.autoDownload).toBe(false);
-    expect(w.calls.feeds).toEqual(["generic https://get.doriterm.com/desktop/stable"]);
+    expect(w.calls.feeds).toEqual(["generic https://dori.ninehills.tech/desktop/stable"]);
     expect(w.calls.checks).toBe(1);
     expect(w.updates.install()).toBe(false);
     w.emit("update-available", { version: "0.1.17", minimumVersion: "0.1.10" });
@@ -117,7 +124,7 @@ describe("UpdateWatch", () => {
       state: "failed",
       reason: "below-floor",
       message:
-        "Doriterm 0.1.9 is older than 0.1.10, the oldest version that can update itself to 0.1.17. Download 0.1.17 from get.doriterm.com.",
+        "Doriterm 0.1.9 is older than 0.1.10, the oldest version that can update itself to 0.1.17. Download 0.1.17 from dori.ninehills.tech.",
     });
   });
 
@@ -177,8 +184,16 @@ describe("UpdateWatch", () => {
     w.emit("update-not-available");
     w.updates.setChannel("beta");
     expect(w.updates.channel).toBe("beta");
-    expect(w.calls.feeds.at(-1)).toBe("generic https://get.doriterm.com/desktop/beta");
+    expect(w.calls.feeds.at(-1)).toBe("generic https://dori.ninehills.tech/desktop/beta");
     expect(w.calls.checks).toBe(2);
+  });
+
+  test("resolveUpdateOrigin accepts any valid https origin override and rejects non-https values", () => {
+    expect(resolveUpdateOrigin(undefined)).toBe(UPDATE_ORIGIN);
+    expect(resolveUpdateOrigin("")).toBe(UPDATE_ORIGIN);
+    expect(resolveUpdateOrigin("https://updates.custom.example/path")).toBe("https://updates.custom.example");
+    expect(resolveUpdateOrigin("http://updates.custom.example")).toBe(UPDATE_ORIGIN);
+    expect(resolveUpdateOrigin("not-a-url")).toBe(UPDATE_ORIGIN);
   });
 });
 

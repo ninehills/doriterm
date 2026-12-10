@@ -25,8 +25,8 @@ import { DAILY_ACTIVE_FILE } from "./daily-active.ts";
 import { USAGE_COUNTS_FILE, USAGE_SENT_FILE } from "./usage-counts.ts";
 import { defaultStateDir } from "../state/files.ts";
 
-export const TELEMETRY_NOTICE_URL = "https://doriterm.com/telemetry/";
-export const PRIVACY_POLICY_URL = "https://doriterm.com/privacy/";
+export const TELEMETRY_NOTICE_URL = "https://dori.ninehills.tech/telemetry/";
+export const PRIVACY_POLICY_URL = "https://dori.ninehills.tech/privacy/";
 
 export interface HostTelemetryOptions {
   readonly stateDir: string;

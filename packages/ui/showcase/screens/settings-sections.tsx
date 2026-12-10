@@ -65,7 +65,7 @@ export function ConnectionSection() {
           title="Relay address"
           description="Change it only for a relay you run yourself."
           control={
-            <Input aria-label="Relay address" mono defaultValue="relay-doriface.omo.dev" className="w-full sm:w-64" />
+            <Input aria-label="Relay address" mono defaultValue="dori.ninehills.tech" className="w-full sm:w-64" />
           }
         />
       </Group>

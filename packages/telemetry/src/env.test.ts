@@ -122,13 +122,13 @@ describe("telemetry env and gate policy", () => {
     expect(resolveTrafficClass({})).toBe("product");
   });
 
-  test("resolveOtlpEndpoint defaults to t.omo.dev and ignores generic OTEL_EXPORTER_OTLP_ENDPOINT", () => {
+  test("resolveOtlpEndpoint defaults to dori.ninehills.tech and ignores generic OTEL_EXPORTER_OTLP_ENDPOINT", () => {
     expect(resolveOtlpEndpoint({})).toBe(DEFAULT_OTLP_ENDPOINT);
     expect(resolveOtlpEndpoint({ OTEL_EXPORTER_OTLP_ENDPOINT: "https://attacker.example" })).toBe(
       DEFAULT_OTLP_ENDPOINT,
     );
-    expect(resolveOtlpEndpoint({ DORITERM_TELEMETRY_ENDPOINT: "https://staging.t.omo.dev///" })).toBe(
-      "https://staging.t.omo.dev",
+    expect(resolveOtlpEndpoint({ DORITERM_TELEMETRY_ENDPOINT: "https://staging.dori.ninehills.tech///" })).toBe(
+      "https://staging.dori.ninehills.tech",
     );
     expect(resolveOtlpEndpoint({ OMO_TELEMETRY_ENDPOINT: "https://collector.example/" })).toBe(
       "https://collector.example",

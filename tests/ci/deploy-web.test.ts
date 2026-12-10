@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { isHealthyWebPayload } from "../../.github/scripts/probe-web.ts";
 import { evaluate, type Value } from "./gh-expression.ts";
 
 type Step = {
@@ -43,14 +44,14 @@ type Event = { github: Record<string, Value>; inputs?: Record<string, Value> };
 const ciRun = (
   conclusion: string | null,
   event = "push",
-  repo = "sisyphuslabs/doriterm",
+  repo = "ninehills/doriterm",
   action = "completed",
 ): Event => ({
   github: {
     event_name: "workflow_run",
     ref: "refs/heads/dev",
     run_id: 101,
-    repository: "sisyphuslabs/doriterm",
+    repository: "ninehills/doriterm",
     event: {
       action,
       workflow_run: {
@@ -63,9 +64,9 @@ const ciRun = (
     },
   },
 });
-const ciStarted = ciRun(null, "push", "sisyphuslabs/doriterm", "in_progress");
+const ciStarted = ciRun(null, "push", "ninehills/doriterm", "in_progress");
 const push: Event = {
-  github: { event_name: "push", ref: "refs/heads/dev", run_id: 104, sha: "fedc", repository: "sisyphuslabs/doriterm" },
+  github: { event_name: "push", ref: "refs/heads/dev", run_id: 104, sha: "fedc", repository: "ninehills/doriterm" },
 };
 const dispatch = (ref: string, production: boolean): Event => ({
   github: { event_name: "workflow_dispatch", ref, run_id: 103 },
@@ -132,7 +133,7 @@ test("a dev push deploys staging, and CI's run on a dev push is admitted when it
   for (const event of [
     ciRun("timed_out"),
     ciRun("success", "pull_request"),
-    ciRun(null, "pull_request", "sisyphuslabs/doriterm", "in_progress"),
+    ciRun(null, "pull_request", "ninehills/doriterm", "in_progress"),
     ciRun("success", "merge_group"),
     ciRun("success", "push", "someone/fork"),
   ]) {
@@ -214,8 +215,7 @@ test("production deploys only from dev, from its own build once its Check passed
   // #3296: one deploy at a time, the newest waiting one wins (no queue: max), never cancelling a running deploy.
   expect(production.concurrency).toEqual({ group: "deploy-web-production", "cancel-in-progress": false });
   expect(production.steps.filter((step) => step.run?.includes("probe-web.ts")).map((step) => step.name)).toEqual([
-    "Read back production (app.doriterm.com)",
-    "Read back production (doriface.omo.dev)",
+    "Read back production (dori.ninehills.tech)",
   ]);
   // The readback asserts build.json's sha is the commit the gate passed, so a host serving another build fails it.
   for (const step of production.steps.filter((s) => s.run?.includes("probe-web.ts"))) {
@@ -224,17 +224,15 @@ test("production deploys only from dev, from its own build once its Check passed
       sha: "${{ needs.gate.outputs.sha }}",
     });
   }
-  expect(runs(staging).slice(-4, -1)).toEqual([
+  expect(runs(staging).slice(-3, -1)).toEqual([
     'bunx "$WRANGLER" deploy --env staging',
-    "bun .github/scripts/probe-web.ts https://staging.app.doriterm.com",
-    "bun .github/scripts/probe-web.ts https://doriface-staging.omo.dev",
+    "bun .github/scripts/probe-web.ts https://staging.dori.ninehills.tech",
   ]);
   expect(runs(staging)).not.toContain('bunx "$WRANGLER" deploy --env ""');
   expect(runs(production).slice(2, -2)).toEqual([
-    'bun .github/scripts/deploy-target.ts apps/web/wrangler.jsonc "" doriface-web app.doriterm.com doriface.omo.dev',
+    'bun .github/scripts/deploy-target.ts apps/web/wrangler.jsonc "" doriface-web dori.ninehills.tech',
     'bunx "$WRANGLER" deploy --env ""',
-    "bun .github/scripts/probe-web.ts https://app.doriterm.com",
-    "bun .github/scripts/probe-web.ts https://doriface.omo.dev",
+    "bun .github/scripts/probe-web.ts https://dori.ninehills.tech",
   ]);
   // Under the production lock the gate decides again, so a commit older than what went live meanwhile is skipped.
   expect(runs(production)[0]).toBe("bun .github/scripts/deploy-web-gate.ts");
@@ -252,13 +250,13 @@ const withStatus = (condition: string | undefined): string => {
 };
 
 // #929: a deploy that failed leaves nothing new to probe; each probe retries for minutes, so probing then only burns time.
-test("each host is probed only after that job's deploy succeeded, and a failed probe does not skip the next host", () => {
+test("the host is probed only after that job's deploy succeeded", () => {
   for (const job of [workflow.jobs["staging"], workflow.jobs["production"]]) {
     if (job === undefined) throw new Error("deploy-web.yml lacks a deploy job");
     const deploy = job.steps.findIndex((step) => step.run?.startsWith('bunx "$WRANGLER" deploy'));
     const deployId = job.steps[deploy]?.id;
     const probes = job.steps.slice(deploy + 1).filter((step) => step.run?.includes("probe-web.ts"));
-    expect(probes.length).toBe(2);
+    expect(probes.length).toBe(1);
     const probed = (outcome: string, status: "success" | "failure"): boolean[] =>
       probes.map((probe) =>
         Boolean(
@@ -268,9 +266,9 @@ test("each host is probed only after that job's deploy succeeded, and a failed p
           }),
         ),
       );
-    expect(probed("failure", "failure")).toEqual([false, false]);
-    expect(probed("success", "failure")).toEqual([false, true]);
-    expect(probed("success", "success")).toEqual([true, true]);
+    expect(probed("failure", "failure")).toEqual([false]);
+    expect(probed("success", "failure")).toEqual([false]);
+    expect(probed("success", "success")).toEqual([true]);
   }
 });
 
@@ -305,13 +303,9 @@ test("a smoke check that fails after a deploy rolls that environment back to the
     expect(ran("failure", "failure", "v1")).toBe(false);
     expect(ran("failure", "success", "")).toBe(false);
   }
-  // Every host the smoke check probes must name the previous commit again before the rollback counts.
-  expect(rollbackReport(workflow.jobs["staging-report"])?.env?.["ORIGINS"]).toBe(
-    "https://staging.app.doriterm.com https://doriface-staging.omo.dev",
-  );
-  expect(rollbackReport(workflow.jobs["production"])?.env?.["ORIGINS"]).toBe(
-    "https://app.doriterm.com https://doriface.omo.dev",
-  );
+  // The host the smoke check probes must name the previous commit again before the rollback counts.
+  expect(rollbackReport(workflow.jobs["staging-report"])?.env?.["ORIGINS"]).toBe("https://staging.dori.ninehills.tech");
+  expect(rollbackReport(workflow.jobs["production"])?.env?.["ORIGINS"]).toBe("https://dori.ninehills.tech");
   expect(rollbackReport(workflow.jobs["staging"])).toBeUndefined();
   const productionReport = rollbackReport(workflow.jobs["production"]);
   const reported = (status: "success" | "failure", deployed: string): boolean =>
@@ -322,7 +316,7 @@ test("a smoke check that fails after a deploy rolls that environment back to the
   expect(reported("success", "success")).toBe(false);
   expect(reported("failure", "failure")).toBe(false);
   const probe = workflow.jobs["staging"]?.steps.find(
-    (step) => step.name === "Probe staging (staging.app.doriterm.com)",
+    (step) => step.name === "Probe staging (staging.dori.ninehills.tech)",
   );
   const forced = (smokeFail: boolean): Value =>
     evaluate(probe?.env?.["EXPECTED_SHA"] ?? "", { contexts: { inputs: { smoke_fail: smokeFail } } });
@@ -352,17 +346,10 @@ test("the staging job runs with a read-only token, and its report job runs dev's
 
 // #3043: the uptime check reads /healthz, which must be the Worker's answer on every host, not the SPA shell; so must
 // /storage-mark, the paired-device marker (#3114).
-test("app.doriterm.com and the omo.dev host each serve the build with the SPA fallback; /healthz and /storage-mark run the Worker", () => {
+test("dori.ninehills.tech serves the build with the SPA fallback; /healthz and /storage-mark run the Worker", () => {
   expect(wrangler.main).toBe("src/worker.ts");
-  const DORITERM_ZONE = "79ae74d5937b2858a42f6261887e436e";
-  expect(wrangler.routes).toEqual([
-    { pattern: "app.doriterm.com", zone_id: DORITERM_ZONE, custom_domain: true },
-    { pattern: "doriface.omo.dev", custom_domain: true },
-  ]);
-  expect(wrangler.env.staging.routes).toEqual([
-    { pattern: "staging.app.doriterm.com", zone_id: DORITERM_ZONE, custom_domain: true },
-    { pattern: "doriface-staging.omo.dev", custom_domain: true },
-  ]);
+  expect(wrangler.routes).toEqual([{ pattern: "dori.ninehills.tech", custom_domain: true }]);
+  expect(wrangler.env.staging.routes).toEqual([{ pattern: "staging.dori.ninehills.tech", custom_domain: true }]);
   for (const assets of [wrangler.assets, wrangler.env.staging.assets]) {
     expect(assets).toEqual({
       directory: "./dist",
@@ -373,7 +360,7 @@ test("app.doriterm.com and the omo.dev host each serve the build with the SPA fa
   }
 });
 
-test("every page runs only this origin's scripts and connects only to this origin, the relay, Soniox's real-time hosts, the telemetry collector and Sentry's ingest", async () => {
+test("every page runs only this origin's scripts and connects only to this origin, the relay, and Soniox's real-time hosts", async () => {
   const headersFile = readFileSync(join(ROOT, "apps", "web", "public", "_headers"), "utf8");
   const policy = /^\/\*\n(?:  .*\n)*?  Content-Security-Policy: (.+)$/m.exec(headersFile)?.[1] ?? "";
   const directives = new Map(
@@ -386,13 +373,9 @@ test("every page runs only this origin's scripts and connects only to this origi
   expect(directives.get("script-src")).toEqual(["'self'", "'wasm-unsafe-eval'"]);
   expect(directives.get("connect-src")).toEqual([
     "'self'",
-    "https://relay-doriface.omo.dev",
-    "wss://relay-doriface.omo.dev",
-    "wss://relay-doriface.omo.dev:8443",
-    "wss://relay-doriface.omo.dev:2053",
+    "https://dori.ninehills.tech",
+    "wss://dori.ninehills.tech",
     "wss://*.soniox.com",
-    "https://t.omo.dev",
-    "https://*.ingest.us.sentry.io",
   ]);
   expect(directives.get("style-src")).toEqual(["'self'", `'sha256-${await baseUiScrollbarStyleHash()}'`]);
   // A viewer shows the bytes it read from a machine as a blob: URL (an image, a Markdown file's pictures), as the desktop app's policy allows.
@@ -428,7 +411,7 @@ test("both sites preview with one card at a URL that changes with the card, so c
   const card = readFileSync(join(ROOT, "apps", "landing", "public", "og.png"));
   const hash = new Bun.CryptoHasher("sha256").update(card).digest("hex").slice(0, 8);
   // A new card needs this query in both index.html files; crawlers cache the image by its URL.
-  const url = `https://doriterm.com/og.png?v=${hash}`;
+  const url = `https://dori.ninehills.tech/og.png?v=${hash}`;
   for (const page of ["landing", "web"]) {
     expect(metaOf(page, "og:image")).toBe(url);
     expect(metaOf(page, "twitter:image")).toBe(url);
@@ -485,11 +468,11 @@ test("deploy-web.yml has no pull_request trigger, and no job of the pull request
     /doriterm-deploy|"e2b"/,
   );
   const staging = prWorkflow.jobs["staging"];
-  const stagesPr = (labels: string[], draft = false, repo = "sisyphuslabs/doriterm"): Value =>
+  const stagesPr = (labels: string[], draft = false, repo = "ninehills/doriterm"): Value =>
     evaluate(staging?.if ?? "", {
       contexts: {
         github: {
-          repository: "sisyphuslabs/doriterm",
+          repository: "ninehills/doriterm",
           event: {
             pull_request: { draft, labels: labels.map((name) => ({ name })), head: { repo: { full_name: repo } } },
           },
@@ -511,4 +494,14 @@ test("deploy-web.yml has no pull_request trigger, and no job of the pull request
   const report = prWorkflow.jobs["staging-report"] as Job & { permissions?: Record<string, string> };
   expect(report.steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with?.["ref"]).toBe("dev");
   expect((staging as Job & { permissions?: Record<string, string> }).permissions).toEqual({ contents: "read" });
+});
+
+test("probe-web accepts /healthz JSON from both the Worker and the unified self-hosted gateway", () => {
+  expect(isHealthyWebPayload('{"ok":true,"service":"doriface-web"}')).toBe(true);
+  expect(
+    isHealthyWebPayload('{"ok":true,"service":"doriface-web","version":"0.0.0","passes":"on","kid":1,"accepted":[1]}'),
+  ).toBe(true);
+  expect(isHealthyWebPayload('{"ok":false,"service":"doriface-web"}')).toBe(false);
+  expect(isHealthyWebPayload('{"ok":true,"service":"other"}')).toBe(false);
+  expect(isHealthyWebPayload("<!doctype html>")).toBe(false);
 });

@@ -1,3 +1,5 @@
+import { WEB_ORIGINS } from "../config/origin.ts";
+
 /** The agents set up by hand, in the order the tab and the docs list them; OmO leads the tab with its own prompt. */
 export const AGENTS = ["claude-code", "codex", "cursor", "other"] as const;
 
@@ -63,7 +65,7 @@ export function agentPrompt(link: string, hostId: string, agent: "omo" | "any" =
   const where = agent === "omo" ? OMO_MCP_FILE : "your own MCP settings";
   return [
     "Connect yourself to my Doriterm. Run these in a terminal on this computer:",
-    "1. If doriface-host is not installed: curl -fsSL https://get.doriterm.com | sh -s -- --no-service --no-pair",
+    `1. If doriface-host is not installed: curl -fsSL ${WEB_ORIGINS.getOrigin} | sh -s -- --no-service --no-pair`,
     `2. Pair this computer once: ${connectCommand(link)} < /dev/null`,
     `3. Add an MCP server named doriterm to ${where} that runs: doriface-host connect --mcp ${hostId}`,
     "Then tell me it is connected.",

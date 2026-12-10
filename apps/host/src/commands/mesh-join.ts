@@ -1,10 +1,4 @@
-import {
-  DEFAULT_RELAY_URL,
-  fingerprintOf,
-  formatPairingCode,
-  pairingWebOrigin,
-  relayWebSocketUrl,
-} from "@doriface/crypto";
+import { fingerprintOf, formatPairingCode, pairingWebOrigin, relayWebSocketUrl } from "@doriface/crypto";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { renderUnicodeCompact } from "uqr";
@@ -19,6 +13,7 @@ import { loadHostIdentity } from "../state/host-keys.ts";
 import { pendingFromWire } from "../state/pairing.ts";
 import { waitForHost, waitSeconds } from "./wait-host.ts";
 import { pairingArtifact } from "../pair-link.ts";
+import { relayUrlFromEnv, webOriginFromEnv } from "../env-config.ts";
 
 export const MESH_JOIN_USAGE = `usage: doriface-host mesh pair [--auto] [--no-qr] [--web-origin <url>] [--relay <url>]
        doriface-host mesh join <mesh link | code> [--fingerprint <fp>] [--name <mesh name>] [--yes] [--wait-host <secs>]
@@ -73,13 +68,14 @@ async function pair(args: readonly string[], out: (text: string) => void): Promi
       auto: { type: "boolean", default: false },
       "no-qr": { type: "boolean", default: false },
       "web-origin": { type: "string" },
-      relay: { type: "string", default: DEFAULT_RELAY_URL },
+      relay: { type: "string" },
       "state-dir": { type: "string" },
     },
   });
-  const webOrigin = values["web-origin"];
+  const webOrigin = values["web-origin"] ?? webOriginFromEnv(process.env);
   if (webOrigin !== undefined) pairingWebOrigin(webOrigin);
-  relayWebSocketUrl(values.relay);
+  const relayUrl = values.relay ?? relayUrlFromEnv(process.env);
+  relayWebSocketUrl(relayUrl);
   const stateDir = values["state-dir"] ?? defaultStateDir();
   const identity = loadHostIdentity(stateDir);
   const answer = await requestControl(stateDir, { op: "mesh-pair", auto: values.auto });
@@ -91,7 +87,7 @@ async function pair(args: readonly string[], out: (text: string) => void): Promi
       noiseStaticPub: identity.noise.publicKey,
       signPub: identity.sign.publicKey,
       linkSecret: offer.linkSecret,
-      relayUrl: values.relay,
+      relayUrl,
       mesh: true,
     },
     webOrigin,
@@ -197,7 +193,7 @@ async function join(args: readonly string[], out: (text: string) => void, log: (
     ask: canAsk,
     confirm,
     relayUrl: values.relay,
-    defaultRelayUrl: DEFAULT_RELAY_URL,
+    defaultRelayUrl: relayUrlFromEnv(process.env),
     proofs: await openReadOnlyRelayPasses(stateDir, identity, log),
     traffic: resolveRelayTraffic({ cli: values["relay-traffic"], env: process.env, stateDir }),
     log,

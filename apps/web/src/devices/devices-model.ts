@@ -233,7 +233,7 @@ const ACCESS_LABEL = { control: "Can type into lanes", read: "Read only" } as co
 export interface DeviceRow {
   readonly id: string;
   readonly name: string;
-  /** "Safari · paired 3 days ago", or "app.doriterm.com · Chrome" for a browser that names its origin. */
+  /** "Safari · paired 3 days ago", or "dori.ninehills.tech · Chrome" for a browser that names its origin. */
   readonly subline: string;
   /** What it may do here; empty when its host does not say. */
   readonly detail: string;

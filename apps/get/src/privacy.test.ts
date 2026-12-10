@@ -55,7 +55,7 @@ test("serving a counted request reads only the Range, If-Range and User-Agent he
         };
       },
     });
-    const request = new Request(`https://get.doriterm.com${path}`);
+    const request = new Request(`https://dori.ninehills.tech${path}`);
     Object.defineProperty(request, "headers", { value: spy });
     return request;
   });

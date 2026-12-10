@@ -1,9 +1,8 @@
 name: Deploy web
 
 # Serves apps/web with Workers static assets (apps/web/wrangler.jsonc, #700) on staging
-# (https://staging.app.doriterm.com and https://doriface-staging.omo.dev) and production (https://app.doriterm.com and
-# https://doriface.omo.dev); each run builds once (the build job) and every host it deploys is probed and read back
-# (.github/scripts/probe-web.ts). Where jobs run (#3296): with DORITERM_DEPLOY_RUNNER=on, a dev run's staging and production
+# (https://staging.dori.ninehills.tech) and production (https://dori.ninehills.tech); each run builds once (the build
+# job) and the deployed host is probed and read back (.github/scripts/probe-web.ts). Where jobs run (#3296): with DORITERM_DEPLOY_RUNNER=on, a dev run's staging and production
 # jobs run on the fleet's self-hosted doriterm-deploy runner, whose runner group admits only this workflow on
 # refs/heads/dev; with DORITERM_DEPLOY_E2B=on, a dev run's gate, check and build run on E2B (they hold no secret). Each
 # variable set to anything else sends its jobs back to ubuntu-latest, but only jobs queued after the change: a job already
@@ -14,7 +13,7 @@ name: Deploy web
 # this workflow by hand on dev (production true). On 12-01 one such job held production for 14 minutes (#3296). No pull_request event reaches this workflow: a labelled
 # pull request's staging deploy is deploy-web-pr.yml, which runs only on hosted runners.
 # The repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are
-# the Cloudflare account that serves relay-doriface.omo.dev.
+# the Cloudflare account that serves dori.ninehills.tech.
 #
 # Production deploys a dev commit once CI's Check job passed on it (#3296): typecheck, lint, format, the unit tests and
 # the web build. It does not wait for the e2e suites or the platform jobs (Desktop, macOS, Windows, Android, iOS); they
@@ -239,7 +238,7 @@ jobs:
         id: fresh
         env:
           HEAD_SHA: ${{ needs.gate.outputs.sha }}
-          ORIGIN: https://staging.app.doriterm.com
+          ORIGIN: https://staging.dori.ninehills.tech
         run: bun .github/scripts/deploy-web-gate.ts fresh
       - name: Record what staging serves
         id: before
@@ -249,7 +248,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          ORIGIN: https://staging.app.doriterm.com
+          ORIGIN: https://staging.dori.ninehills.tech
           WRANGLER_ENV: staging
         run: bun ../../.github/scripts/deploy-web-rollback.ts before
       # The commit's own wrangler.jsonc is what deploys: anything but the staging worker and hosts stops here (#816).
@@ -259,7 +258,7 @@ jobs:
           PRODUCTION_WORKER: doriface-web
         run: >-
           bun .github/scripts/deploy-target.ts apps/web/wrangler.jsonc staging doriface-web-staging
-          staging.app.doriterm.com doriface-staging.omo.dev
+          staging.dori.ninehills.tech
       - name: Deploy staging
         id: deploy
         if: steps.fresh.outputs.deploy == 'true'
@@ -268,17 +267,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: bunx "$WRANGLER" deploy --env staging
-      # The smoke check, one step per host, so a host that fails is named and the other is still probed; after a failed
-      # deploy neither is, since each probe retries for minutes and there is nothing new to find (#929). A manual run's
-      # smoke_fail names a commit no build has, so the first probe fails at once.
-      - name: Probe staging (staging.app.doriterm.com)
+      # The smoke check: after a failed deploy the probe is skipped since each probe retries for minutes (#929). A
+      # manual run's smoke_fail names a commit no build has, so the probe fails at once.
+      - name: Probe staging (staging.dori.ninehills.tech)
         if: steps.deploy.outcome == 'success'
         env:
           EXPECTED_SHA: ${{ inputs.smoke_fail && '0000000000000000000000000000000000000000' || '' }}
-        run: bun .github/scripts/probe-web.ts https://staging.app.doriterm.com
-      - name: Probe staging (doriface-staging.omo.dev)
-        if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
-        run: bun .github/scripts/probe-web.ts https://doriface-staging.omo.dev
+        run: bun .github/scripts/probe-web.ts https://staging.dori.ninehills.tech
       - name: Roll staging back to the version it served before
         id: rollback
         if: failure() && steps.deploy.outcome == 'success' && steps.before.outputs.version != ''
@@ -312,7 +307,7 @@ jobs:
       - name: Read the previous build back and open an issue
         env:
           STAGE: staging
-          ORIGINS: https://staging.app.doriterm.com https://doriface-staging.omo.dev
+          ORIGINS: https://staging.dori.ninehills.tech
           HEAD_SHA: ${{ needs.gate.outputs.sha }}
           PREVIOUS_SHA: ${{ needs.staging.outputs.previous }}
           ROLLBACK_OUTCOME: ${{ needs.staging.outputs.rollback }}
@@ -377,12 +372,12 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          ORIGIN: https://app.doriterm.com
+          ORIGIN: https://dori.ninehills.tech
           WRANGLER_ENV: ""
         run: bun ../../.github/scripts/deploy-web-rollback.ts before
       - name: Production deploys to production only
         if: steps.recheck.outputs.production == 'true'
-        run: bun .github/scripts/deploy-target.ts apps/web/wrangler.jsonc "" doriface-web app.doriterm.com doriface.omo.dev
+        run: bun .github/scripts/deploy-target.ts apps/web/wrangler.jsonc "" doriface-web dori.ninehills.tech
       - name: Deploy production
         id: deploy
         if: steps.recheck.outputs.production == 'true'
@@ -391,19 +386,14 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: bunx "$WRANGLER" deploy --env ""
-      # The smoke check and readback: each host must serve this build's shell, its entry script, the sw.js that precaches
+      # The smoke check and readback: the host must serve this build's shell, its entry script, the sw.js that precaches
       # that entry (so an installed app's next load offers this build) and the build.json naming this commit; the job
-      # summary shows what is live. A host that does not fails the job and rolls production back.
-      - name: Read back production (app.doriterm.com)
+      # summary shows what is live. A failure rolls production back.
+      - name: Read back production (dori.ninehills.tech)
         if: steps.deploy.outcome == 'success'
         env:
           EXPECTED_SHA: ${{ needs.gate.outputs.sha }}
-        run: bun .github/scripts/probe-web.ts https://app.doriterm.com
-      - name: Read back production (doriface.omo.dev)
-        if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
-        env:
-          EXPECTED_SHA: ${{ needs.gate.outputs.sha }}
-        run: bun .github/scripts/probe-web.ts https://doriface.omo.dev
+        run: bun .github/scripts/probe-web.ts https://dori.ninehills.tech
       - name: Roll production back to the version it served before
         id: rollback
         if: failure() && steps.deploy.outcome == 'success' && steps.before.outputs.version != ''
@@ -418,7 +408,7 @@ jobs:
         if: failure() && steps.deploy.outcome == 'success'
         env:
           STAGE: production
-          ORIGINS: https://app.doriterm.com https://doriface.omo.dev
+          ORIGINS: https://dori.ninehills.tech
           HEAD_SHA: ${{ needs.gate.outputs.sha }}
           PREVIOUS_SHA: ${{ steps.before.outputs.sha }}
           ROLLBACK_OUTCOME: ${{ steps.rollback.outcome }}

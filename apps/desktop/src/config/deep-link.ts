@@ -3,13 +3,10 @@ import { buildPairingUrl, parsePairingUrl } from "@doriface/crypto";
 export const DEEP_LINK_SCHEME = "doriface";
 
 /** The web app whose pairing links (`<origin>/pair#…`, docs/transport.md "Pairing") the desktop app opens itself. */
-export const PAIRING_WEB_ORIGIN = "https://app.doriterm.com";
+export const PAIRING_WEB_ORIGIN = "https://dori.ninehills.tech";
 
-/**
- * Origins whose pairing page this build keeps in the app. The previous host is still live while the app moves, so a
- * link a member printed before the move keeps opening here; it drops out when that host redirects to the new one.
- */
-export const PAIRING_WEB_ORIGINS: readonly string[] = [PAIRING_WEB_ORIGIN, "https://doriface.omo.dev"];
+/** Origins whose pairing page this build keeps in the app. */
+export const PAIRING_WEB_ORIGINS: readonly string[] = [PAIRING_WEB_ORIGIN];
 
 export type DeepLink = { readonly kind: "open" } | { readonly kind: "pair"; readonly fragment: string };
 

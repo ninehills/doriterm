@@ -27,6 +27,7 @@ export interface HostPushOptions {
   readonly mesh?: MeshStore | undefined;
   readonly hc: HcTarget;
   readonly extraOrigins?: readonly string[] | undefined;
+  readonly allowedServices?: readonly string[] | undefined;
   /** Where the notices sent and refused count toward the day. */
   readonly usage?: UsageRecorder | undefined;
   readonly log: (line: string) => void;
@@ -58,6 +59,7 @@ export async function startHostPush(options: HostPushOptions): Promise<HostPush>
           options.mesh?.authorizeIndex()?.client(owner)?.name ??
           "a paired device"),
     extraOrigins: options.extraOrigins,
+    allowedServices: options.allowedServices,
     onSubscribe: () => follow(),
     notices: options.usage,
     log,
@@ -127,6 +129,7 @@ export async function hostPushOf(
       handshakeTimeoutMs: options.hcHandshakeTimeoutMs,
     },
     extraOrigins: options.pushTestOrigins,
+    allowedServices: options.pushServices,
     usage: e2ee.events?.usage,
     log: options.log,
   });

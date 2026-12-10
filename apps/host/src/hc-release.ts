@@ -5,8 +5,7 @@
 import { RELEASE_PUBLIC_KEYS, verifyRelease } from "@doriface/crypto";
 import { HC_VERSION_FLOOR, meetsHcFloor } from "@doriface/protocol";
 
-/** Doriterm's mirror of the herdr-core releases it signed (.github/workflows/core-mirror.yml), at herdr's own paths. */
-export const DEFAULT_RELEASES_URL = "https://get.doriterm.com";
+export const DEFAULT_RELEASES_URL = "https://dori.ninehills.tech";
 
 export type HcTarget = "linux-x86_64" | "linux-aarch64" | "macos-x86_64" | "macos-aarch64" | "windows-x86_64";
 

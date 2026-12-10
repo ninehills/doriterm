@@ -32,15 +32,18 @@ function saved(value: object): Storage {
 }
 
 const CUSTOM = { ...DEFAULT_SETTINGS, relayUrl: "wss://relay.custom.invalid", hostId: "h", hostKey: "k" };
+const PLAINTEXT = { ...DEFAULT_SETTINGS, relayUrl: "ws://127.0.0.1:9999", hostId: "h", hostKey: "k" };
 /** A file written before the roster existed: its one host becomes a roster of one, selected. */
 const CUSTOM_ROSTER = { ...CUSTOM, members: [{ hostId: "h", hostName: "", hostKey: "k", directUrl: "" }] };
 
-test("a release build ignores a saved custom relay address and uses the production relay", () => {
-  expect(loadSettings(saved(CUSTOM), { devBuild: false })).toEqual({ ...CUSTOM_ROSTER, relayUrl: DEFAULT_RELAY_URL });
+test("a release build keeps a valid wss relay address and rejects plaintext ws relays", () => {
+  expect(loadSettings(saved(CUSTOM), { devBuild: false })).toEqual(CUSTOM_ROSTER);
+  expect(loadSettings(saved(PLAINTEXT), { devBuild: false }).relayUrl).toBe(DEFAULT_RELAY_URL);
 });
 
-test("a dev build keeps a saved custom relay address", () => {
+test("a dev build keeps a saved custom or plaintext ws relay address", () => {
   expect(loadSettings(saved(CUSTOM), { devBuild: true }).relayUrl).toBe("wss://relay.custom.invalid");
+  expect(loadSettings(saved(PLAINTEXT), { devBuild: true }).relayUrl).toBe("ws://127.0.0.1:9999");
 });
 
 test("a saved host name comes back on a fresh load, so a host that is not answering is still named (#496)", () => {

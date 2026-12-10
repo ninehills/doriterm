@@ -12,7 +12,7 @@ const keys = {
   relayUrl: "wss://relay.invalid",
   mesh: true,
 };
-const WEB_INVITE = buildPairingUrl({ ...keys, webOrigin: "https://app.doriterm.com" });
+const WEB_INVITE = buildPairingUrl({ ...keys, webOrigin: "https://dori.ninehills.tech" });
 const INVITE = buildPairingDeepLink(keys);
 const PAGE = 7;
 
@@ -113,8 +113,8 @@ describe("inviteLink", () => {
     const refused = [
       "",
       "ABCD-1234",
-      `https://app.doriterm.com/other${hash}`,
-      `https://user:pw@app.doriterm.com/pair${hash}`,
+      `https://dori.ninehills.tech/other${hash}`,
+      `https://user:pw@dori.ninehills.tech/pair${hash}`,
       `javascript://pair${hash}`,
       `${WEB_INVITE} ${WEB_INVITE}`,
       WEB_INVITE.replace(keys.hostId, "a".repeat(26)),

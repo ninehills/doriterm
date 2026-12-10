@@ -47,7 +47,7 @@ const splitDoc = {
               {
                 id: "p-right",
                 type: "block",
-                content: { mod: "doriterm.browser", props: { url: "https://terminal.dori.bot/#mesh" } },
+                content: { mod: "doriterm.browser", props: { url: "https://dori.ninehills.tech/#mesh" } },
               },
             ],
           },
@@ -77,7 +77,7 @@ const phoneDoc = {
                 type: "block",
                 content: {
                   mod: "doriterm.browser",
-                  props: { url: "https://terminal.dori.bot/#mesh", via: "remote-workstation-alpha" },
+                  props: { url: "https://dori.ninehills.tech/#mesh", via: "remote-workstation-alpha" },
                 },
               },
             ],
@@ -182,11 +182,11 @@ for (const theme of ["day", "night"] as const) {
         .first()
         .click({ timeout: 20_000 });
 
-      const metrics390 = await measureToolbar(page, "terminal.dori.bot/#mesh browser");
+      const metrics390 = await measureToolbar(page, "dori.ninehills.tech/#mesh browser");
       await maybeShot(page, `browser-phone-390-${theme}`, { x: 0, y: 0, width: 390, height: 220 });
 
       await page.setViewportSize({ width: 360, height: 780 });
-      const metrics360 = await measureToolbar(page, "terminal.dori.bot/#mesh browser");
+      const metrics360 = await measureToolbar(page, "dori.ninehills.tech/#mesh browser");
       await maybeShot(page, `browser-phone-360-${theme}`, { x: 0, y: 0, width: 360, height: 220 });
 
       assertToolbarContainment(`phone-390-${theme}`, metrics390, { expectCoarse: true });
@@ -211,10 +211,10 @@ for (const theme of ["day", "night"] as const) {
       }, theme);
 
       await page.goto("/");
-      const metrics = await measureToolbar(page, "terminal.dori.bot/#mesh browser");
+      const metrics = await measureToolbar(page, "dori.ninehills.tech/#mesh browser");
       const clipBox = await page
         .locator('[data-pane-kind="browser"]')
-        .filter({ hasText: "terminal.dori.bot/#mesh" })
+        .filter({ hasText: "dori.ninehills.tech/#mesh" })
         .first()
         .boundingBox();
       if (clipBox) {
@@ -235,6 +235,6 @@ test("desktop fine-pointer 1440x900 keeps 36px BrowserBar height and strict cont
   setCoreDoc("herdr-app", splitDoc);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  const metrics = await measureToolbar(page, "terminal.dori.bot/#mesh browser");
+  const metrics = await measureToolbar(page, "dori.ninehills.tech/#mesh browser");
   assertToolbarContainment("desktop-1440", metrics, { expectCoarse: false, maxDesktopHeight: 37 });
 });

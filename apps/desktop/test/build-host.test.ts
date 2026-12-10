@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compileHost, nativeTarget, resolveTargets } from "../scripts/build-host.ts";
@@ -46,7 +46,7 @@ test("a host compiled for a release version reports that version", async () => {
     code: 0,
     stdout: "doriface-host 9.8.7-rc.1\n",
   });
-  // The skills are read when the host is compiled (a macro): the binary carries both at its own version (#2653), and a
+  // The skill is read when the host is compiled (a macro): the binary carries doriterm at its own version (#2653), and a
   // copy it installs names that version in its SKILL.md (#3438).
   const home = join(dir, "home");
   const skill = (args: readonly string[]) =>
@@ -55,14 +55,10 @@ test("a host compiled for a release version reports that version", async () => {
   expect(JSON.parse(skill(["status", "--json"]).stdout.toString())).toEqual({
     bundled: "9.8.7-rc.1",
     dirs: missing,
-    skills: [
-      { name: "doriterm", bundled: "9.8.7-rc.1", dirs: missing },
-      { name: "doriterm-ultimate", bundled: "9.8.7-rc.1", dirs: missing },
-    ],
+    skills: [{ name: "doriterm", bundled: "9.8.7-rc.1", dirs: missing }],
   });
   expect(skill(["install", "--state-dir", join(dir, "state")]).exitCode).toBe(0);
-  const texts = await Promise.all(
-    ["doriterm", "doriterm-ultimate"].map((name) => Bun.file(join(home, ".agents", "skills", name, "SKILL.md")).text()),
-  );
-  for (const text of texts) expect(text).toContain('metadata:\n  version: "9.8.7-rc.1"');
+  const text = await Bun.file(join(home, ".agents", "skills", "doriterm", "SKILL.md")).text();
+  expect(text).toContain('metadata:\n  version: "9.8.7-rc.1"');
+  expect(existsSync(join(home, ".agents", "skills", "doriterm-ultimate"))).toBe(false);
 });

@@ -147,7 +147,7 @@ test("a local host that did not start holds its cause and cancels the waiting re
   expect(store.state).toEqual({ phase: "host-failed", failure });
 });
 
-test("in a release build the store connects through the production relay whatever relay the new settings name", async () => {
+test("in a release build the store keeps valid wss relays and falls back on plaintext ws relays", async () => {
   const tried: string[] = [];
   const store = new ConnectionStore(DEFAULT_SETTINGS, (settings) => {
     tried.push(settings.relayUrl);
@@ -155,12 +155,12 @@ test("in a release build the store connects through the production relay whateve
   });
   const written: string[] = [];
   Object.assign(globalThis, { localStorage: { setItem: (_key: string, value: string) => written.push(value) } });
-  // A pairing link or an old saved link can name another relay; a release build reaches only the production one.
   store.update({ ...DEFAULT_SETTINGS, relayUrl: "wss://relay.custom.invalid", hostId: "h", hostKey: "k" });
+  store.update({ ...DEFAULT_SETTINGS, relayUrl: "ws://127.0.0.1:9999", hostId: "h", hostKey: "k" });
   store.stop();
   Reflect.deleteProperty(globalThis, "localStorage");
-  expect(tried).toEqual([DEFAULT_RELAY_URL]);
-  expect(written.map((value) => JSON.parse(value).relayUrl)).toEqual([DEFAULT_RELAY_URL]);
+  expect(tried).toEqual(["wss://relay.custom.invalid", DEFAULT_RELAY_URL]);
+  expect(written.map((value) => JSON.parse(value).relayUrl)).toEqual(["wss://relay.custom.invalid", DEFAULT_RELAY_URL]);
   expect(store.settings.relayUrl).toBe(DEFAULT_RELAY_URL);
 });
 

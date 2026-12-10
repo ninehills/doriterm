@@ -43,7 +43,7 @@ describe("Join this computer (#3416)", () => {
 
 describe("the Computer tab's system choice", () => {
   const offer = {
-    command: "curl -fsSL https://get.doriterm.com | DORIFACE_JOIN='l' sh",
+    command: "curl -fsSL https://dori.ninehills.tech | DORIFACE_JOIN='l' sh",
     link: "doriface://pair#l&m=1",
   };
 

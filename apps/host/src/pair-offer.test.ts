@@ -60,7 +60,7 @@ describe("the offer a surface shows for this computer", () => {
     const view = pairingOfferView({ identity, offer: offer() });
     expect(view.link.startsWith("doriface://pair#")).toBe(true);
     const phone = new URL(view.phoneLink);
-    expect(`${phone.origin}${phone.pathname}`).toBe("https://app.doriterm.com/pair");
+    expect(`${phone.origin}${phone.pathname}`).toBe("https://dori.ninehills.tech/pair");
     expect(phone.search).toBe("");
     expect(phone.hash).toBe(new URL(view.link).hash);
     expect(parsePairingUrl(view.phoneLink)).toEqual({ ...parsePairingLink(view.link), webOrigin: phone.origin });

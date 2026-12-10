@@ -176,13 +176,13 @@ const prEvent = (draft: boolean): Event => ({
   github: {
     event_name: "pull_request",
     ref: "refs/pull/7/merge",
-    repository: "sisyphuslabs/doriterm",
+    repository: "ninehills/doriterm",
     event: {
       pull_request: {
         number: 7,
         draft,
         labels: [{ name: "deploy-staging" }],
-        head: { repo: { full_name: "sisyphuslabs/doriterm" } },
+        head: { repo: { full_name: "ninehills/doriterm" } },
       },
     },
   },
@@ -322,7 +322,7 @@ test("a dev push no longer at dev's head never sends its late jobs into a shared
     ios: "macos-scope",
     "desktop-macos": "macos-scope",
   } as const;
-  const dev: Event = { github: { ...push.github, repository: "sisyphuslabs/doriterm" } };
+  const dev: Event = { github: { ...push.github, repository: "ninehills/doriterm" } };
   for (const [id, dep] of Object.entries(late)) {
     const job = ciJobs[id] as CiJob & { if?: string; needs?: string };
     expect({ id, needs: job.needs }).toEqual({ id, needs: dep });
@@ -337,7 +337,7 @@ test("a dev push no longer at dev's head never sends its late jobs into a shared
     // The head step reports current=true on every other event, so pull requests and the nightly run as before; of the
     // macOS jobs only Desktop (macOS) runs on a pull request (#3330).
     const nightly: Event = {
-      github: { event_name: "schedule", ref: "refs/heads/dev", repository: "sisyphuslabs/doriterm" },
+      github: { event_name: "schedule", ref: "refs/heads/dev", repository: "ninehills/doriterm" },
     };
     const macos = dep === "macos-scope";
     expect({ id, nightly: runs("true", nightly), pr: runs("true", prEvent(false)) }).toEqual({

@@ -1,4 +1,4 @@
-/** The host's signed update manifest at get.doriterm.com/host/<channel>/manifest.json (#1969). */
+/** The host's signed update manifest at dori.ninehills.tech/host/<channel>/manifest.json (#1969). */
 
 export type HostTarget = "linux-x64" | "linux-arm64" | "mac-x64" | "mac-arm64";
 

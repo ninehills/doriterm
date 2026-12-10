@@ -1,4 +1,5 @@
 import { type HttpFetch, TelemetryClient, type TelemetryEnv, type TelemetryOsType } from "@doriface/telemetry";
+import { WEB_ORIGINS } from "../config/origin.ts";
 import type { StorageLike } from "../storage/guarded.ts";
 import {
   sha256Hex,
@@ -18,6 +19,7 @@ export interface BrowserTelemetryOptions {
   readonly surface: "web" | "mobile";
   readonly serviceVersion: string;
   readonly osType: TelemetryOsType;
+  readonly endpoint?: string | undefined;
   readonly fetch?: HttpFetch | undefined;
   readonly flushDelayMs?: number | undefined;
 }
@@ -35,6 +37,7 @@ export function browserTelemetryBackend(options: BrowserTelemetryOptions): Brows
     hostArch: "other",
     sdkLanguage: "webjs",
     env: options.env,
+    endpoint: options.endpoint ?? WEB_ORIGINS.telemetryEndpoint,
     featureEnabled: options.featureEnabled,
     installIdStore: new StorageInstallIdStore(options.storage),
     queue: new StorageTelemetryQueue(options.storage),

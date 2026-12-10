@@ -8,4 +8,4 @@
  * Its own module so that only the desktop e2e build can swap it (apps/desktop/scripts/build.ts, #2945); every shipped
  * build carries exactly these keys, which apps/desktop/test/release-keys.test.ts checks in the production bundle.
  */
-export const RELEASE_PUBLIC_KEYS: readonly string[] = ["gyHmvVxtAxI8+BK2tzpS9fotce5Tx9/KUiAVgEWp7LY="];
+export const RELEASE_PUBLIC_KEYS: readonly string[] = ["t2MjvlLDogEj3TeBb6eIPih3372sxqZ3k+aIq50McT8="];

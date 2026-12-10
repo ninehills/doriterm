@@ -1,8 +1,7 @@
 name: Deploy web (pull request)
 
 # A pull request from this repository labelled deploy-staging deploys its head to staging only, so a change can be seen
-# live before it merges (apps/web/wrangler.jsonc's staging worker; https://staging.app.doriterm.com and
-# https://doriface-staging.omo.dev). This is deploy-web.yml's pull-request path, kept in a file of its own so that no
+# live before it merges (apps/web/wrangler.jsonc's staging worker; https://staging.dori.ninehills.tech). This is deploy-web.yml's pull-request path, kept in a file of its own so that no
 # pull_request event ever reaches deploy-web.yml, whose dev jobs may run on the fleet's self-hosted deploy runner
 # (#3296). Every job here runs on a hosted runner and none may name a self-hosted label (tests/ci/deploy-web.test.ts).
 # A labelled draft deploys nothing; ready_for_review deploys it once it leaves draft. A failed smoke check rolls staging
@@ -105,7 +104,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          ORIGIN: https://staging.app.doriterm.com
+          ORIGIN: https://staging.dori.ninehills.tech
           WRANGLER_ENV: staging
         run: bun ../../.github/scripts/deploy-web-rollback.ts before
       # The pull request's own wrangler.jsonc is what deploys: anything but the staging worker and hosts stops here (#816).
@@ -114,7 +113,7 @@ jobs:
           PRODUCTION_WORKER: doriface-web
         run: >-
           bun .github/scripts/deploy-target.ts apps/web/wrangler.jsonc staging doriface-web-staging
-          staging.app.doriterm.com doriface-staging.omo.dev
+          staging.dori.ninehills.tech
       - name: Deploy staging
         id: deploy
         working-directory: apps/web
@@ -122,14 +121,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: bunx "$WRANGLER" deploy --env staging
-      # The smoke check, one step per host, so a host that fails is named and the other is still probed; after a failed
-      # deploy neither is, since each probe retries for minutes and there is nothing new to find (#929).
-      - name: Probe staging (staging.app.doriterm.com)
+      # The smoke check: after a failed deploy it is skipped since each probe retries for minutes (#929).
+      - name: Probe staging (staging.dori.ninehills.tech)
         if: steps.deploy.outcome == 'success'
-        run: bun .github/scripts/probe-web.ts https://staging.app.doriterm.com
-      - name: Probe staging (doriface-staging.omo.dev)
-        if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
-        run: bun .github/scripts/probe-web.ts https://doriface-staging.omo.dev
+        run: bun .github/scripts/probe-web.ts https://staging.dori.ninehills.tech
       - name: Roll staging back to the version it served before
         id: rollback
         if: failure() && steps.deploy.outcome == 'success' && steps.before.outputs.version != ''
@@ -163,7 +158,7 @@ jobs:
       - name: Read the previous build back and open an issue
         env:
           STAGE: staging
-          ORIGINS: https://staging.app.doriterm.com https://doriface-staging.omo.dev
+          ORIGINS: https://staging.dori.ninehills.tech
           HEAD_SHA: ${{ github.sha }}
           PREVIOUS_SHA: ${{ needs.staging.outputs.previous }}
           ROLLBACK_OUTCOME: ${{ needs.staging.outputs.rollback }}

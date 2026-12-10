@@ -1,3 +1,4 @@
+import { WEB_ORIGINS } from "../config/origin.ts";
 import { guardedLocalStorage, type StorageLike } from "../storage/guarded.ts";
 export type ConnectionMode = "relay" | "loopback";
 
@@ -47,7 +48,7 @@ export interface ConnectionSettings {
   readonly token: string;
 }
 
-export const DEFAULT_RELAY_URL = "wss://relay-doriface.omo.dev";
+export const DEFAULT_RELAY_URL = WEB_ORIGINS.relayUrl;
 
 export const DEFAULT_SETTINGS: ConnectionSettings = {
   mode: "relay",
@@ -87,12 +88,19 @@ const rosterOf = (saved: unknown, selected: MemberTarget): readonly MemberTarget
   return selected.hostId === "" ? others : [selected, ...others];
 };
 
-/** Whether this is a dev build (vite dev): only a dev build may name another relay or switch to the loopback gateway. */
+/** Whether this is a dev build (vite dev): only a dev build may use plaintext ws:// relays or the loopback gateway. */
 export const DEV_BUILD: boolean = import.meta.env.DEV === true;
 
-/** The settings a build may use: a release build always reaches the production relay, whatever relay was saved. */
+function isAllowedRelayUrl(value: string, devBuild: boolean): boolean {
+  if (!URL.canParse(value)) return false;
+  const parsed = new URL(value);
+  if (parsed.hostname === "") return false;
+  return parsed.protocol === "wss:" || (devBuild && parsed.protocol === "ws:");
+}
+
+/** Keeps any valid wss:// relay URL (and ws:// in dev builds), falling back to the configured default relay otherwise. */
 export function lockRelay(settings: ConnectionSettings, devBuild: boolean = DEV_BUILD): ConnectionSettings {
-  return devBuild || settings.relayUrl === DEFAULT_RELAY_URL ? settings : { ...settings, relayUrl: DEFAULT_RELAY_URL };
+  return isAllowedRelayUrl(settings.relayUrl, devBuild) ? settings : { ...settings, relayUrl: DEFAULT_RELAY_URL };
 }
 
 function text(value: unknown, fallback: string): string {

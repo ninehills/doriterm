@@ -259,12 +259,6 @@
   "tests/ci/web-build-version.test.ts": {
     "doriterm-testing/no-flake-masking": 2
   },
-  "tests/relay-fetch/isolation.test.ts": {
-    "doriterm-testing/no-flake-masking": 1
-  },
-  "tests/relay-fetch/private-relay.test.ts": {
-    "doriterm-testing/no-flake-masking": 6
-  },
   "tests/relay/browser-first-member.test.ts": {
     "doriterm-testing/no-flake-masking": 2
   },

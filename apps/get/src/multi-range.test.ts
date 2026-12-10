@@ -15,7 +15,7 @@ function released() {
 
 const get = (h: ReturnType<typeof harness>, range: string, extra: Record<string, string> = {}) =>
   route(
-    new Request(`https://get.doriterm.com/v/0.1.17/${FILE}`, {
+    new Request(`https://dori.ninehills.tech/v/0.1.17/${FILE}`, {
       headers: range === "" ? extra : { Range: range, ...extra },
     }),
     h.ctx,

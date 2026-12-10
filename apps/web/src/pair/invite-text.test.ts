@@ -17,8 +17,8 @@ const ZERO_WIDTHS = "\u200Bdoriface://pair#h=host&k=key&s=sig&p=sec\u200Bret&r=w
 // characters, surrounding space. The field reads the link as its host printed it, not as the chat left it.
 test.each([
   ["the bare link", LINK],
-  ["the whole install line", `curl -fsSL https://get.doriterm.com | DORIFACE_JOIN='<${LINK}>' sh`],
-  ["the install line without angle brackets", `curl -fsSL https://get.doriterm.com | DORIFACE_JOIN='${LINK}' sh`],
+  ["the whole install line", `curl -fsSL https://dori.ninehills.tech | DORIFACE_JOIN='<${LINK}>' sh`],
+  ["the install line without angle brackets", `curl -fsSL https://dori.ninehills.tech | DORIFACE_JOIN='${LINK}' sh`],
   ["the link with spaces around it", `  ${LINK}\n`],
   ["the link wrapped in angle brackets", `<${LINK}>`],
   ["a chat-wrapped link with a label behind its pipe", `<${LINK}|studio>`],

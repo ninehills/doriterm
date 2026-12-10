@@ -6,7 +6,7 @@ import { UNDECIDED_TELEMETRY } from "./telemetry-choice.ts";
 
 test.use({ serviceWorkers: "block", storageState: UNDECIDED_TELEMETRY });
 
-const COLLECTOR = "https://t.omo.dev";
+const COLLECTOR = "https://dori.ninehills.tech";
 
 type Primitive = string | number | boolean;
 interface Captured {

@@ -33,7 +33,7 @@ test("each by-hand snippet is what that agent reads", () => {
 test("the prompt installs without a service, pairs once with the link and adds the server by host id", () => {
   expect(agentPrompt(link, hostId)).toBe(
     "Connect yourself to my Doriterm. Run these in a terminal on this computer:\n" +
-      "1. If doriface-host is not installed: curl -fsSL https://get.doriterm.com | sh -s -- --no-service --no-pair\n" +
+      "1. If doriface-host is not installed: curl -fsSL https://dori.ninehills.tech | sh -s -- --no-service --no-pair\n" +
       `2. Pair this computer once: doriface-host connect '${link}' < /dev/null\n` +
       `3. Add an MCP server named doriterm to your own MCP settings that runs: doriface-host connect --mcp ${hostId}\n` +
       "Then tell me it is connected.",

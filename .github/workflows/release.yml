@@ -3,7 +3,7 @@ name: Release
 # A vX.Y.Z tag builds every artifact into a draft release, smoke-tests the uploaded files and then publishes it.
 # A manual dispatch builds the same set into a draft release and leaves it a draft, so the pipeline can be proven
 # without publishing anything. A tag's draft has its SHA256SUMS.txt signed before Publish, which refuses a draft without
-# the signature (#2297). A published release is then mirrored into the release bucket behind get.doriterm.com and its
+# the signature (#2297). A published release is then mirrored into the release bucket behind dori.ninehills.tech and its
 # channel moved (#1969, docs/releasing.md); a dispatch mirrors its draft into the staging bucket instead. Either way
 # the version must match apps/desktop/package.json (release-version.ts).
 # The macOS builds, and the standalone macOS host binaries install.sh downloads, are signed with a Developer ID
@@ -546,9 +546,9 @@ jobs:
           DORIFACE_E2E_EXECUTABLE: ${{ env.APPIMAGE }}
           DEBUG: pw:browser
         run: xvfb-run --auto-servernum bun run test:e2e e2e/launch.e2e.ts e2e/terminal.e2e.ts
-      # docs/getting-started.md through the hosted relay (#672): this AppImage's host dials relay-doriface.omo.dev, and a
+      # docs/getting-started.md through the hosted relay (#672): this AppImage's host dials dori.ninehills.tech, and a
       # fresh browser opens the QR code's hosted pair page, pairs and types into a terminal on this runner.
-      # It depends on relay-doriface.omo.dev and doriface.omo.dev being up and has no retries, so an outage of either holds
+      # It depends on dori.ninehills.tech being up and has no retries, so an outage holds
       # Publish until this job is re-run.
       - name: The user guide pairs through the hosted relay
         working-directory: apps/desktop
@@ -567,7 +567,7 @@ jobs:
             echo "| --- | --- |"
             echo "| Job status | ${{ job.status }} |"
             echo "| File | Doriterm-$VERSION-x86_64.AppImage |"
-            echo "| Checks | launch.e2e.ts, terminal.e2e.ts and hosted-relay-pair.e2e.ts (pairs through relay-doriface.omo.dev) against the downloaded file |"
+            echo "| Checks | launch.e2e.ts, terminal.e2e.ts and hosted-relay-pair.e2e.ts (pairs through dori.ninehills.tech) against the downloaded file |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   smoke-mac:
@@ -897,7 +897,7 @@ jobs:
 
   # The mirror job lives in release-mirror.yml (run by hand for an already-published release); these call it.
   mirror:
-    name: Mirror to get.doriterm.com
+    name: Mirror to dori.ninehills.tech
     if: github.event_name == 'push'
     needs: [version, publish]
     permissions:
@@ -909,7 +909,7 @@ jobs:
     secrets: inherit
 
   mirror-staging:
-    name: Mirror the draft to staging.get.doriterm.com
+    name: Mirror the draft to staging.dori.ninehills.tech
     if: github.event_name == 'workflow_dispatch'
     needs: [version, smoke-linux, smoke-mac, smoke-windows, attach-bench]
     permissions:

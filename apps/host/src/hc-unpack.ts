@@ -1,6 +1,6 @@
 /** Unpacking and placing a herdr-core download that already checked out (hc-install.ts), with Node APIs only. */
 import { execFile } from "node:child_process";
-import { accessSync, constants, existsSync } from "node:fs";
+import { accessSync, constants } from "node:fs";
 import { join } from "node:path";
 import { HcInstallError } from "./hc-release.ts";
 
@@ -40,19 +40,6 @@ export async function extract(file: string, into: string, platform: NodeJS.Platf
     if (fallback.code === 0) return;
   }
   throw new HcInstallError("extract", `cannot unpack the download: ${done.out}`);
-}
-
-const HERDR_REQUIREMENT =
-  '=identifier "dev.herdr.core" and anchor apple generic and certificate leaf[subject.OU] = "2W9652Q7QR"';
-
-/** macOS: the download's binary, and its Herdr Core.app when it has one, are signed by herdr's Apple team. */
-export async function verifyHerdrSigned(unpacked: string, exe: string, env: Env): Promise<void> {
-  const app = join(unpacked, "Herdr Core.app");
-  for (const path of existsSync(app) ? [app, join(unpacked, exe)] : [join(unpacked, exe)]) {
-    // oxlint-disable-next-line no-await-in-loop -- two codesign runs, in order
-    const signed = await run("/usr/bin/codesign", ["--verify", "--strict", "-R", HERDR_REQUIREMENT, path], env);
-    if (signed.code !== 0) throw new HcInstallError("verify", `not a signed Herdr release: ${signed.out}`);
-  }
 }
 
 /** macOS: the core is its own app, Herdr Core.app, installed by the bundled binary itself (install.sh's path). */

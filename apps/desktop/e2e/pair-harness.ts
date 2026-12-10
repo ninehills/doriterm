@@ -6,7 +6,7 @@ import { appDir } from "./launch.ts";
 import { RUN_DIR } from "./run-dir.ts";
 
 /** The relay a release build dials; the page's sockets on it are carried to the test relay. */
-export const PAIR_RELAY = "wss://relay-doriface.omo.dev";
+export const PAIR_RELAY = "wss://dori.ninehills.tech";
 
 const HOST_CLI = join(appDir, "..", "host", "src", "cli.ts");
 const RIG = join(appDir, "e2e", "pair-rig.ts");
@@ -73,7 +73,7 @@ export async function pairRig(): Promise<PairRig> {
 /** Carries the page's sockets on the release relay's client path to the test relay's bridge, as a phone's would go. */
 export async function routeRelay(page: Page, bridgeUrl: string): Promise<void> {
   // Any port: a session's second and third sockets dial the relay's other HTTPS ports (#1418).
-  await page.routeWebSocket(/^wss:\/\/relay-doriface\.omo\.dev(:\d+)?\/v1\/client\//, (socket) => {
+  await page.routeWebSocket(/^wss:\/\/dori\.ninehills\.tech(:\d+)?\/v1\/client\//, (socket) => {
     const target = new URL(socket.url());
     const relay = new WebSocket(`${bridgeUrl}${target.pathname}${target.search}`);
     relay.binaryType = "arraybuffer";
@@ -103,7 +103,7 @@ export async function freshBrowser(
   const app = await electron.launch({ args: [BROWSER_APP, url], env });
   const page = await app.firstWindow();
   await routeRelay(page, rig.bridge);
-  await page.route("https://relay-doriface.omo.dev/v1/pair/*", async (route) => {
+  await page.route("https://dori.ninehills.tech/v1/pair/*", async (route) => {
     const slot = route
       .request()
       .url()

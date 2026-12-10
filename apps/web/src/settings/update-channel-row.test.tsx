@@ -5,7 +5,7 @@ import { statusLine, UpdateChannelRow } from "./update-channel-row.tsx";
 
 test("each updater state has its own line, and a failed check, a stall and a too-old build are told apart", () => {
   const lines: [DesktopUpdateStatus | null, string][] = [
-    [null, "Updates come from get.doriterm.com."],
+    [null, "Updates come from dori.ninehills.tech."],
     [{ state: "current" }, "Doriterm is up to date."],
     [{ state: "downloading", version: "0.1.17", percent: 42 }, "Downloading Doriterm 0.1.17 (42%)."],
     [{ state: "ready", version: "0.1.17" }, "Doriterm 0.1.17 is downloaded; restart to install it."],

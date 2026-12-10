@@ -80,10 +80,6 @@ jobs:
           echo "HC_BIN=$RUNNER_TEMP/hc/hc" >> "$GITHUB_ENV"
           "$RUNNER_TEMP/hc/hc" --version
       - run: bun install --frozen-lockfile
-      # The read-only token that fetches the private relay expires (#38): warn from 60 days out and error once it has
-      # passed, on every push, so the date reaches the run page without anyone watching a calendar.
-      - name: Relay read token expiry
-        run: bun tests/relay-fetch/token-expiry.ts
       # The same script the pre-push hook runs (.github/scripts/pre-push.ts): typecheck, lint, format, API codegen.
       - run: bun run check:fast
       - run: bun run test
@@ -95,24 +91,6 @@ jobs:
         run: bun apps/web/perf/bundle-budget.ts
       - name: Build apps/landing
         run: bun run --cwd apps/landing build
-
-  skill-doriterm-ultimate:
-    # The doriterm-ultimate skill (skills/doriterm-ultimate) keeps its own toolchain: its verify runs codegen, vendor,
-    # typecheck, lint, format, size, docs and its tests. Not a required check.
-    name: Skill (doriterm-ultimate)
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-skill-doriterm-ultimate"]', github.run_id)) || 'ubuntu-latest' }}
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: skills/doriterm-ultimate/scripts
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-      - run: bun install --frozen-lockfile
-      - run: bun run verify
 
   install-linux:
     # Two short checks on one runner, each reported on its own: the one-step host install (#668) on a runner with no
@@ -299,7 +277,7 @@ jobs:
     name: Relay e2e (${{ matrix.shard }}/2)
     needs: shard-plan
     # A draft pull request skips the relay suites (runner slots are shared by every pull request), as it skips every job.
-    if: ${{ (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft)) && needs.shard-plan.outputs.current != 'false' }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.shard-plan.outputs.current != 'false' }}
     concurrency:
       group: ${{ github.event_name == 'push' && format('ci-dev-relay-e2e-part-{0}', matrix.shard) || format('ci-{0}-relay-e2e-part-{1}', github.run_id, matrix.shard) }}
       cancel-in-progress: false
@@ -311,20 +289,12 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2]
-    env:
-      RELAY_TOKEN_SET: ${{ secrets.DORIFACE_RELAY_READ_TOKEN != '' }}
     steps:
-      # First, so a missing token is answered in seconds instead of after the toolchain is installed.
-      - name: The relay suites need the read token
-        if: env.RELAY_TOKEN_SET != 'true'
-        run: |
-          echo "::error::DORIFACE_RELAY_READ_TOKEN is not set, so the relay suites in tests/relay cannot run."
-          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
-      # The relay suites run the private relay under wrangler dev, which needs Node 22 or newer.
+      # The relay suites run the in-repo relay (apps/relay) under wrangler dev, which needs Node 22 or newer.
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
@@ -347,32 +317,20 @@ jobs:
           echo "HC_BIN=$RUNNER_TEMP/hc/hc" >> "$GITHUB_ENV"
           "$RUNNER_TEMP/hc/hc" --version
       - run: bun install --frozen-lockfile
-      # The relay server is deployed separately, from its own private repository, named by the RELAY_REPO secret so
-      # that Actions masks it in the log. tests/relay runs this repository's host and client against it at the commit
-      # relay-pin.json names, cloned over HTTPS with a fine-grained token that can only read that repository. git asks a
-      # step-scoped credential helper for it, so it never appears in a URL, an argument or the log (Actions masks
-      # secrets as well).
-      - name: Fetch the private relay
-        env:
-          RELAY_READ_TOKEN: ${{ secrets.DORIFACE_RELAY_READ_TOKEN }}
-          RELAY_REPO: ${{ secrets.RELAY_REPO }}
-          GIT_CONFIG_COUNT: "1"
-          GIT_CONFIG_KEY_0: credential.https://github.com.helper
-          GIT_CONFIG_VALUE_0: '!f() { test "$1" = get && printf "username=x-access-token\npassword=%s\n" "$RELAY_READ_TOKEN"; }; f'
-        run: bun run relay:fetch
       # This run's pinned per-file times (shard-plan); `bun test --timings` balances the shards by them.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: shard-plan
           path: ${{ runner.temp }}
-      - name: Relay suites against the private relay
+      - name: Relay suites against the open-source relay
         # A mesh scenario whose capability is missing fails instead of being skipped.
         env:
           DORIFACE_MESH_E2E: require
+          DORIFACE_RELAY_DIR: ${{ github.workspace }}/apps/relay
         # The JUnit report is what the next step and `Relay e2e` count: a green run of nothing is not a pass.
         run: |
           timings="$RUNNER_TEMP/relay-timings.json"
-          bun run relay:test -- --shard=${{ matrix.shard }}/2 --timings="$timings" --update-timings --reporter=junit \
+          bun run test:relay -- --shard=${{ matrix.shard }}/2 --timings="$timings" --update-timings --reporter=junit \
             --reporter-outfile="$RUNNER_TEMP/relay-suites-${{ matrix.shard }}.xml"
       - name: This shard's relay suites ran
         if: ${{ !cancelled() }}
@@ -472,7 +430,7 @@ jobs:
         working-directory: apps/web
         env:
           CI: "1"
-          DORIFACE_RELAY_DIR: ${{ github.workspace }}/.relay
+          DORIFACE_RELAY_DIR: ${{ github.workspace }}/apps/relay
       - if: failure() && matrix.shard == 1
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -494,31 +452,23 @@ jobs:
     # the pull request's next run in the group (#3267). A skipped
     # job reports under its name expression's text, never 'Relay e2e', so neither a draft nor a cancelled run reports
     # the required context.
-    name: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'Relay e2e (fork: not run)' || github.event_name == 'pull_request' && github.event.pull_request.draft && 'Relay e2e (draft: not run)' || 'Relay e2e' }}"
+    name: "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Relay e2e (draft: not run)' || 'Relay e2e' }}"
     needs: [relay-e2e-part, shard-plan]
     if: ${{ !cancelled() && needs.relay-e2e-part.result != 'cancelled' && needs.shard-plan.outputs.current != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-relay-e2e"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     env:
-      FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
       PARTS: ${{ needs.relay-e2e-part.result }}
     steps:
-      - name: A fork's pull request does not run the relay suites
-        if: env.FROM_FORK == 'true'
-        run: |
-          echo "::notice title=Relay e2e (fork: not run)::A pull request from a fork has no DORIFACE_RELAY_READ_TOKEN, so the relay and mesh suites in tests/relay did not run. This job reports under another name, so the required 'Relay e2e' check stays unreported and the pull request cannot merge until a run inside this repository does it; see CONTRIBUTING.md, 'Pull requests from forks'."
       - name: Every relay part passed
-        if: env.FROM_FORK != 'true'
         run: |
           if [ "$PARTS" != success ]; then
             echo "::error::a Relay e2e part ended '$PARTS'; its own job names what failed."
             exit 1
           fi
-      - if: env.FROM_FORK != 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # One directory per part: each holds its JUnit report and the file times it recorded.
-      - if: env.FROM_FORK != 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: relay-suites-*
           path: ${{ runner.temp }}/relay-suites

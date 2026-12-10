@@ -3,7 +3,7 @@ import type { DataPoint } from "./bindings.ts";
 import { route } from "./index.ts";
 import { type Harness, harness, macFeed, mirror, point } from "./testing/fakes.ts";
 
-const ORIGIN = "https://get.doriterm.com";
+const ORIGIN = "https://dori.ninehills.tech";
 const get = (h: Harness, path: string, headers: Record<string, string> = {}, method = "GET"): Promise<Response> =>
   route(new Request(`${ORIGIN}${path}`, { method, headers }), h.ctx);
 
@@ -108,7 +108,7 @@ test("a version without .complete, a missing object and an R2 failure each redir
   const partial = await get(h, "/v/0.1.18/Doriterm-0.1.18-arm64.dmg");
   expect(partial.status).toBe(302);
   expect(partial.headers.get("Location")).toBe(
-    "https://github.com/sisyphuslabs/doriterm/releases/download/v0.1.18/Doriterm-0.1.18-arm64.dmg",
+    "https://github.com/ninehills/doriterm/releases/download/v0.1.18/Doriterm-0.1.18-arm64.dmg",
   );
   expect(partial.headers.get("X-Doriterm-Fallback")).toBe("version-not-mirrored");
   expect((await get(h, "/v/0.1.17/Doriterm-0.1.17-x64.dmg")).headers.get("X-Doriterm-Fallback")).toBe("object-missing");
@@ -231,13 +231,13 @@ test("/ gives curl the stable install.sh and a browser the download page; before
   const empty = harness();
   const first = await get(empty, "/", { "User-Agent": "curl/8.7.1" });
   expect(first.headers.get("Location")).toBe(
-    "https://github.com/sisyphuslabs/doriterm/releases/latest/download/install.sh",
+    "https://github.com/ninehills/doriterm/releases/latest/download/install.sh",
   );
   expect((await get(empty, "/dl/host-mac-arm64")).headers.get("Location")).toBe(
-    "https://github.com/sisyphuslabs/doriterm/releases/latest/download/doriface-host-mac-arm64",
+    "https://github.com/ninehills/doriterm/releases/latest/download/doriface-host-mac-arm64",
   );
   expect((await get(empty, "/dl/mac-arm64.dmg")).headers.get("Location")).toBe(
-    "https://github.com/sisyphuslabs/doriterm/releases/latest",
+    "https://github.com/ninehills/doriterm/releases/latest",
   );
   expect((await get(empty, "/dl/nope")).status).toBe(404);
   // Before any mirror the feed comes from GitHub (github-feed.test.ts); here GitHub does not answer.

@@ -33,7 +33,7 @@ hc --version
 Clone the repository and install its dependencies:
 
 ```sh from-zero
-git clone https://github.com/sisyphuslabs/doriterm.git
+git clone https://github.com/ninehills/doriterm.git
 cd doriterm
 ```
 
@@ -41,16 +41,14 @@ cd doriterm
 bun install --frozen-lockfile
 ```
 
-Run the type checker, linter, formatter check, API codegen check and every unit suite. The relay suites need the
-private relay, so this prints one line saying they were skipped and why:
+Run the type checker, linter, formatter check, API codegen check and every unit suite:
 
 ```sh from-zero
 bun run check
 ```
 
 Run the browser suite against a real `hc`. `playwright install --with-deps` installs Chromium's system libraries with
-`sudo apt-get` each time it runs. The few specs that need the private relay are skipped, each with the same one-line
-reason:
+`sudo apt-get` each time it runs:
 
 ```sh from-zero
 cd apps/web
@@ -61,8 +59,8 @@ bun run test:e2e:two-runs
 ```
 
 That is everything `Check` and `Web e2e` run: the web build, the browser suite, and two short runs at once on their own
-ports. The relay suites are optional for a contributor; with access to the private relay,
-`RELAY_REPO=<owner>/<name> bun run relay:test` runs them (see below), and without it that command says so and stops.
+ports. To run the open-source relay contract suite in `tests/relay` against the in-repo `apps/relay`, run
+`bun run test:relay`.
 
 ## Checks
 
@@ -70,34 +68,17 @@ ports. The relay suites are optional for a contributor; with access to the priva
 `Check` runs apart from its `apps/web` build. `bun run --cwd apps/web test:e2e` runs the browser suite `Web e2e` runs
 against a real `hc`; the job also runs it twice at once with `test:e2e:two-runs`.
 
-`Relay e2e` runs the suites in `tests/relay`: this repository's host and client against the relay at the commit
-`relay-pin.json` names, plus a browser spec that pairs two hosts through the mesh. That relay lives in a private
-repository, so the job needs the `DORIFACE_RELAY_READ_TOKEN` secret, which only a run inside this repository receives.
+`Relay e2e` runs the suites in `tests/relay` directly against the in-repo open-source relay (`apps/relay`), plus the
+browser specs that pair hosts through the relay, with no private secrets required.
 
-If you have access to the relay, `RELAY_REPO=<owner>/<name> bun run relay:test` runs the same suites locally; the
-checkout lands in `.relay`. `bun run check` does not need it.
+`bun run test:relay` runs the same suites locally against `apps/relay`; `bun run relay` starts the standalone relay and
+`bun run selfhost` starts the unified self-hosted server (`apps/selfhost`). See [docs/e2e-selfhost.md](docs/e2e-selfhost.md)
+for the document-driven end-to-end verification guide against `https://dori.ninehills.tech`.
 
 ## Pull requests from forks
 
-GitHub gives a pull request from a fork no secrets at all. `Check` and `Web e2e` run as usual, but `Relay e2e` cannot
-fetch the private relay, so it does not run the suites and does not report the required check: it reports as
-`Relay e2e (fork: not run)`, with a notice that says so. The required `Relay e2e` context therefore stays "Expected" and
-the pull request cannot merge until the suites have run at that head inside this repository.
-
-A maintainer arranges that run by bringing your commits here, so they are the ones you wrote:
-
-```sh
-git fetch origin pull/<number>/head:verify/<number>
-git push origin verify/<number>
-gh pr create --base dev --head verify/<number> --title '<your title>' --body 'Carries #<number>.'
-```
-
-That pull request runs every check, `Relay e2e` included. The maintainer reviews and merges it, then closes the fork
-pull request with a link to the one that landed. Your commits keep your authorship.
-
-If you have relay access, run `bun run relay:test` at your head and put the counts in a comment; a maintainer can do the
-same. Either way the required check is only reported by a run inside this repository, since a check that a fork can
-report is a check a fork can fake.
+GitHub gives a pull request from a fork no repository secrets. Because the relay lives in `apps/relay`, `Check`,
+`Relay e2e`, and `Web e2e` all run on pull requests from forks with no secrets.
 
 Do not change `.github/workflows/` in a pull request unless that is the point of the pull request: a run from a fork
 uses the workflow files in the pull request, so a maintainer reads such a change on its own before trusting any check

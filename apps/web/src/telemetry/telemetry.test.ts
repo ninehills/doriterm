@@ -84,12 +84,12 @@ function setup(options: { featureEnabled?: boolean; env?: Readonly<Record<string
 const launch = { "omo.channel": "stable", "omo.launch_kind": "cold" } as const;
 
 describe("telemetry feature flag and links", () => {
-  test("feature flag is ON by default and notice links target doriterm.com", () => {
+  test("feature flag is ON by default and notice links target the configured origin", () => {
     expect(isTelemetryFeatureEnabled({})).toBe(true);
     expect(isTelemetryFeatureEnabled({ __DORITERM_TELEMETRY_ENABLED__: false })).toBe(false);
     expect(isTelemetryFeatureEnabled({ __DORITERM_TELEMETRY_ENABLED__: true })).toBe(true);
-    expect(TELEMETRY_LINKS.privacy).toBe("https://doriterm.com/privacy/");
-    expect(TELEMETRY_LINKS.telemetry).toBe("https://doriterm.com/telemetry/");
+    expect(TELEMETRY_LINKS.privacy).toBe("https://dori.ninehills.tech/privacy/");
+    expect(TELEMETRY_LINKS.telemetry).toBe("https://dori.ninehills.tech/telemetry/");
   });
 });
 
@@ -137,7 +137,8 @@ describe("first-run consent zero-send invariants", () => {
 
 describe("OTLP delivery, opt-out queue deletion, and /v1/forget through the shared SDK", () => {
   test("accepted consent sends schema-valid OTLP logs carrying only the hashed install_id", async () => {
-    const { storage, collector, store } = setup();
+    const { storage, collector, backend, store } = setup();
+    expect(backend.client.endpoint()).toBe("https://dori.ninehills.tech");
     await store.choose({ usageAnalytics: true, crashReporting: false });
     const sent = collector.next("/v1/logs");
     store.track("omo.doriterm_app_started", launch);

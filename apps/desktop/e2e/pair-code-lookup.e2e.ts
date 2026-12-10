@@ -54,7 +54,7 @@ test.afterAll(async () => {
 });
 
 /** The relay's code lookup, answered here: no host holds the code. */
-const LOOKUP = "https://relay-doriface.omo.dev/v1/pair/*";
+const LOOKUP = "https://dori.ninehills.tech/v1/pair/*";
 
 test("a typed pairing code is looked up through the relay, not refused by the app before it leaves", async () => {
   if (launched === undefined) throw new Error("the app did not launch");
@@ -78,7 +78,7 @@ test("a typed pairing code is looked up through the relay, not refused by the ap
   await expect(page.getByRole("heading", { name: "Join a mesh", exact: true })).toBeVisible();
   await page.getByLabel("Invite link or code").fill("K7QM 4XPD");
   // Typing alone asks the relay for the code's slot, its first three characters.
-  await expect.poll(() => lookups).toEqual(["https://relay-doriface.omo.dev/v1/pair/K7Q"]);
+  await expect.poll(() => lookups).toEqual(["https://dori.ninehills.tech/v1/pair/K7Q"]);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   answer();
   // The relay's own answer reaches the page: the code is unknown, not the relay unreachable.
@@ -86,5 +86,5 @@ test("a typed pairing code is looked up through the relay, not refused by the ap
     timeout: 15_000,
   });
   await expect(page.getByText("The relay cannot be reached")).toHaveCount(0);
-  expect(lookups).toEqual(["https://relay-doriface.omo.dev/v1/pair/K7Q"]);
+  expect(lookups).toEqual(["https://dori.ninehills.tech/v1/pair/K7Q"]);
 });

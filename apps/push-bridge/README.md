@@ -10,7 +10,7 @@ Forwards the host's Web Push notices to the iOS and Android apps (#705). The hos
 
 Answers: 201 sent, 410 the token is unregistered (the host drops the subscription), 429 throttled, 401 no valid VAPID token for this origin, 400 or 413 not one small `aes128gcm` record, 503 the provider is not configured, 502 anything else upstream.
 
-`createBridge` in `src/bridge.ts` is a plain `fetch` handler, so it runs on Workers, Bun or Node. `src/worker.ts` is the Workers entry; `wrangler.toml` deploys it at `push-doriface.omo.dev`.
+`createBridge` in `src/bridge.ts` is a plain `fetch` handler, so it runs on Workers, Bun or Node. `src/worker.ts` is the Workers entry; `wrangler.toml` deploys it at `dori.ninehills.tech`.
 
 Credentials (owner step, not in the repo): an APNs auth key (`APNS_PRIVATE_KEY`, the `.p8` file, with `APNS_KEY_ID` and `APNS_TEAM_ID`), the app's bundle id (`APNS_TOPIC`), and a Firebase service account JSON (`FCM_SERVICE_ACCOUNT`). A provider with no credentials answers 503 and the other keeps working.
 

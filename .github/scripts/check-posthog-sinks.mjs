@@ -2,7 +2,7 @@
 // Scans tracked source for a PostHog SDK import, an ingest host or endpoint, or a project key. The allowlist is EMPTY by
 // design; a new sink fails CI. Tests, fixtures, docs and vendored trees are not scanned.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -42,7 +42,7 @@ export function hasSink(source) {
 export function check(root) {
   const paths = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
     .split("\0")
-    .filter((path) => path !== "" && isSource(path));
+    .filter((path) => path !== "" && isSource(path) && existsSync(resolve(root, path)));
   const sinks = paths.filter((path) => hasSink(readFileSync(resolve(root, path), "utf8")));
   return { scanned: paths.length, sinks };
 }

@@ -85,7 +85,7 @@ ${list}
 <section><h2>Other files</h2><ul>
 <li><a href="/dl/web.zip">The web app (.zip)</a></li>
 <li><a href="/dl/SHA256SUMS.txt">SHA256SUMS.txt</a></li>
-<li><a href="https://github.com/sisyphuslabs/doriterm/releases">Every release on GitHub</a></li>
+<li><a href="https://github.com/ninehills/doriterm/releases">Every release on GitHub</a></li>
 </ul></section>
 </body>
 </html>

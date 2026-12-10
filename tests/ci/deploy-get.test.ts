@@ -17,8 +17,8 @@ const at = (steps: string[], needle: string): number => steps.findIndex((run) =>
 
 test("each environment checks its target, its bindings and its bucket's privacy before it migrates and deploys", () => {
   for (const [name, env, worker, bucket, origin] of [
-    ["staging", "staging", "doriterm-get-staging", "doriterm-releases-staging", "https://staging.get.doriterm.com"],
-    ["production", '""', "doriterm-get", "doriterm-releases", "https://get.doriterm.com"],
+    ["staging", "staging", "doriterm-get-staging", "doriterm-releases-staging", "https://staging.dori.ninehills.tech"],
+    ["production", '""', "doriterm-get", "doriterm-releases", "https://dori.ninehills.tech"],
   ] as const) {
     const steps = runs(workflow.jobs[name]);
     const order = [

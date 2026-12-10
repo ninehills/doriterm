@@ -68,7 +68,7 @@ for (const theme of ["day", "night"] as const) {
         JSON.stringify(PAIRING_SETTINGS),
       );
       // The lookup is never answered, so Continue stays busy for as long as the test looks at it.
-      await page.route("https://relay-doriface.omo.dev/v1/pair/*", () => undefined);
+      await page.route("https://dori.ninehills.tech/v1/pair/*", () => undefined);
       await page.goto("/pair");
       await page.getByLabel("Invite link or code").fill(PAIR_CODE);
       const pair = page.getByRole("button", { name: "Continue", exact: true });

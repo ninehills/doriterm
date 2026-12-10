@@ -6,8 +6,8 @@ import { join } from "node:path";
 const ROOT = join(import.meta.dir, "..", "..");
 const SCRIPT = join(ROOT, ".github", "scripts", "deploy-target.ts");
 const WEB = join(ROOT, "apps", "web", "wrangler.jsonc");
-const STAGING = ["doriface-web-staging", "staging.app.doriterm.com", "doriface-staging.omo.dev"];
-const PRODUCTION = ["doriface-web", "app.doriterm.com", "doriface.omo.dev"];
+const STAGING = ["doriface-web-staging", "staging.dori.ninehills.tech"];
+const PRODUCTION = ["doriface-web", "dori.ninehills.tech"];
 
 const scratch = mkdtempSync(join(tmpdir(), "deploy-target-"));
 afterAll(() => {
@@ -91,13 +91,16 @@ test("the landing configuration deploys the worker and hosts its workflow checks
 // #816: a staging job runs the pull request's own wrangler.jsonc with the deploy token.
 test("a staging section that would reach a production host or worker is refused before wrangler runs", () => {
   const route = edited("route", (staging) => {
-    staging["routes"] = [{ pattern: "app.doriterm.com", custom_domain: true }];
+    staging["routes"] = [{ pattern: "dori.ninehills.tech", custom_domain: true }];
   });
   const worker = edited("worker", (staging) => {
     staging["name"] = "doriface-web";
   });
   const extra = edited("extra", (staging) => {
-    staging["routes"] = [...(staging["routes"] as unknown[]), { pattern: "doriface.omo.dev/*", zone_name: "omo.dev" }];
+    staging["routes"] = [
+      ...(staging["routes"] as unknown[]),
+      { pattern: "dori.ninehills.tech/*", zone_name: "ninehills.tech" },
+    ];
   });
   const devSubdomain = edited("workers-dev", (staging) => {
     staging["workers_dev"] = true;

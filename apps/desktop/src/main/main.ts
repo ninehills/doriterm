@@ -65,7 +65,7 @@ import { registerAppScheme, serveApp } from "./protocol.ts";
 import { applyMacTitlebar } from "./titlebar.ts";
 import { readSaved, rememberPlacement, placedWindow, savedPlacement, writeSaved } from "./window-state.ts";
 import { revealWhenReady } from "./window-reveal.ts";
-import { UPDATE_ORIGIN, UPDATE_ORIGINS, UpdateWatch } from "./updater.ts";
+import { resolveUpdateOrigin, UpdateWatch } from "./updater.ts";
 import { registerUpdateIpc } from "./ipc-update.ts";
 import { registerBrowserIpc } from "./ipc-browser.ts";
 import { registerTelemetryIpc } from "./ipc-telemetry.ts";
@@ -80,7 +80,12 @@ if (pinnedStorage !== undefined) app.setPath("userData", pinnedStorage);
 const devSetting = app.isPackaged ? undefined : process.env["DORIFACE_DESKTOP_DEV_URL"];
 const devUrl = devSetting === undefined || devSetting === "" ? undefined : loopbackDevUrl(devSetting);
 const origin = devUrl === undefined ? APP_ORIGIN : new URL(devUrl).origin;
-const csp = contentSecurityPolicy({ devServer: devUrl });
+const csp = contentSecurityPolicy({
+  devServer: devUrl,
+  relayOrigin: process.env["DORIFACE_RELAY_URL"],
+  telemetryOrigin: process.env["DORITERM_TELEMETRY_ENDPOINT"],
+  sentryDsn: desktopSentryBuild(app.getVersion()).dsn,
+});
 // The on-device system recognizer; the page is told whether this build carries it through its preload.
 const speech =
   platform === "darwin" || platform === "win32"
@@ -189,10 +194,8 @@ function savedUpdateChannel(): UpdateChannel {
   return isUpdateChannel(channel) ? channel : "stable";
 }
 
-/** The feed's origin: get.doriterm.com, or its staging copy when DORITERM_UPDATE_ORIGIN names it (the e2e run). */
 function updateOrigin(): string {
-  const override = process.env["DORITERM_UPDATE_ORIGIN"];
-  return override !== undefined && UPDATE_ORIGINS.includes(override) ? override : UPDATE_ORIGIN;
+  return resolveUpdateOrigin(process.env["DORITERM_UPDATE_ORIGIN"]);
 }
 
 function createWindow(path: string): BrowserWindow {

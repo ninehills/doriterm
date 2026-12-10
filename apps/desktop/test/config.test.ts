@@ -102,11 +102,31 @@ describe("content security policy", () => {
       "wss:",
       "http://127.0.0.1:*",
       "http://localhost:*",
-      "https://relay-doriface.omo.dev",
-      "https://*.ingest.us.sentry.io",
+      "https://dori.ninehills.tech",
     ]);
     expect([...csp.values()].flat()).not.toContain("'unsafe-eval'");
     expect([...csp.values()].flat()).not.toContain("'unsafe-inline'");
+    expect([...csp.values()].flat().join(" ")).not.toContain("sentry.io");
+  });
+
+  test("admits custom relay, telemetry, and sentry origins only when configured", () => {
+    const custom = directives(
+      contentSecurityPolicy({
+        relayOrigin: "wss://relay.custom.example",
+        telemetryOrigin: "https://otel.custom.example/v1/logs",
+        sentryDsn: "https://key@sentry.custom.example/1",
+      }),
+    );
+    expect(custom.get("connect-src")).toEqual([
+      "'self'",
+      "ws:",
+      "wss:",
+      "http://127.0.0.1:*",
+      "http://localhost:*",
+      "https://relay.custom.example",
+      "https://otel.custom.example",
+      "https://sentry.custom.example",
+    ]);
   });
 
   test("dev mode admits Vite's inline preamble and nothing else extra", () => {
@@ -152,16 +172,18 @@ describe("origin, external links and permissions", () => {
   });
 
   test("only https links to exactly an allowlisted host open externally", () => {
-    expect(isAllowedExternal("https://github.com/sisyphuslabs/doriterm")).toBe(true);
-    expect(isAllowedExternal("https://omo.dev/x")).toBe(true);
-    expect(isAllowedExternal("https://docs.omo.dev/x")).toBe(false);
+    expect(isAllowedExternal("https://github.com/ninehills/doriterm")).toBe(true);
+    expect(isAllowedExternal("https://dori.ninehills.tech/privacy/")).toBe(true);
+    expect(isAllowedExternal("https://sub.dori.ninehills.tech/x")).toBe(false);
+    expect(isAllowedExternal("https://omo.dev/x")).toBe(false);
+    expect(isAllowedExternal("https://doriterm.com/x")).toBe(false);
     expect(isAllowedExternal("https://gist.github.com/x")).toBe(false);
     expect(isAllowedExternal("http://github.com/")).toBe(false);
     expect(isAllowedExternal("https://github.com.evil.example/")).toBe(false);
     expect(isAllowedExternal("https://user:pw@github.com/")).toBe(false);
     expect(isAllowedExternal("file:///etc/passwd")).toBe(false);
     expect(isAllowedExternal("javascript:alert(1)")).toBe(false);
-    expect(allowedExternal("https://GitHub.com/a/../sisyphuslabs")).toBe("https://github.com/sisyphuslabs");
+    expect(allowedExternal("https://GitHub.com/a/../ninehills")).toBe("https://github.com/ninehills");
     expect(allowedExternal("https://example.com/")).toBeUndefined();
   });
 

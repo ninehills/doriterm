@@ -1,5 +1,6 @@
 import { Capacitor } from "@capacitor/core";
 import type { TelemetryEnv, TelemetryOsType } from "@doriface/telemetry";
+import { resolveWebOrigins } from "../config/origin.ts";
 import { isNativeShell } from "../native/shell.ts";
 import { safeServiceVersion } from "./event-mapping.ts";
 import { isBrowserDoNotTrack } from "./feature-flag.ts";
@@ -49,7 +50,9 @@ export function noticeProvider(desktop: boolean): "webpush" | "apns" | "fcm" | "
 export function browserTelemetryEnv(scope: object = globalThis): TelemetryEnv {
   const env = typeof import.meta.env === "object" ? import.meta.env : undefined;
   const traffic = String(env?.["VITE_DORITERM_TRAFFIC"] ?? "");
+  const { telemetryEndpoint } = resolveWebOrigins(env, scope);
   return {
+    DORITERM_TELEMETRY_ENDPOINT: telemetryEndpoint,
     ...(isBrowserDoNotTrack(scope) ? { DO_NOT_TRACK: "1" } : {}),
     ...(traffic === "test" ? { DORITERM_TEST: "1" } : {}),
     ...(traffic === "internal" || (traffic === "" && env?.DEV === true) ? { DORITERM_TRAFFIC_CLASS: "internal" } : {}),

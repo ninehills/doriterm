@@ -5,13 +5,15 @@
  * is sent before the first-run choice. A build can turn it off with `VITE_DORITERM_TELEMETRY_ENABLED=0`, and E2E tests
  * can force either state with `globalThis.__DORITERM_TELEMETRY_ENABLED__`.
  */
+import { WEB_ORIGINS } from "../config/origin.ts";
+
 export const TELEMETRY_RUNTIME_FLAG = "__DORITERM_TELEMETRY_ENABLED__";
 
 export const ENV_DISABLED_REASON = "Disabled by environment configuration.";
 
 export const TELEMETRY_LINKS = {
-  privacy: "https://doriterm.com/privacy/",
-  telemetry: "https://doriterm.com/telemetry/",
+  privacy: WEB_ORIGINS.privacyUrl,
+  telemetry: WEB_ORIGINS.telemetryNoticeUrl,
 } as const;
 
 /** Whether client telemetry UI and collection are enabled in this build/runtime. Defaults to true. */

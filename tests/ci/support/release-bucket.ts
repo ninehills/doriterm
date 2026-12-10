@@ -1,6 +1,6 @@
 /**
  * One in-memory bucket that is both the mirror's ObjectStore (S3 semantics: ETags, If-None-Match, If-Match) and the
- * Worker's R2 binding, so a test can mirror a release and then ask apps/get what get.doriterm.com would answer.
+ * Worker's R2 binding, so a test can mirror a release and then ask apps/get what dori.ninehills.tech would answer.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -61,7 +61,7 @@ export class MemoryBucket implements ObjectStore {
     },
   };
 
-  /** GET a path on the Worker over this bucket, as get.doriterm.com would answer it now. */
+  /** GET a path on the Worker over this bucket, as dori.ninehills.tech would answer it now. */
   worker(path: string): Promise<Response> {
     const ctx: RequestContext = {
       env: {
@@ -73,7 +73,7 @@ export class MemoryBucket implements ObjectStore {
       cache: new FakeCache(),
       waitUntil: () => undefined,
     };
-    return route(new Request(`https://get.doriterm.com${path}`), ctx);
+    return route(new Request(`https://dori.ninehills.tech${path}`), ctx);
   }
 }
 

@@ -36,7 +36,7 @@ const BUILD = webSentryBuild(
     VITE_BUILD_SHA: "",
   },
   "web",
-  "app.doriterm.com",
+  "dori.ninehills.tech",
 );
 
 describe("webSentryBuild", () => {
@@ -50,7 +50,7 @@ describe("webSentryBuild", () => {
     const deployed = webSentryBuild(
       { VITE_SENTRY_DSN: "x", PROD: true, VITE_BUILD_VERSION: "0.1.30", VITE_BUILD_SHA: "0123456789abcdef" },
       "web",
-      "staging.app.doriterm.com",
+      "staging.dori.ninehills.tech",
     );
     expect(deployed.release).toBe("doriterm-app@0.1.30+0123456789ab");
     expect(deployed.environment).toBe("staging");

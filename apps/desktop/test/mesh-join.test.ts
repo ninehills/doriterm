@@ -39,8 +39,8 @@ describe("Join this computer (#3416)", () => {
   });
 
   test("the web form of a machine invite is rebuilt as its deep link; text around a link is the page's to strip", () => {
-    expect(machineInvite(`curl -fsSL https://get.doriterm.com | DORIFACE_JOIN='${MACHINE}' sh`)).toBeUndefined();
-    expect(machineInvite(buildPairingUrl({ ...target, mesh: true, webOrigin: "https://app.doriterm.com" }))).toBe(
+    expect(machineInvite(`curl -fsSL https://dori.ninehills.tech | DORIFACE_JOIN='${MACHINE}' sh`)).toBeUndefined();
+    expect(machineInvite(buildPairingUrl({ ...target, mesh: true, webOrigin: "https://dori.ninehills.tech" }))).toBe(
       MACHINE,
     );
   });

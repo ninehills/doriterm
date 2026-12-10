@@ -1,5 +1,6 @@
 import { Button, Dialog, Notice, SettingRow, Switch, useToastManager } from "@doriface/ui";
 import { useState } from "react";
+import { hostLabel, WEB_ORIGINS } from "../config/origin.ts";
 import { openPolicyLink } from "../desktop/telemetry-bridge.ts";
 import type { HostSyncStatus, TelemetryForgetAnswer } from "../telemetry/consent.ts";
 import { ENV_DISABLED_REASON, TELEMETRY_LINKS } from "../telemetry/feature-flag.ts";
@@ -42,6 +43,7 @@ export function PrivacySection() {
   const [lastForget, setLastForget] = useState<string | null>(null);
   const toast = useToastManager();
 
+  const collectorHost = hostLabel(WEB_ORIGINS.telemetryEndpoint);
   const allOff = !usageChecked && !crashChecked;
 
   const runForget = async (): Promise<void> => {
@@ -79,7 +81,7 @@ export function PrivacySection() {
             <SettingRow
               inline
               title="Usage analytics"
-              description="Anonymous app launch, pairing, session, and mesh events sent over OTLP to t.omo.dev. Turning off deletes any unsent local queue immediately."
+              description={`Anonymous app launch, pairing, session, and mesh events sent over OTLP to ${collectorHost}. Turning off deletes any unsent local queue immediately.`}
               disabledReason={ENV_DISABLED_REASON}
               control={(reason) => <Switch aria-label="Usage analytics" checked={false} disabled {...reason} />}
             />
@@ -87,7 +89,7 @@ export function PrivacySection() {
             <SettingRow
               inline
               title="Usage analytics"
-              description="Anonymous app launch, pairing, session, and mesh events sent over OTLP to t.omo.dev. Turning off deletes any unsent local queue immediately."
+              description={`Anonymous app launch, pairing, session, and mesh events sent over OTLP to ${collectorHost}. Turning off deletes any unsent local queue immediately.`}
               control={
                 <Switch
                   aria-label="Usage analytics"
@@ -187,7 +189,7 @@ export function PrivacySection() {
         onOpenChange={setConfirmForget}
         alert
         title="Delete telemetry data?"
-        description="This clears any unsent local events, submits a deletion request for this device's random install ID to t.omo.dev, and deletes the local install ID."
+        description={`This clears any unsent local events, submits a deletion request for this device's random install ID to ${collectorHost}, and deletes the local install ID.`}
         actions={
           <>
             <Button variant="ghost" disabled={forgetting} onClick={() => setConfirmForget(false)}>

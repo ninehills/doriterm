@@ -68,7 +68,7 @@ async function serveDl(request: Request, ctx: RequestContext, channel: Channel, 
   return redirect(`${origin}/v/${version}/${file}?via=dl&channel=${channel}`, "worker");
 }
 
-/** The channel's stamped install.sh, which `curl -fsSL https://get.doriterm.com | sh` runs. */
+/** The channel's stamped install.sh, which `curl -fsSL https://dori.ninehills.tech | sh` runs. */
 async function serveInstaller(request: Request, ctx: RequestContext, channel: Channel): Promise<Response> {
   const version = await offeredOr(ctx, channel, githubLatestUrl("install.sh"));
   if (version instanceof Response) return version;

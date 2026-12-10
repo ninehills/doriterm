@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { InstallGuideCard, installHostCommand } from "./install-guide-card.tsx";
 import { JoinLanding } from "./join-landing.tsx";
 import { type StorageMark, storageMarkStore } from "../storage/storage-mark.ts";
 import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from "@tanstack/react-router";
@@ -16,7 +17,18 @@ test("a stranger with empty storage is offered Join a mesh and Paste invite", ()
   );
   expect(html).toContain("Join a mesh");
   expect(html).toContain("Paste invite");
+  expect(html).toContain("curl -fsSL https://dori.ninehills.tech | sh");
+  expect(html).toContain('href="/get"');
   expect(html).not.toContain("Pair it again");
+});
+
+test("InstallGuideCard renders the configured origin command, copy button, two-step hint, and /get link", () => {
+  expect(installHostCommand("https://term.example.org")).toBe("curl -fsSL https://term.example.org | sh");
+  const html = renderToStaticMarkup(<InstallGuideCard origin="https://term.example.org" />);
+  expect(html).toContain("curl -fsSL https://term.example.org | sh");
+  expect(html).toContain(">Copy<");
+  expect(html).toContain('href="/get"');
+  expect(html).toContain("8-character pairing code");
 });
 
 function render(): string {

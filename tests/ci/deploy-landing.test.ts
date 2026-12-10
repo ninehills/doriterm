@@ -25,13 +25,13 @@ const wrangler = Bun.JSONC.parse(readFileSync(join(ROOT, "apps", "landing", "wra
 
 const runs = (job: Job): string[] => job.steps.flatMap((step) => (step.run === undefined ? [] : [step.run]));
 
-test("a push deploys and probes staging only; doriterm.com needs a manual run on dev after staging passed", () => {
+test("a push deploys and probes staging only; production needs a manual run on dev after staging passed", () => {
   const { staging, production } = workflow.jobs;
   if (staging === undefined || production === undefined) throw new Error("deploy-landing.yml lacks a job");
   expect(runs(staging)).toEqual(
     expect.arrayContaining([
       'bunx "$WRANGLER" deploy --env staging',
-      "bun .github/scripts/probe-landing.ts https://staging.doriterm.com",
+      "bun .github/scripts/probe-landing.ts https://staging.dori.ninehills.tech",
     ]),
   );
   expect(runs(staging)).not.toContain('bunx "$WRANGLER" deploy --env ""');
@@ -42,26 +42,19 @@ test("a push deploys and probes staging only; doriterm.com needs a manual run on
   expect(production.steps.some((step) => step.uses?.startsWith("actions/download-artifact"))).toBe(true);
 });
 
-test("production deploys only after app.doriterm.com, where every Open the app button points, answers", () => {
+test("production deploys only after dori.ninehills.tech answers, then probes it", () => {
   const steps = runs(workflow.jobs["production"] ?? { steps: [] });
-  const guard = steps.findIndex((run) => run.includes("https://app.doriterm.com"));
+  const guard = steps.findIndex((run) => run.includes("https://dori.ninehills.tech"));
   const deploy = steps.indexOf('bunx "$WRANGLER" deploy --env ""');
   expect(guard).toBeGreaterThanOrEqual(0);
   expect(deploy).toBeGreaterThan(guard);
-  const probe = steps.indexOf("bun .github/scripts/probe-landing.ts https://terminal.dori.bot");
+  const probe = steps.indexOf("bun .github/scripts/probe-landing.ts https://dori.ninehills.tech");
   expect(probe).toBeGreaterThan(deploy);
-  // #3446: the old hosts answer 301 to terminal.dori.bot once production is live.
-  expect(steps.at(-1)).toContain("301 https://terminal.dori.bot/");
 });
 
-test("terminal.dori.bot, the apex and www go to production and staging.doriterm.com to staging, each pinned to its zone", () => {
-  const zone_id = "79ae74d5937b2858a42f6261887e436e";
-  expect(wrangler.routes).toEqual([
-    { pattern: "terminal.dori.bot", custom_domain: true, zone_id: "091ef8834071a48a530b820d0bd3c17e" },
-    { pattern: "doriterm.com", custom_domain: true, zone_id },
-    { pattern: "www.doriterm.com", custom_domain: true, zone_id },
-  ]);
-  expect(wrangler.env.staging.routes).toEqual([{ pattern: "staging.doriterm.com", custom_domain: true, zone_id }]);
+test("dori.ninehills.tech goes to production and staging.dori.ninehills.tech to staging with no legacy zone_id", () => {
+  expect(wrangler.routes).toEqual([{ pattern: "dori.ninehills.tech", custom_domain: true }]);
+  expect(wrangler.env.staging.routes).toEqual([{ pattern: "staging.dori.ninehills.tech", custom_domain: true }]);
 });
 
 // #3043: the uptime check reads /healthz, which must be the Worker's answer, not an asset or a 404. #3098: the pages run

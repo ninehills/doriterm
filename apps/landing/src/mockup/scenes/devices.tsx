@@ -79,7 +79,7 @@ function devicesAt(ms: number): readonly DeviceRow[] {
       name: "Work laptop",
       browser: true,
       state: "paired",
-      subline: "app.doriterm.com · Chrome",
+      subline: "dori.ninehills.tech · Chrome",
       detail: "Read only",
     },
   ];

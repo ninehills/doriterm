@@ -20,7 +20,7 @@ export const describeOutcome = (outcome: UpdateOutcome): string => {
     case "held":
       return `doriface-host ${outcome.version} is rolling out to ${outcome.rollout}% of hosts, not yet this one`;
     case "below-minimum":
-      return `doriface-host ${outcome.version} needs ${outcome.minimum} or later to update itself; reinstall with: curl -fsSL https://get.doriterm.com | sh`;
+      return `doriface-host ${outcome.version} needs ${outcome.minimum} or later to update itself; reinstall with: curl -fsSL https://dori.ninehills.tech | sh`;
     case "updated":
       return `doriface-host ${outcome.version} is installed; restarting into it`;
   }

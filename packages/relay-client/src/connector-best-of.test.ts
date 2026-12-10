@@ -100,15 +100,14 @@ describe("best-of-N relay dial", () => {
     expect(relay.accepted[1]?.binary[0]).toEqual(new Uint8Array([1, 3, 5, 1]));
   });
 
-  test("the other sockets to a relay on the default HTTPS port go to its edge's other HTTPS ports", async () => {
-    // A browser holds back a WebSocket handshake while another to the same address and port is still connecting, so
-    // three sockets to one port open one after another and the later ones miss the race (#1418).
+  test("defaults to port 443 only and only dials extra ports when explicitly configured", async () => {
     const relay = started(fakeRelay({ answersPing: () => true }));
-    const dialed = async (relayUrl: string): Promise<string[]> => {
+    const dialed = async (relayUrl: string, extraPorts?: readonly string[]): Promise<string[]> => {
       const urls: string[] = [];
       const link = await connectRelayClient({
         relayUrl,
         hostId,
+        extraPorts,
         createSocket: (url) => {
           urls.push(url);
           return relay.redirect(url);
@@ -119,9 +118,11 @@ describe("best-of-N relay dial", () => {
       await closed;
       return urls.map((url) => new URL(url).port);
     };
-    expect(await dialed("https://relay.example")).toEqual(["", "8443", "2053"]);
-    expect(await dialed("wss://relay.example:443")).toEqual(["", "8443", "2053"]);
-    expect(await dialed("https://relay.example:4443")).toEqual(["4443", "4443", "4443"]);
+    expect(await dialed("https://relay.example")).toEqual(["", "", ""]);
+    expect(await dialed("wss://relay.example:443")).toEqual(["", "", ""]);
+    expect(await dialed("https://relay.example", ["8443", "2053"])).toEqual(["", "8443", "2053"]);
+    expect(await dialed("wss://relay.example:443", ["8443", "2053"])).toEqual(["", "8443", "2053"]);
+    expect(await dialed("https://relay.example:4443", ["8443", "2053"])).toEqual(["4443", "4443", "4443"]);
   });
 
   test("a refusal still reaches the caller as the kept link's close code", async () => {
@@ -142,6 +143,7 @@ describe("best-of-N relay dial", () => {
     const outcome = await connectRelayClient({
       relayUrl: "https://relay.example",
       hostId,
+      extraPorts: ["8443", "2053"],
       createSocket: (url) =>
         new URL(url).port === "" ? relay.redirect(url) : new WebSocket(`ws://127.0.0.1:${silent.port}/`),
     }).then(closeCodeOf, (error: unknown) => (error instanceof RelayCloseError ? error.code : String(error)));

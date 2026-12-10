@@ -13,6 +13,7 @@ export interface TelemetryConsentDialogProps {
   readonly open: boolean;
   readonly privacyUrl: string;
   readonly telemetryUrl: string;
+  readonly telemetryHost?: string | undefined;
   readonly usageDisabledReason?: string | undefined;
   readonly crashDisabledReason?: string | undefined;
   readonly onOpenLink?: (href: string) => void;
@@ -30,6 +31,7 @@ export function TelemetryConsentDialog({
   open,
   privacyUrl,
   telemetryUrl,
+  telemetryHost,
   usageDisabledReason,
   crashDisabledReason,
   onOpenLink,
@@ -40,6 +42,8 @@ export function TelemetryConsentDialog({
   const [usageOn, setUsageOn] = useState(false);
   const [crashOn, setCrashOn] = useState(false);
   const [refused, setRefused] = useState(false);
+  const endpointHost =
+    telemetryHost ?? (URL.canParse(telemetryUrl) ? new URL(telemetryUrl).host : "dori.ninehills.tech");
 
   const effectiveUsage = usageDisabledReason === undefined && usageOn;
   const effectiveCrash = crashDisabledReason === undefined && crashOn;
@@ -91,7 +95,7 @@ export function TelemetryConsentDialog({
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium text-foreground">Usage analytics</p>
               <p className="mt-0.5 text-xs leading-5 text-pretty text-muted-foreground">
-                Anonymous app launch, pairing, session, and mesh events sent over OTLP to t.omo.dev using a random
+                Anonymous app launch, pairing, session, and mesh events sent over OTLP to {endpointHost} using a random
                 install ID.
               </p>
               {usageDisabledReason === undefined ? null : (

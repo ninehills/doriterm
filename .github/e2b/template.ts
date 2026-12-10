@@ -68,7 +68,7 @@ export const template = Template()
   .runCmd("update-ca-certificates -f && test -s /etc/ssl/certs/java/cacerts", root)
   // A dev checkout warms bun's install cache, Playwright's browser and Gradle's distribution at this repository's pins.
   .runCmd([
-    "git clone -q --depth 1 --branch dev https://github.com/sisyphuslabs/doriterm.git /tmp/warm",
+    "git clone -q --depth 1 --branch dev https://github.com/ninehills/doriterm.git /tmp/warm",
     "cd /tmp/warm && bun install --frozen-lockfile --ignore-scripts",
     "cd /tmp/warm/apps/web && bunx playwright install chromium",
     "cd /tmp/warm/apps/mobile/android && ./gradlew --no-daemon --version",

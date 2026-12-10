@@ -71,7 +71,7 @@ describe("the pairing offer dialog's view of the host's answer", () => {
   });
 
   test("the QR code encodes the phone's web link, not the desktop deep link (#700)", () => {
-    const phoneLink = "https://doriface.omo.dev/pair#h=1&k=x";
+    const phoneLink = "https://dori.ninehills.tech/pair#h=1&k=x";
     expect(qrLink(offer({ phoneLink }))).toBe(phoneLink);
   });
 

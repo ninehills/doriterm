@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  RELAY_URL: https://relay-doriface.omo.dev
+  RELAY_URL: https://dori.ninehills.tech
   DORIFACE_RELAY_TRAFFIC: test
   SOAK_MINUTES: ${{ inputs.minutes || '30' }}
   # Minutes between forced link drops with a Settings round-trip.

@@ -63,8 +63,8 @@ describe("scrubText", () => {
     expect(scrubText("Cannot read properties of undefined (reading 'width')")).toBe(
       "Cannot read properties of undefined (reading 'width')",
     );
-    expect(scrubText("at render (https://app.doriterm.com/assets/index-3f2a.js:12:34)")).toBe(
-      "at render (https://app.doriterm.com/assets/index-3f2a.js:12:34)",
+    expect(scrubText("at render (https://dori.ninehills.tech/assets/index-3f2a.js:12:34)")).toBe(
+      "at render (https://dori.ninehills.tech/assets/index-3f2a.js:12:34)",
     );
   });
 });
@@ -160,7 +160,7 @@ describe("Windows line endings", () => {
 });
 
 describe("stack frames", () => {
-  const HASHED = "https://app.doriterm.com/assets/terminal-pane-AbCdEfGhIjKlMnOpQrStUvWxYz012345.js";
+  const HASHED = "https://dori.ninehills.tech/assets/terminal-pane-AbCdEfGhIjKlMnOpQrStUvWxYz012345.js";
   const LONG_NAME = "handleRelaySessionResumeAfterUplinkReplacement";
 
   test("keep hashed asset names and long function names", () => {
@@ -181,8 +181,8 @@ describe("stack frames", () => {
   test("still scrub home paths, queries, fragments, URL credentials and tokens", () => {
     expect(scrubFrameText("/home/bob/doriterm/apps/host/src/pair.ts")).toBe("/home/~/doriterm/apps/host/src/pair.ts");
     expect(scrubFrameText("C:\\Users\\carol\\Doriterm\\main.js")).toBe("C:\\Users\\~\\Doriterm\\main.js");
-    expect(scrubFrameText("https://u:p@app.doriterm.com/assets/a.js?token=abc#k=secret")).toBe(
-      "https://app.doriterm.com/assets/a.js",
+    expect(scrubFrameText("https://u:p@dori.ninehills.tech/assets/a.js?token=abc#k=secret")).toBe(
+      "https://dori.ninehills.tech/assets/a.js",
     );
     expect(
       leaksIn(scrubFrameText("at ghp_abcdefghijklmnopqrstuvwxyz0123456789 eyJhbGciOiJIUzI1NiJ9.eyJ4IjoxfQ")),

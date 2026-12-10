@@ -16,12 +16,13 @@ import { defaultStateDir } from "../state/files.ts";
 import { loadHostIdentity } from "../state/host-keys.ts";
 import { type PendingPairing, PairingStore, pendingFromWire } from "../state/pairing.ts";
 import { pairingArtifact, type PairingArtifact, phonePairingLink } from "../pair-link.ts";
+import { relayUrlFromEnv, webOriginFromEnv } from "../env-config.ts";
 
 export const PAIR_USAGE = `usage: doriface-host pair [options]
 
-  --web-origin <url>  the web app that opens the link and the QR code (default: the desktop app's deep link for
-                      the link, ${DEFAULT_PAIRING_WEB_ORIGIN} for the QR code)
-  --relay <url>       the relay the device dials (default ${DEFAULT_RELAY_URL})
+  --web-origin <url>  the web app that opens the link and the QR code (default: $DORIFACE_WEB_ORIGIN, else the
+                      desktop app's deep link for the link and ${DEFAULT_PAIRING_WEB_ORIGIN} for the QR code)
+  --relay <url>       the relay the device dials (default $DORIFACE_RELAY_URL, else ${DEFAULT_RELAY_URL})
   --state-dir <dir>   the host's state (default $DORIFACE_HOST_STATE_DIR, else $XDG_STATE_HOME/doriface-host)
   --no-qr             print no QR code
   --wait-host <secs>  wait up to <secs> for the running host (a service still starting) and fail if none answers`;
@@ -81,7 +82,7 @@ export async function pairCommand(args: readonly string[], out: (text: string) =
     allowPositionals: false,
     options: {
       "web-origin": { type: "string" },
-      relay: { type: "string", default: DEFAULT_RELAY_URL },
+      relay: { type: "string" },
       "state-dir": { type: "string" },
       "no-qr": { type: "boolean", default: false },
       "wait-host": { type: "string" },
@@ -89,9 +90,10 @@ export async function pairCommand(args: readonly string[], out: (text: string) =
     },
   });
   if (values.help) return out(`${PAIR_USAGE}\n`);
-  const webOrigin = values["web-origin"];
+  const webOrigin = values["web-origin"] ?? webOriginFromEnv(process.env);
   if (webOrigin !== undefined) pairingWebOrigin(webOrigin);
-  relayWebSocketUrl(values.relay);
+  const relayUrl = values.relay ?? relayUrlFromEnv(process.env);
+  relayWebSocketUrl(relayUrl);
   const wait = values["wait-host"] === undefined ? undefined : waitSeconds(values["wait-host"]);
   const stateDir = values["state-dir"] ?? defaultStateDir();
   const deadline = wait === undefined ? undefined : Date.now() + wait * 1000;
@@ -104,7 +106,7 @@ export async function pairCommand(args: readonly string[], out: (text: string) =
     noiseStaticPub: identity.noise.publicKey,
     signPub: identity.sign.publicKey,
     linkSecret: offer.linkSecret,
-    relayUrl: values.relay,
+    relayUrl,
   };
   const artifact = pairingArtifact(target, webOrigin);
   const ways = values["no-qr"] ? "or type the code" : "scan the QR code with a phone, or type the code";

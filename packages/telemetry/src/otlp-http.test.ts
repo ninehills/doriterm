@@ -82,7 +82,7 @@ describe("OTLP/HTTP transport and /v1/forget wire protocol", () => {
     };
 
     const reg = await registerInstallKey({
-      endpoint: "https://t.omo.dev",
+      endpoint: "https://dori.ninehills.tech",
       product: "doriterm",
       installHash: VALID_HASH,
       fetch: fakeFetch,
@@ -98,7 +98,7 @@ describe("OTLP/HTTP transport and /v1/forget wire protocol", () => {
     });
 
     const outcome = await postOtlpLogs({
-      endpoint: "https://t.omo.dev",
+      endpoint: "https://dori.ninehills.tech",
       ingestKey: reg.key,
       body: payload,
       fetch: fakeFetch,
@@ -112,7 +112,7 @@ describe("OTLP/HTTP transport and /v1/forget wire protocol", () => {
 
     expect(outcome.kind).toBe("accepted");
     expect(sleeps).toEqual([2_000]);
-    expect(requests.filter((r) => r.url === "https://t.omo.dev/v1/logs")).toHaveLength(2);
+    expect(requests.filter((r) => r.url === "https://dori.ninehills.tech/v1/logs")).toHaveLength(2);
     expect(requests[1]?.headers.get("x-omo-ingest-key")).toBe(reg.key);
     expect(requests[1]?.headers.get("content-type")).toBe("application/json");
   });
@@ -120,7 +120,7 @@ describe("OTLP/HTTP transport and /v1/forget wire protocol", () => {
   test("stops immediately when beforeAttempt reports withdrawn mid-retry", async () => {
     let attempts = 0;
     const outcome = await postOtlpLogs({
-      endpoint: "https://t.omo.dev",
+      endpoint: "https://dori.ninehills.tech",
       ingestKey: "k",
       body: new TextEncoder().encode("{}"),
       fetch: async () => {
@@ -140,7 +140,7 @@ describe("OTLP/HTTP transport and /v1/forget wire protocol", () => {
   test("requestForget posts install_id to /v1/forget and refuses malformed ids before fetch", async () => {
     let called = 0;
     const bad = await requestForget({
-      endpoint: "https://t.omo.dev",
+      endpoint: "https://dori.ninehills.tech",
       installId: "not-hex",
       fetch: async () => {
         called += 1;
@@ -153,10 +153,10 @@ describe("OTLP/HTTP transport and /v1/forget wire protocol", () => {
 
     let sentBody = "";
     const ok = await requestForget({
-      endpoint: "https://t.omo.dev",
+      endpoint: "https://dori.ninehills.tech",
       installId: VALID_ID,
       fetch: async (url, init) => {
-        expect(url).toBe("https://t.omo.dev/v1/forget");
+        expect(url).toBe("https://dori.ninehills.tech/v1/forget");
         sentBody = String(init.body ?? "");
         return new Response(JSON.stringify({ status: "scheduled", deadline_days: 30 }), {
           status: 202,

@@ -6,6 +6,7 @@ import { useStorageMark } from "../storage/storage-mark.ts";
 import { ConnectDeviceSheet } from "../workspace/connect-device-dialog.tsx";
 import { RestoreEntry } from "../restore/restore-entry.tsx";
 import type { PairingOffer } from "./fragment.ts";
+import { InstallGuideCard } from "./install-guide-card.tsx";
 import { InviteField } from "./invite-field.tsx";
 import { StorageMarkNotice } from "./storage-mark-notice.tsx";
 
@@ -22,6 +23,7 @@ export function JoinEntry({ onOffer }: { readonly onOffer: (offer: PairingOffer)
       <p className="max-w-measure text-base text-muted-foreground">
         Open an invite from a machine you can see, or ask a member for one by a call or in person.
       </p>
+      {connection.phase === "unconfigured" ? <InstallGuideCard /> : null}
       {marked ? (
         <StorageMarkNotice mark={mark} />
       ) : runsInstalled() && connection.phase === "unconfigured" ? (

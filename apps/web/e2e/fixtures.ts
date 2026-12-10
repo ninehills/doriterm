@@ -83,7 +83,7 @@ export const test = base.extend<
     if (pinnedFonts) await pinFonts(page);
     const settings = {
       mode: "loopback",
-      relayUrl: "wss://relay-doriface.omo.dev",
+      relayUrl: "wss://dori.ninehills.tech",
       directUrl: "",
       hostId: "",
       loopbackUrl,

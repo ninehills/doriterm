@@ -98,7 +98,7 @@ describe("the web relay path against a real doriface-host", () => {
     // As in production, the link names the production relay, the one a release build dials; its sockets reach this test's.
     const link = { ...(await newOffer()).link, relayUrl: DEFAULT_RELAY_URL };
     const RealSocket = globalThis.WebSocket;
-    const production = /^wss:\/\/relay-doriface\.omo\.dev(?::\d+)?/;
+    const production = /^wss:\/\/dori\.ninehills\.tech(?::\d+)?/;
     globalThis.WebSocket = class extends RealSocket {
       constructor(url: string | URL, options?: ConstructorParameters<typeof RealSocket>[1]) {
         super(String(url).replace(production, bridge.url.replace(/^http/, "ws")), options);

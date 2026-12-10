@@ -36,7 +36,7 @@ export const WEB_INPUTS = [
   ".github/workflows/deploy-web.yml",
 ] as const;
 
-const PRODUCTION_ORIGIN = "https://app.doriterm.com";
+const PRODUCTION_ORIGIN = "https://dori.ninehills.tech";
 
 export type Event = "push" | "workflow_run" | "workflow_dispatch";
 

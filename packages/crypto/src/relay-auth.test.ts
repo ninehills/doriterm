@@ -5,13 +5,13 @@ import { generateHostIdentity, hostIdOf } from "./identity.ts";
 import { relayChallengeMessage, relayOriginOf, signRelayChallenge, verifyRelayAnswer } from "./relay-auth.ts";
 
 const identity = generateHostIdentity();
-const origin = "wss://relay-doriface.omo.dev";
+const origin = "wss://dori.ninehills.tech";
 const challenge = crypto.getRandomValues(new Uint8Array(32));
 const answer = signRelayChallenge(identity, origin, challenge);
 
 describe("relay origin", () => {
   test.each([
-    ["https://relay-doriface.omo.dev", "wss://relay-doriface.omo.dev"],
+    ["https://dori.ninehills.tech", "wss://dori.ninehills.tech"],
     ["https://relay.example:8443/", "wss://relay.example:8443"],
     ["wss://relay.example/v1/host/x", "wss://relay.example"],
     ["http://127.0.0.1:8787", "ws://127.0.0.1:8787"],

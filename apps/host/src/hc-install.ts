@@ -11,16 +11,8 @@ import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { compareHcVersions } from "@doriface/protocol";
-import {
-  DEFAULT_RELEASES_URL,
-  fetchOk,
-  type HcInstallPhase,
-  HcInstallError,
-  hcReleasesUrl,
-  hcTarget,
-  signedRelease,
-} from "./hc-release.ts";
-import { extract, installBundle, isExecutable, run, verifyHerdrSigned } from "./hc-unpack.ts";
+import { fetchOk, type HcInstallPhase, HcInstallError, hcReleasesUrl, hcTarget, signedRelease } from "./hc-release.ts";
+import { extract, installBundle, isExecutable, run } from "./hc-unpack.ts";
 
 // The floor and the version order are shared with the client, which checks a core it reached against the same floor.
 export { compareHcVersions, HC_VERSION_FLOOR, meetsHcFloor } from "@doriface/protocol";
@@ -127,8 +119,6 @@ export async function installHc(options: HcInstallOptions): Promise<HcInstalled>
     // would otherwise stop the --version run below.
     if (platform === "darwin")
       await run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", unpacked], env).catch(() => undefined);
-    // Before anything from the download runs: herdr signs its macOS builds, and a test server's are not signed.
-    if (platform === "darwin" && releases === DEFAULT_RELEASES_URL) await verifyHerdrSigned(unpacked, exe, env);
 
     phase("check");
     const check = await run(fresh, ["--version"], env).catch((error: unknown) => {

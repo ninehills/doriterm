@@ -32,9 +32,9 @@ afterEach(() => pairingLink.set(null));
 
 describe("capturePairingLink", () => {
   test("moves the link out of the address bar and history into memory, keeping the history state", () => {
-    const window = browser(`https://doriface.omo.dev/pair${FRAGMENT}`);
+    const window = browser(`https://dori.ninehills.tech/pair${FRAGMENT}`);
     capturePairingLink(window);
-    expect(window.location.href).toBe("https://doriface.omo.dev/pair");
+    expect(window.location.href).toBe("https://dori.ninehills.tech/pair");
     expect(window.entries.filter((entry) => entry.includes(SECRET))).toEqual([]);
     expect(window.states).toEqual([{ key: "first" }]);
     expect(pairingLink.get()).toBe(FRAGMENT);
@@ -46,16 +46,16 @@ describe("capturePairingLink", () => {
     expect(window.location.href).toBe("app://doriface/pair");
     expect(pairingLink.get()).toBe(FRAGMENT);
 
-    const queryOnly = browser(`https://doriface.omo.dev/pair?p=${SECRET}`);
+    const queryOnly = browser(`https://dori.ninehills.tech/pair?p=${SECRET}`);
     capturePairingLink(queryOnly);
-    expect(queryOnly.location.href).toBe("https://doriface.omo.dev/pair");
+    expect(queryOnly.location.href).toBe("https://dori.ninehills.tech/pair");
   });
 
   test("takes /pair/ with a trailing slash, which the router shows as the pair page, the same way", () => {
     for (const path of ["/pair/", "/pair//"]) {
-      const window = browser(`https://doriface.omo.dev${path}${FRAGMENT}`);
+      const window = browser(`https://dori.ninehills.tech${path}${FRAGMENT}`);
       capturePairingLink(window);
-      expect(window.location.href).toBe("https://doriface.omo.dev/pair");
+      expect(window.location.href).toBe("https://dori.ninehills.tech/pair");
       expect(window.entries.filter((entry) => entry.includes(SECRET))).toEqual([]);
       expect(pairingLink.get()).toBe(FRAGMENT);
       pairingLink.set(null);
@@ -64,10 +64,10 @@ describe("capturePairingLink", () => {
 
   test("leaves other routes and a bare /pair alone", () => {
     for (const href of [
-      `https://doriface.omo.dev/settings${FRAGMENT}`,
-      `https://doriface.omo.dev/pairx${FRAGMENT}`,
-      "https://doriface.omo.dev/pair",
-      "https://doriface.omo.dev/pair/",
+      `https://dori.ninehills.tech/settings${FRAGMENT}`,
+      `https://dori.ninehills.tech/pairx${FRAGMENT}`,
+      "https://dori.ninehills.tech/pair",
+      "https://dori.ninehills.tech/pair/",
     ]) {
       const window = browser(href);
       capturePairingLink(window);
@@ -79,7 +79,7 @@ describe("capturePairingLink", () => {
   test("tells subscribers about a new link", () => {
     const seen: (string | null)[] = [];
     const unsubscribe = pairingLink.subscribe(() => seen.push(pairingLink.get()));
-    capturePairingLink(browser(`https://doriface.omo.dev/pair${FRAGMENT}`));
+    capturePairingLink(browser(`https://dori.ninehills.tech/pair${FRAGMENT}`));
     unsubscribe();
     pairingLink.set(null);
     expect(seen).toEqual([FRAGMENT]);

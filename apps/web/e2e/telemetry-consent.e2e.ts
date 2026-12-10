@@ -4,7 +4,7 @@ import { UNDECIDED_TELEMETRY } from "./telemetry-choice.ts";
 
 test.use({ serviceWorkers: "block", storageState: UNDECIDED_TELEMETRY });
 
-const COLLECTOR_ORIGIN = "https://t.omo.dev";
+const COLLECTOR_ORIGIN = "https://dori.ninehills.tech";
 
 test.describe("telemetry first-run consent and Settings > Privacy (#3471)", () => {
   test("a build with the feature flag OFF hides consent modal, makes zero external requests, and renders Settings > Privacy cleanly", async ({
@@ -54,11 +54,11 @@ test.describe("telemetry first-run consent and Settings > Privacy (#3471)", () =
     await expect(modal).toBeVisible();
     await expect(modal.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute(
       "href",
-      "https://doriterm.com/privacy/",
+      "https://dori.ninehills.tech/privacy/",
     );
     await expect(modal.getByRole("link", { name: "Telemetry Notice" })).toHaveAttribute(
       "href",
-      "https://doriterm.com/telemetry/",
+      "https://dori.ninehills.tech/telemetry/",
     );
 
     // Zero outbound telemetry requests and zero install_id before a choice.

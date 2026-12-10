@@ -69,6 +69,10 @@ export interface HostOptions {
   readonly meshHooks?: MeshHooks | undefined;
   /** For tests: origins of a private push service the host may post web push notices to, besides the browsers' own. */
   readonly pushTestOrigins?: readonly string[] | undefined;
+  /** Allowed push service hostnames (e.g. from DORIFACE_PUSH_SERVICES); defaults to DEFAULT_PUSH_SERVICES. */
+  readonly pushServices?: readonly string[] | undefined;
+  /** Optional pairing web origin (e.g. from DORIFACE_WEB_ORIGIN). */
+  readonly webOrigin?: string | undefined;
   /** The plan this host runs under; unset reads `DORIFACE_POLICY` (open when it is unset too). */
   readonly policy?: PlanPolicy | undefined;
   readonly log: (line: string) => void;

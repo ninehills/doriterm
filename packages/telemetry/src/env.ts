@@ -6,7 +6,7 @@ import type {
   TelemetryTrafficClass,
 } from "./types.ts";
 
-export const DEFAULT_OTLP_ENDPOINT = "https://t.omo.dev";
+export const DEFAULT_OTLP_ENDPOINT = "https://dori.ninehills.tech";
 
 /**
  * Client product telemetry is available by default now that the collector serves the schema pin and the public

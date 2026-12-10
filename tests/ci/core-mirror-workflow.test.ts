@@ -55,7 +55,7 @@ test("production takes only a version staging already serves, checked before any
   expect(gate).toBeGreaterThan(-1);
   expect(steps[gate]?.if).toBe("inputs.target == 'production'");
   expect(steps[gate]?.run).toContain('curl -fsS "$staged" -o /dev/null ||');
-  expect(steps[gate]?.run).toContain('staged="https://staging.get.doriterm.com/core/$VERSION/manifest.json"');
+  expect(steps[gate]?.run).toContain('staged="https://staging.dori.ninehills.tech/core/$VERSION/manifest.json"');
   expect(gate).toBeLessThan(at("release-r2.ts core-fetch"));
 });
 

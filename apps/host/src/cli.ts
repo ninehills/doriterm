@@ -2,8 +2,8 @@
 import { PRIVATE_STATE_REFUSED_EXIT_CODE } from "./state/private-state-refused.ts";
 import { PrivateStateRefused } from "./state/private-state-refused.ts";
 import { parseArgs } from "node:util";
-import { DEFAULT_RELAY_URL } from "@doriface/crypto";
 import { assertValidToken, generateToken } from "./auth.ts";
+import { pushServicesFromEnv, relayUrlFromEnv, webOriginFromEnv } from "./env-config.ts";
 import { HostRefused } from "./control.ts";
 import { CONNECT_USAGE, connectCommand } from "./commands/connect.ts";
 import { DEVICES_USAGE, devicesCommand } from "./commands/devices.ts";
@@ -141,8 +141,10 @@ async function serve(args: readonly string[]): Promise<void> {
   ] as const) {
     if (localOnly && given !== undefined) throw new Error(`--local-only cannot be combined with ${flag}`);
   }
-  const relayUrl = values.relay ?? DEFAULT_RELAY_URL;
+  const relayUrl = values.relay ?? relayUrlFromEnv(process.env);
   if (!URL.canParse(relayUrl)) throw new Error(`--relay wants a URL, got ${JSON.stringify(relayUrl)}`);
+  const webOrigin = webOriginFromEnv(process.env);
+  const pushServices = pushServicesFromEnv(process.env);
   const stateDir = values["state-dir"] ?? defaultStateDir();
   const relayTraffic = resolveRelayTraffic({ cli: values["relay-traffic"], env: process.env, stateDir });
   const autoUpdate = values["auto-update"] === "off" ? undefined : parseChannel(values["auto-update"], "--auto-update");
@@ -166,6 +168,8 @@ async function serve(args: readonly string[]): Promise<void> {
     relay: values["no-relay"] || localOnly ? undefined : { url: relayUrl, traffic: relayTraffic },
     localOnly,
     pushTestOrigins: values["push-test-origin"]?.map(pushOrigin),
+    pushServices,
+    webOrigin,
     skill: hostAgentSkill(stateDir),
     resume: !values["no-resume"],
     requirePq: values["require-pq"],

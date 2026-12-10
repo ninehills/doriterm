@@ -22,7 +22,7 @@ export interface DesktopPairedDevice {
   readonly pairedAt: string;
   /** The browser it runs in ("Safari", "Chrome"); absent from a host that does not report it. */
   readonly client?: string;
-  /** The web origin it opened Doriterm from ("app.doriterm.com"). */
+  /** The web origin it opened Doriterm from ("dori.ninehills.tech"). */
   readonly origin?: string;
   /** Whether it holds a live session to this computer now. */
   readonly online?: boolean;

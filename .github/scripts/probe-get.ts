@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Probes a deployed get.doriterm.com Worker (#1969): /healthz answers ok, /stats/downloads answers its JSON with CORS
+ * Probes a deployed dori.ninehills.tech Worker (#1969): /healthz answers ok, /stats/downloads answers its JSON with CORS
  * open, the download page answers a browser, and `/` gives curl an installer (the stable install.sh, or before the
  * first mirror a redirect to GitHub's). Retries for up to five minutes while a new custom domain gets its certificate.
  *

@@ -19,7 +19,7 @@ export function parseChannel(value: string, flag = "--channel"): UpdateChannel {
   throw new Error(`${flag} wants stable or beta, got ${JSON.stringify(value)}`);
 }
 
-/** The update origin: get.doriterm.com, or a self-hoster's own from DORIFACE_UPDATE_ORIGIN. */
+/** The update origin: dori.ninehills.tech, or a custom origin from DORIFACE_UPDATE_ORIGIN. */
 export function updateOrigin(env: Readonly<Record<string, string | undefined>>): string {
   const given = env["DORIFACE_UPDATE_ORIGIN"];
   if (given === undefined || given === "") return UPDATE_ORIGIN;

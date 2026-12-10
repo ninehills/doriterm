@@ -9,12 +9,12 @@ import { isAllowedExternal } from "../src/config/external.ts";
 import { APP_ORIGIN } from "../src/config/origin.ts";
 import { telemetryHandlers } from "../src/main/ipc-telemetry-handlers.ts";
 
-describe("doriterm.com privacy and telemetry external link allowlist", () => {
-  test("allows exact https://doriterm.com notice links and refuses subdomains or http", () => {
-    expect(isAllowedExternal("https://doriterm.com/privacy/")).toBe(true);
-    expect(isAllowedExternal("https://doriterm.com/telemetry/")).toBe(true);
-    expect(isAllowedExternal("http://doriterm.com/privacy/")).toBe(false);
-    expect(isAllowedExternal("https://evil.doriterm.com/privacy/")).toBe(false);
+describe("dori.ninehills.tech privacy and telemetry external link allowlist", () => {
+  test("allows exact https://dori.ninehills.tech notice links and refuses subdomains or http", () => {
+    expect(isAllowedExternal("https://dori.ninehills.tech/privacy/")).toBe(true);
+    expect(isAllowedExternal("https://dori.ninehills.tech/telemetry/")).toBe(true);
+    expect(isAllowedExternal("http://dori.ninehills.tech/privacy/")).toBe(false);
+    expect(isAllowedExternal("https://evil.dori.ninehills.tech/privacy/")).toBe(false);
   });
 });
 

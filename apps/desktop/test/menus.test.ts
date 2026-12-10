@@ -206,9 +206,9 @@ describe("window.open and new-window link clicks", () => {
   });
 
   test("an allowlisted link goes to the browser and anything else goes nowhere", () => {
-    expect(routeWindowOpen("https://github.com/sisyphuslabs/doriterm#readme", APP_ORIGIN)).toEqual({
+    expect(routeWindowOpen("https://github.com/ninehills/doriterm#readme", APP_ORIGIN)).toEqual({
       kind: "browser",
-      url: "https://github.com/sisyphuslabs/doriterm#readme",
+      url: "https://github.com/ninehills/doriterm#readme",
     });
     for (const url of ["https://example.com/", "app://evil/", "file:///etc/passwd", "javascript:alert(1)", "x"]) {
       expect(routeWindowOpen(url, APP_ORIGIN)).toEqual({ kind: "none" });
@@ -218,7 +218,7 @@ describe("window.open and new-window link clicks", () => {
   test("the web app's pairing link pairs in the app, and a lookalike of it does not", () => {
     const signPub = new Uint8Array(32).map((_, index) => (index * 37 + 11) % 256);
     const link = buildPairingUrl({
-      webOrigin: "https://app.doriterm.com",
+      webOrigin: "https://dori.ninehills.tech",
       hostId: hostIdOf(signPub),
       noiseStaticPub: new Uint8Array(32).map((_, index) => (index * 53 + 7) % 256),
       signPub,
@@ -226,13 +226,11 @@ describe("window.open and new-window link clicks", () => {
       relayUrl: "wss://relay.invalid",
     });
     expect(routeWindowOpen(link, APP_ORIGIN)).toEqual({ kind: "pair", fragment: link.slice(link.indexOf("#")) });
-    expect(routeWindowOpen(link.replace("app.doriterm.com", "x.app.doriterm.com"), APP_ORIGIN)).toEqual({
+    expect(routeWindowOpen(link.replace("dori.ninehills.tech", "x.dori.ninehills.tech"), APP_ORIGIN)).toEqual({
       kind: "none",
     });
-    const fromOldHost = link.replace("app.doriterm.com", "doriface.omo.dev");
-    expect(routeWindowOpen(fromOldHost, APP_ORIGIN)).toEqual({
-      kind: "pair",
-      fragment: fromOldHost.slice(fromOldHost.indexOf("#")),
+    expect(routeWindowOpen(link.replace("dori.ninehills.tech", "doriface.omo.dev"), APP_ORIGIN)).toEqual({
+      kind: "none",
     });
   });
 });

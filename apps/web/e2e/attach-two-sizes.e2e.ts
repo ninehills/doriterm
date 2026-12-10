@@ -24,7 +24,7 @@ async function withPhone(browser: Browser, run: (phone: Page) => Promise<void>):
   try {
     const settings = {
       mode: "loopback",
-      relayUrl: "wss://relay-doriface.omo.dev",
+      relayUrl: "wss://dori.ninehills.tech",
       directUrl: "",
       hostId: "",
       loopbackUrl: `ws://127.0.0.1:${E2E_HOST_PORT}/v1/hc`,

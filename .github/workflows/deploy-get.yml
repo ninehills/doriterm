@@ -1,12 +1,12 @@
 name: Deploy get
 
-# Serves apps/get, the get.doriterm.com Worker (#1969): release downloads from the private R2 bucket, the desktop and host
-# update feeds, and the download count. A push on dev that touches it deploys staging (https://staging.get.doriterm.com,
+# Serves apps/get, the dori.ninehills.tech Worker (#1969): release downloads from the private R2 bucket, the desktop and host
+# update feeds, and the download count. A push on dev that touches it deploys staging (https://staging.dori.ninehills.tech,
 # with its own bucket, D1 database and Analytics Engine dataset) and probes it (.github/scripts/probe-get.ts). A pull
 # request from this repository labelled deploy-staging deploys its head to staging only. Production
-# (https://get.doriterm.com) runs only from a manual run on dev, after staging passes. Each deploy records the version it
+# (https://dori.ninehills.tech) runs only from a manual run on dev, after staging passes. Each deploy records the version it
 # replaces and rolls back to it when the probe fails. The secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are the
-# account that holds the doriterm.com zone; the token needs Workers, D1, R2 bucket settings and the zone's custom domains.
+# account that holds the ninehills.tech zone; the token needs Workers, D1, R2 bucket settings and the zone's custom domains.
 on:
   push:
     branches: [dev]
@@ -33,7 +33,7 @@ on:
   workflow_dispatch:
     inputs:
       production:
-        description: Deploy get.doriterm.com after staging passes its probe (dev only)
+        description: Deploy dori.ninehills.tech after staging passes its probe (dev only)
         type: boolean
         default: false
 
@@ -77,7 +77,7 @@ jobs:
       - name: Deploys to staging only
         env:
           PRODUCTION_WORKER: doriterm-get
-        run: bun .github/scripts/deploy-target.ts apps/get/wrangler.jsonc staging doriterm-get-staging staging.get.doriterm.com
+        run: bun .github/scripts/deploy-target.ts apps/get/wrangler.jsonc staging doriterm-get-staging staging.dori.ninehills.tech
       - name: Binds its own data only
         run: bun .github/scripts/get-deploy.ts bindings apps/get/wrangler.jsonc staging
       - name: The bucket is private
@@ -105,7 +105,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: bunx "$WRANGLER" deploy --env staging --var "ACCOUNT_ID:$CLOUDFLARE_ACCOUNT_ID"
       - name: Probe staging
-        run: bun .github/scripts/probe-get.ts https://staging.get.doriterm.com
+        run: bun .github/scripts/probe-get.ts https://staging.dori.ninehills.tech
       # A deploy that does not answer goes back to the version recorded before it; a first deploy has none.
       - name: Roll back to the recorded version
         if: failure() && steps.deploy.outcome == 'success' && steps.live.outputs.version != 'none'
@@ -134,7 +134,7 @@ jobs:
       # The pull request's own wrangler.jsonc is what deploys: anything but this environment's worker, hosts, bucket,
       # database and dataset stops here (#816), and so does a bucket anyone could read without the Worker.
       - name: Deploys to production only
-        run: bun .github/scripts/deploy-target.ts apps/get/wrangler.jsonc "" doriterm-get get.doriterm.com
+        run: bun .github/scripts/deploy-target.ts apps/get/wrangler.jsonc "" doriterm-get dori.ninehills.tech
       - name: Binds its own data only
         run: bun .github/scripts/get-deploy.ts bindings apps/get/wrangler.jsonc ""
       - name: The bucket is private
@@ -162,7 +162,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: bunx "$WRANGLER" deploy --env "" --var "ACCOUNT_ID:$CLOUDFLARE_ACCOUNT_ID"
       - name: Probe production
-        run: bun .github/scripts/probe-get.ts https://get.doriterm.com
+        run: bun .github/scripts/probe-get.ts https://dori.ninehills.tech
       # A deploy that does not answer goes back to the version recorded before it; a first deploy has none.
       - name: Roll back to the recorded version
         if: failure() && steps.deploy.outcome == 'success' && steps.live.outputs.version != 'none'

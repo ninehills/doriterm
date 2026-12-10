@@ -65,7 +65,7 @@ const stubPairBridge = (page: Page) =>
   page.addInitScript(() => {
     const offer = {
       code: "JYQZVBSS",
-      link: "doriface://pair#h=4belvqxk2mja7ntd3r5c6wyezu&k=Q2pX0n&s=ab&r=wss%3A%2F%2Frelay.doriterm.com",
+      link: "doriface://pair#h=4belvqxk2mja7ntd3r5c6wyezu&k=Q2pX0n&s=ab&r=wss%3A%2F%2Fdori.ninehills.tech",
       opens: "desktop",
       hostId: "4belvqxk2mja7ntd3r5c6wyezu",
       fingerprint: "3FA9 4C0E 7B21 D855",

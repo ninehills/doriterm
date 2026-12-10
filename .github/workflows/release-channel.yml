@@ -1,6 +1,6 @@
 name: Release channel
 
-# Moves a channel on get.doriterm.com (#1969, docs/releasing.md): head prints the pointer, promote sets the rollout of
+# Moves a channel on dori.ninehills.tech (#1969, docs/releasing.md): head prints the pointer, promote sets the rollout of
 # the version the channel offers, rollback points the channel back at the version before while it still offers the one
 # named, and yank stops every feed, manifest and /dl link from naming a version while /v/<version>/ keeps serving it.
 # Each operation re-signs the host manifest. Runs only on dev, from the environment that holds the bucket-scoped R2 key
@@ -49,7 +49,7 @@ jobs:
     environment: ${{ inputs.target == 'production' && 'release-mirror' || 'release-mirror-staging' }}
     env:
       BUCKET: ${{ inputs.target == 'production' && 'doriterm-releases' || 'doriterm-releases-staging' }}
-      ORIGIN: ${{ inputs.target == 'production' && 'https://get.doriterm.com' || 'https://staging.get.doriterm.com' }}
+      ORIGIN: ${{ inputs.target == 'production' && 'https://dori.ninehills.tech' || 'https://staging.dori.ninehills.tech' }}
       CHANNEL: ${{ inputs.channel }}
       OPERATION: ${{ inputs.operation }}
       VERSION: ${{ inputs.version }}

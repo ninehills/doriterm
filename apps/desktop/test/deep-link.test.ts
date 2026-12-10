@@ -4,7 +4,7 @@ import { deepLinkArg, parseDeepLink, parseInAppLink } from "../src/config/deep-l
 
 const signPub = new Uint8Array(32).map((_, index) => (index * 37 + 11) % 256);
 const LINK = buildPairingUrl({
-  webOrigin: "https://app.doriterm.com",
+  webOrigin: "https://dori.ninehills.tech",
   hostId: hostIdOf(signPub),
   noiseStaticPub: new Uint8Array(32).map((_, index) => (index * 53 + 7) % 256),
   signPub,
@@ -77,26 +77,21 @@ describe("parseInAppLink", () => {
     expect(parseInAppLink(LINK)).toEqual({ kind: "pair", fragment: FRAGMENT });
   });
 
-  test("keeps a link printed on the previous host, while that host is still live", () => {
-    expect(parseInAppLink(LINK.replace("app.doriterm.com", "doriface.omo.dev"))).toEqual({
-      kind: "pair",
-      fragment: FRAGMENT,
-    });
-  });
-
   test.each([
-    ["another origin", LINK.replace("app.doriterm.com", "evil.omo.dev")],
-    ["a host ending in the web app's host", LINK.replace("app.doriterm.com", "evil-app.doriterm.com")],
-    ["a subdomain of the web app's host", LINK.replace("app.doriterm.com", "x.app.doriterm.com")],
-    ["a host starting with the web app's host", LINK.replace("app.doriterm.com", "app.doriterm.com.evil.com")],
+    ["another origin", LINK.replace("dori.ninehills.tech", "evil.example")],
+    ["legacy doriface.omo.dev", LINK.replace("dori.ninehills.tech", "doriface.omo.dev")],
+    ["legacy app.doriterm.com", LINK.replace("dori.ninehills.tech", "app.doriterm.com")],
+    ["a host ending in the web app's host", LINK.replace("dori.ninehills.tech", "evil-dori.ninehills.tech")],
+    ["a subdomain of the web app's host", LINK.replace("dori.ninehills.tech", "x.dori.ninehills.tech")],
+    ["a host starting with the web app's host", LINK.replace("dori.ninehills.tech", "dori.ninehills.tech.evil.com")],
     ["plain http", LINK.replace("https:", "http:")],
-    ["a port", LINK.replace("app.doriterm.com", "app.doriterm.com:8443")],
+    ["a port", LINK.replace("dori.ninehills.tech", "dori.ninehills.tech:8443")],
     ["credentials", LINK.replace("https://", "https://user@")],
     ["another path", LINK.replace("/pair#", "/pair/#")],
     ["a query", LINK.replace("/pair#", "/pair?x=1#")],
     ["a bad fragment", LINK.replace(/&r=[^&]*/, "")],
     ["a doriface: link", `doriface://pair${FRAGMENT}`],
-    ["an ordinary allowlisted link", "https://github.com/sisyphuslabs/doriterm"],
+    ["an ordinary allowlisted link", "https://github.com/ninehills/doriterm"],
   ])("leaves %s to the browser rules", (_name, candidate) => {
     expect(parseInAppLink(candidate)).toBeUndefined();
   });

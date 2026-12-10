@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { type BridgeConfig, createBridge, type TokenLimiter, tokenKey } from "./bridge.ts";
 import { limiterOf } from "./worker.ts";
 
-const ORIGIN = "https://push-doriface.omo.dev";
+const ORIGIN = "https://dori.ninehills.tech";
 const NOTICE: PushNotice = { v: 1, n: "AAAAAAAAAAAAAAAAAAAAAA", k: "permission", h: "abcdefghijklmnopqrstuvwxyz" };
 const APNS_TOKEN = "a".repeat(64);
 const FCM_TOKEN = "fGx1:APA91bH-token_for_a_test";
@@ -93,9 +93,9 @@ describe("the host may post to the push bridge (#705)", () => {
   test("the bridge origin is an allowed push service, over https on the default port only", () => {
     expect(pushEndpointAllowed(`${ORIGIN}/v1/apns/${APNS_TOKEN}`)).toBe(true);
     expect(pushEndpointAllowed(`${ORIGIN}/v1/fcm/${FCM_TOKEN}`)).toBe(true);
-    expect(pushEndpointAllowed(`http://push-doriface.omo.dev/v1/fcm/${FCM_TOKEN}`)).toBe(false);
-    expect(pushEndpointAllowed(`https://push-doriface.omo.dev:8443/v1/fcm/${FCM_TOKEN}`)).toBe(false);
-    expect(pushEndpointAllowed(`https://evil-push-doriface.omo.dev/v1/fcm/${FCM_TOKEN}`)).toBe(false);
+    expect(pushEndpointAllowed(`http://dori.ninehills.tech/v1/fcm/${FCM_TOKEN}`)).toBe(false);
+    expect(pushEndpointAllowed(`https://dori.ninehills.tech:8443/v1/fcm/${FCM_TOKEN}`)).toBe(false);
+    expect(pushEndpointAllowed(`https://evil-dori.ninehills.tech/v1/fcm/${FCM_TOKEN}`)).toBe(false);
   });
 });
 

@@ -52,7 +52,7 @@ test("an hourly run upserts each day, so a later run replaces a partial day, and
   expect(calls[0]?.auth).toBe("Bearer token");
   expect(h.sqlite.query("SELECT COUNT(*) AS n FROM downloads_daily").get()).toEqual({ n: 4 });
 
-  const response = await route(new Request("https://get.doriterm.com/stats/downloads"), h.ctx);
+  const response = await route(new Request("https://dori.ninehills.tech/stats/downloads"), h.ctx);
   expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
   expect(response.headers.get("Cache-Control")).toBe("public, max-age=300");
   const stats: unknown = await response.json();
@@ -63,7 +63,7 @@ test("an hourly run upserts each day, so a later run replaces a partial day, and
     rolledUpThrough: "2026-11-12",
   });
   await h.settle();
-  expect(h.cache.entries.has("https://get.doriterm.com/stats/downloads")).toBe(true);
+  expect(h.cache.entries.has("https://dori.ninehills.tech/stats/downloads")).toBe(true);
 });
 
 test("a rollup without its token or account id fails before it queries", async () => {

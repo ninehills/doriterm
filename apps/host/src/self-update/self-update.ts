@@ -5,7 +5,7 @@ import { RELEASE_PUBLIC_KEYS, verifyRelease } from "@doriface/crypto";
 import { compareVersions, type HostManifest, hostTarget, parseHostManifest } from "./manifest.ts";
 import { inRollout } from "./rollout.ts";
 
-export const UPDATE_ORIGIN = "https://get.doriterm.com";
+export const UPDATE_ORIGIN = "https://dori.ninehills.tech";
 export type UpdateChannel = "stable" | "beta";
 
 export type SelfUpdatePhase = "manifest" | "signature" | "download" | "verify" | "check" | "install";

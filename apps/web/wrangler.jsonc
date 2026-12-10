@@ -1,10 +1,7 @@
 // The hosted web app (#700): this package's production build (dist/, `bun run build`) served as Workers static assets,
 // with a Worker (src/worker.ts) that answers only /healthz (#3043). .github/workflows/deploy-web.yml deploys it to
 // staging, probes it, then deploys production.
-// The app's own host is app.doriterm.com (staging.app.doriterm.com for staging, #857); the omo.dev hosts keep serving the
-// same bytes so installed apps and links printed there keep working. Custom domains create their DNS record and
-// certificate on deploy; the doriterm.com routes name their zone by id, which the deploy token can use without listing
-// zones. Self-hosters: put your own hostnames in "routes", or delete them to serve from workers.dev.
+// Self-hosters: put your own hostnames in "routes", or delete them to serve from workers.dev.
 {
   "name": "doriface-web",
   "main": "src/worker.ts",
@@ -19,10 +16,7 @@
   },
   "workers_dev": false,
   "preview_urls": false,
-  "routes": [
-    { "pattern": "app.doriterm.com", "zone_id": "79ae74d5937b2858a42f6261887e436e", "custom_domain": true },
-    { "pattern": "doriface.omo.dev", "custom_domain": true },
-  ],
+  "routes": [{ "pattern": "dori.ninehills.tech", "custom_domain": true }],
   "env": {
     "staging": {
       "name": "doriface-web-staging",
@@ -34,10 +28,7 @@
       },
       "workers_dev": false,
       "preview_urls": false,
-      "routes": [
-        { "pattern": "staging.app.doriterm.com", "zone_id": "79ae74d5937b2858a42f6261887e436e", "custom_domain": true },
-        { "pattern": "doriface-staging.omo.dev", "custom_domain": true },
-      ],
+      "routes": [{ "pattern": "staging.dori.ninehills.tech", "custom_domain": true }],
     },
   },
 }

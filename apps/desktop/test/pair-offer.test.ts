@@ -131,7 +131,7 @@ describe("asking this computer's host for its pairing offer", () => {
       pairOfferAnswer({ state: "paired", device: { name: "phone", id: "3FA94C0E", pairedAt: "2026-01-01" } }),
     ).toEqual({ state: "paired", device: { name: "phone", id: "3FA94C0E", pairedAt: "2026-01-01" } });
     expect(pairOfferAnswer({ state: "pending", offer: OFFER })).toEqual({ state: "pending", offer: OFFER });
-    const phoneLink = "https://app.doriterm.com/pair#h=1&k=x";
+    const phoneLink = "https://dori.ninehills.tech/pair#h=1&k=x";
     expect(pairOfferAnswer({ state: "pending", offer: { ...OFFER, phoneLink } })).toEqual({
       state: "pending",
       offer: { ...OFFER, phoneLink },

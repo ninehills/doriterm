@@ -86,7 +86,7 @@ const fragment = (from: string): URLSearchParams => new URLSearchParams(new URL(
 
 describe("pairing URL", () => {
   const link = {
-    webOrigin: "https://app.doriterm.com/",
+    webOrigin: "https://dori.ninehills.tech/",
     hostId: identity.hostId,
     noiseStaticPub: identity.noise.publicKey,
     signPub: identity.sign.publicKey,
@@ -96,12 +96,12 @@ describe("pairing URL", () => {
   const url = buildPairingUrl(link);
 
   test("puts everything in the fragment and parses back", () => {
-    expect(url.startsWith(`https://app.doriterm.com/pair#h=${identity.hostId}&k=`)).toBe(true);
+    expect(url.startsWith(`https://dori.ninehills.tech/pair#h=${identity.hostId}&k=`)).toBe(true);
     expect(new URL(url).search).toBe("");
     expect(parsePairingUrl(url)).toEqual({
       ...link,
-      webOrigin: "https://app.doriterm.com",
-      relayUrl: "wss://relay-doriface.omo.dev",
+      webOrigin: "https://dori.ninehills.tech",
+      relayUrl: "wss://dori.ninehills.tech",
       mesh: false,
       agent: false,
     });
@@ -132,7 +132,7 @@ describe("pairing URL", () => {
   });
 
   test.each([
-    ["https://relay-doriface.omo.dev", "wss://relay-doriface.omo.dev"],
+    ["https://dori.ninehills.tech", "wss://dori.ninehills.tech"],
     ["https://relay.example:8443/doriface/", "wss://relay.example:8443/doriface"],
     ["http://127.0.0.1:8787", "ws://127.0.0.1:8787"],
     ["wss://relay.example", "wss://relay.example"],
@@ -152,7 +152,7 @@ describe("pairing URL", () => {
     ["a short key", url.replace(/k=[^&]+/, "k=AAAA")],
     ["a relay that is not a URL", url.replace(/r=[^&]+$/, "r=relay")],
     ["an oversized key", url.replace(/k=[^&]+/, `k=${"A".repeat(100_000)}`)],
-    ["a non-HTTP(S) page", url.replace("https://app.doriterm.com", "file://")],
+    ["a non-HTTP(S) page", url.replace("https://dori.ninehills.tech", "file://")],
   ])("rejects %s", (_, bad) => {
     expect(() => parsePairingUrl(bad)).toThrow();
   });
@@ -173,7 +173,7 @@ describe("pairing deep link", () => {
     expect([...fragment(deepLink).keys()]).toEqual(["h", "k", "s", "p", "r"]);
     expect(parsePairingLink(deepLink)).toEqual({
       ...link,
-      relayUrl: "wss://relay-doriface.omo.dev",
+      relayUrl: "wss://dori.ninehills.tech",
       mesh: false,
       agent: false,
     });

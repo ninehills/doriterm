@@ -2,9 +2,8 @@ import { base64urlDecode, base64urlEncode, concatBytes, utf8 } from "./encoding.
 import { hostIdOf } from "./identity.ts";
 
 export const PAIRING_TTL_MS = 10 * 60 * 1000;
-export const DEFAULT_RELAY_URL = "https://relay-doriface.omo.dev";
-/** The hosted web app (#700, #747): the app lives on its own host; the apex domain is the product landing page. */
-export const DEFAULT_PAIRING_WEB_ORIGIN = "https://app.doriterm.com";
+export const DEFAULT_RELAY_URL = "https://dori.ninehills.tech";
+export const DEFAULT_PAIRING_WEB_ORIGIN = "https://dori.ninehills.tech";
 /** Crockford base32: no I, L, O or U. */
 export const PAIRING_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 export const PAIRING_CODE_LENGTH = 8;

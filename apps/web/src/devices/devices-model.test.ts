@@ -157,7 +157,7 @@ test("paired devices show what they run in, what they may do and whether they ar
         name: "Browser",
         pairedAt: new Date(NOW).toISOString(),
         client: "Chrome",
-        origin: "app.doriterm.com",
+        origin: "dori.ninehills.tech",
         online: false,
         access: "read",
       },
@@ -176,7 +176,7 @@ test("paired devices show what they run in, what they may do and whether they ar
   );
   expect(rows.map((row) => [row.subline, row.detail, row.state, row.browser])).toEqual([
     ["Safari · paired 3 days ago", "Can type into lanes", "online", false],
-    ["app.doriterm.com · Chrome", "Read only", "idle", true],
+    ["dori.ninehills.tech · Chrome", "Read only", "idle", true],
     // A host that does not say whether it is on never reads as idle.
     ["c3d4", "", "paired", false],
     // An empty client or origin from the host is absent, never a blank before the separator.

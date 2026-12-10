@@ -39,6 +39,22 @@ function entryOf(index: string): string {
   return entry;
 }
 
+/** Whether a /healthz response body identifies a healthy doriface-web origin (Worker or unified self-hosted gateway). */
+export function isHealthyWebPayload(body: string): boolean {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return false;
+  }
+  return (
+    typeof parsed === "object" &&
+    parsed !== null &&
+    Reflect.get(parsed, "ok") === true &&
+    Reflect.get(parsed, "service") === "doriface-web"
+  );
+}
+
 function probes(index: string, worker: string, policy: string, build: string): readonly Probe[] {
   const asset = entryOf(index);
   // The precache list sw.js carries names its URLs relative to the scope, without the leading slash.
@@ -59,9 +75,9 @@ function probes(index: string, worker: string, policy: string, build: string): r
       // #3043: the uptime check's liveness route, the Worker's own answer and never a page.
       path: "/healthz",
       check: (response, body) => {
-        if (header(response, "content-type") !== "application/json") return "not application/json";
+        if (!header(response, "content-type").startsWith("application/json")) return "not application/json";
         if (header(response, "cache-control") !== "no-store") return "not no-store";
-        return body === '{"ok":true,"service":"doriface-web"}' ? undefined : "not the health answer";
+        return isHealthyWebPayload(body) ? undefined : "not the health answer";
       },
     },
     {
@@ -106,72 +122,76 @@ async function run(origin: string, probe: Probe): Promise<{ line: string; failur
   return { line: `${probe.path} -> ${response.status} | ${shown.join(" | ")}`, failure };
 }
 
-const origin = (Bun.argv[2] ?? "").replace(/\/+$/, "");
-const attempts = Number(Bun.argv[3] ?? "60");
-if (!/^https:\/\/[^/]+$/.test(origin) || !Number.isInteger(attempts) || attempts < 1) {
-  console.error("usage: bun .github/scripts/probe-web.ts <https origin> [attempts]");
-  process.exit(2);
-}
-const index = await Bun.file(join(DIST, "index.html")).text();
-const build = await Bun.file(join(DIST, "build.json")).text();
-const expectedSha = process.env["EXPECTED_SHA"] ?? "";
-const builtSha: unknown = Reflect.get(Object(JSON.parse(build)), "sha");
-if (expectedSha !== "" && builtSha !== expectedSha) {
-  console.error(
-    `::error title=Web probe::build.json names ${String(builtSha)}, not the deployed commit ${expectedSha}`,
-  );
-  process.exit(1);
-}
-const checks = probes(
-  index,
-  await Bun.file(join(DIST, "sw.js")).text(),
-  declaredPolicy(await Bun.file(join(DIST, "_headers")).text()),
-  build,
-);
-
-/** What the origin now serves, for the job summary: every row was just compared with this build. */
-function summarize(): void {
-  const summary = process.env["GITHUB_STEP_SUMMARY"];
-  if (summary === undefined || summary === "") return;
-  const named = Object(JSON.parse(build));
-  const version = String(Reflect.get(named, "version"));
-  const builtAt = String(Reflect.get(named, "builtAt"));
-  const rows = [
-    `## Live: ${origin}`,
-    "",
-    "| Field | Value |",
-    "| --- | --- |",
-    `| Version | ${version} |`,
-    `| Commit (build.json sha) | ${typeof builtSha === "string" ? builtSha : "none named"} |`,
-    `| Built at | ${builtAt} |`,
-    `| Entry script | ${entryOf(index)} |`,
-    "| sw.js | this build's, precaching the entry |",
-    "",
-  ];
-  appendFileSync(summary, rows.join("\n"));
-}
-
-/** One round of every probe; the next round starts WAIT_MS later, until one passes or the attempts run out. */
-async function attempt(n: number): Promise<boolean> {
-  const results = await Promise.all(
-    checks.map((probe) =>
-      run(origin, probe).catch((error: unknown) => ({ line: `${probe.path} -> error`, failure: String(error) })),
-    ),
-  );
-  const failed = results.filter((result) => result.failure !== undefined);
-  if (failed.length === 0) {
-    for (const result of results) console.log(result.line);
-    console.log(`${origin}: serves this build (attempt ${n})`);
-    summarize();
-    return true;
+async function main(): Promise<void> {
+  const origin = (Bun.argv[2] ?? "").replace(/\/+$/, "");
+  const attempts = Number(Bun.argv[3] ?? "60");
+  if (!/^https:\/\/[^/]+$/.test(origin) || !Number.isInteger(attempts) || attempts < 1) {
+    console.error("usage: bun .github/scripts/probe-web.ts <https origin> [attempts]");
+    process.exit(2);
   }
-  console.log(`attempt ${n}: ${failed.map((result) => `${result.line} [${result.failure}]`).join("; ")}`);
-  if (n >= attempts) return false;
-  await Bun.sleep(WAIT_MS);
-  return attempt(n + 1);
+  const index = await Bun.file(join(DIST, "index.html")).text();
+  const build = await Bun.file(join(DIST, "build.json")).text();
+  const expectedSha = process.env["EXPECTED_SHA"] ?? "";
+  const builtSha: unknown = Reflect.get(Object(JSON.parse(build)), "sha");
+  if (expectedSha !== "" && builtSha !== expectedSha) {
+    console.error(
+      `::error title=Web probe::build.json names ${String(builtSha)}, not the deployed commit ${expectedSha}`,
+    );
+    process.exit(1);
+  }
+  const checks = probes(
+    index,
+    await Bun.file(join(DIST, "sw.js")).text(),
+    declaredPolicy(await Bun.file(join(DIST, "_headers")).text()),
+    build,
+  );
+
+  /** What the origin now serves, for the job summary: every row was just compared with this build. */
+  function summarize(): void {
+    const summary = process.env["GITHUB_STEP_SUMMARY"];
+    if (summary === undefined || summary === "") return;
+    const named = Object(JSON.parse(build));
+    const version = String(Reflect.get(named, "version"));
+    const builtAt = String(Reflect.get(named, "builtAt"));
+    const rows = [
+      `## Live: ${origin}`,
+      "",
+      "| Field | Value |",
+      "| --- | --- |",
+      `| Version | ${version} |`,
+      `| Commit (build.json sha) | ${typeof builtSha === "string" ? builtSha : "none named"} |`,
+      `| Built at | ${builtAt} |`,
+      `| Entry script | ${entryOf(index)} |`,
+      "| sw.js | this build's, precaching the entry |",
+      "",
+    ];
+    appendFileSync(summary, rows.join("\n"));
+  }
+
+  /** One round of every probe; the next round starts WAIT_MS later, until one passes or the attempts run out. */
+  async function attempt(n: number): Promise<boolean> {
+    const results = await Promise.all(
+      checks.map((probe) =>
+        run(origin, probe).catch((error: unknown) => ({ line: `${probe.path} -> error`, failure: String(error) })),
+      ),
+    );
+    const failed = results.filter((result) => result.failure !== undefined);
+    if (failed.length === 0) {
+      for (const result of results) console.log(result.line);
+      console.log(`${origin}: serves this build (attempt ${n})`);
+      summarize();
+      return true;
+    }
+    console.log(`attempt ${n}: ${failed.map((result) => `${result.line} [${result.failure}]`).join("; ")}`);
+    if (n >= attempts) return false;
+    await Bun.sleep(WAIT_MS);
+    return attempt(n + 1);
+  }
+
+  if (!(await attempt(1))) {
+    console.error(`::error title=Web probe::${origin} does not serve this build`);
+    process.exit(1);
+  }
 }
 
-if (!(await attempt(1))) {
-  console.error(`::error title=Web probe::${origin} does not serve this build`);
-  process.exit(1);
-}
+if (import.meta.main) await main();

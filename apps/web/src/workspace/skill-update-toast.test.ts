@@ -38,7 +38,7 @@ describe("what the toast says", () => {
       update({
         kept: [
           { skill: "doriterm", dir: "~/.claude/skills", kept: "edited" },
-          { skill: "doriterm-ultimate", dir: "~/.agents/skills", kept: "unmanaged" },
+          { skill: "extra", dir: "~/.agents/skills", kept: "unmanaged" },
         ],
       }),
       "build-1",
@@ -50,7 +50,7 @@ describe("what the toast says", () => {
       description:
         "Updated: Agent skill in ~/.agents/skills. " +
         "Not updated, since you changed it: Agent skill in ~/.claude/skills. " +
-        "Not updated, since Doriterm did not install it: SDK skill in ~/.agents/skills.",
+        "Not updated, since Doriterm did not install it: extra skill in ~/.agents/skills.",
     });
   });
 

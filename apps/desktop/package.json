@@ -3,7 +3,7 @@
   "version": "0.1.47",
   "private": true,
   "description": "Doriterm desktop shell",
-  "homepage": "https://github.com/sisyphuslabs/doriterm",
+  "homepage": "https://github.com/ninehills/doriterm",
   "license": "AGPL-3.0-only",
   "author": "Sisyphus Labs",
   "type": "module",

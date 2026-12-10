@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { WEB_ORIGINS } from "../config/origin.ts";
 import { bootState } from "../connection/boot-state.ts";
 import type { PageSight } from "../connection/poll-while-visible.ts";
 import { type ConnectionSettings, isConfigured } from "../connection/settings.ts";
@@ -49,6 +50,7 @@ function chooseBackend(): { readonly backend: TelemetryBackend; readonly page?: 
     surface: isNativeShell() ? "mobile" : "web",
     serviceVersion: detectAppVersion(),
     osType: detectOsType(),
+    endpoint: WEB_ORIGINS.telemetryEndpoint,
   });
   return { backend: page, page };
 }

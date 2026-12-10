@@ -100,21 +100,21 @@ Every row is `apps/host/scripts/latency-bench.ts`, and every row's numbers come 
 
 Measured on 2026-11-05 on `agents-seoul-1` (Linux 6.8 x64, AMD EPYC 7763, 40 cores, a datacenter connection in Seoul; load average 155-166 during the runs, about four times its core count). Client and host ran on that one machine, so the production path crosses the Cloudflare edge twice: client to the Durable Object, and the Durable Object to the host's uplink (INFERRED from the topology in section 6). `direct` runs on a scratch hc core the bench starts and stops itself.
 
-| Path (command)                                                                                                           | p50     | p95     | p99     | min      |
-| ------------------------------------------------------------------------------------------------------------------------ | ------- | ------- | ------- | -------- |
-| client SDK → Noise IK → `relay-doriface.omo.dev` → doriface-host → hc, run 1 (`relay --relay <url> --code <typed code>`) | 87.8 ms | 118 ms  | 313 ms  | 73.4 ms  |
-| the same, run 2                                                                                                          | 83.3 ms | 115 ms  | 142 ms  | 73.1 ms  |
-| HTTPS `GET /healthz` to the same edge, the Worker alone (`healthz --relay <url>`)                                        | 46.9 ms | 93.1 ms | 113 ms  | 37.4 ms  |
-| client SDK → `hc connect` over stdio, no host, relay or encryption (`direct`)                                            | 6.42 ms | 28.9 ms | 43.4 ms | 0.163 ms |
+| Path (command)                                                                                                              | p50     | p95     | p99     | min      |
+| --------------------------------------------------------------------------------------------------------------------------- | ------- | ------- | ------- | -------- |
+| client SDK → Noise IK → `relay-dori.ninehills.tech` → doriface-host → hc, run 1 (`relay --relay <url> --code <typed code>`) | 87.8 ms | 118 ms  | 313 ms  | 73.4 ms  |
+| the same, run 2                                                                                                             | 83.3 ms | 115 ms  | 142 ms  | 73.1 ms  |
+| HTTPS `GET /healthz` to the same edge, the Worker alone (`healthz --relay <url>`)                                           | 46.9 ms | 93.1 ms | 113 ms  | 37.4 ms  |
+| client SDK → `hc connect` over stdio, no host, relay or encryption (`direct`)                                               | 6.42 ms | 28.9 ms | 43.4 ms | 0.163 ms |
 
 Measured on 2026-11-03 on another machine (a home connection, load average above its core count), with an earlier version of the bench that used the same method (10 warm-up calls, 200 sequential `terminal.list` calls through the client SDK), except that it took each percentile one rank high: p50, p95 and p99 are the 101st, 191st and 199th of 200 sorted samples, not the 100th, 190th and 198th. That run's `/healthz` row is not kept: its method and warm-up count were not recorded.
 
-| Path                                                                         | p50      | p95      | p99      | min      |
-| ---------------------------------------------------------------------------- | -------- | -------- | -------- | -------- |
-| client SDK → Noise IK → `relay-doriface.omo.dev` → doriface-host → hc, run 1 | 181 ms   | 329 ms   | 513 ms   | 136 ms   |
-| the same, run 2                                                              | 158 ms   | 327 ms   | 522 ms   | 145 ms   |
-| client SDK → Noise IK → local relay (`wrangler dev`) → doriface-host → hc    | 0.67 ms  | 2.67 ms  | 4.88 ms  | 0.38 ms  |
-| client SDK → `hc connect` over stdio (no host, no relay, no encryption)      | 0.064 ms | 0.133 ms | 0.177 ms | 0.040 ms |
+| Path                                                                            | p50      | p95      | p99      | min      |
+| ------------------------------------------------------------------------------- | -------- | -------- | -------- | -------- |
+| client SDK → Noise IK → `relay-dori.ninehills.tech` → doriface-host → hc, run 1 | 181 ms   | 329 ms   | 513 ms   | 136 ms   |
+| the same, run 2                                                                 | 158 ms   | 327 ms   | 522 ms   | 145 ms   |
+| client SDK → Noise IK → local relay (`wrangler dev`) → doriface-host → hc       | 0.67 ms  | 2.67 ms  | 4.88 ms  | 0.38 ms  |
+| client SDK → `hc connect` over stdio (no host, no relay, no encryption)         | 0.064 ms | 0.133 ms | 0.177 ms | 0.040 ms |
 
 p99 over 200 samples is the third-largest sample (the second-largest in the 2026-11-03 table): a weak statistic, reported for its order of magnitude.
 

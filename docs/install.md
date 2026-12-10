@@ -1,25 +1,25 @@
 # Set up the host on every machine you own
 
-Each machine you want to reach runs one `doriface-host` next to herdr-core (`hc`). The host keeps an end-to-end encrypted uplink to the relay at `relay-doriface.omo.dev`, so a phone, a browser or another machine reaches it with no open port and no ssh. This guide sets the host up as a user service on Linux and macOS, joins your machines into one mesh, and pairs your phones and browsers.
+Each machine you want to reach runs one `doriface-host` next to herdr-core (`hc`). The host keeps an end-to-end encrypted uplink to the relay at `relay-dori.ninehills.tech`, so a phone, a browser or another machine reaches it with no open port and no ssh. This guide sets the host up as a user service on Linux and macOS, joins your machines into one mesh, and pairs your phones and browsers.
 
 The fastest way is to hand the [doriterm-setup skill](../skills/doriterm-setup/SKILL.md) to a coding agent on each machine. It runs the same commands this guide shows, checks each result, and never prints a join link or a key. Every step below also works by hand.
 
 ## What you need
 
-- Linux with systemd, or macOS. On Windows, install the [desktop app](https://get.doriterm.com), which carries its own host:
+- Linux with systemd, or macOS. On Windows, install the [desktop app](https://dori.ninehills.tech), which carries its own host:
   to add the PC to a mesh, open **Connect a device > Computer > Windows** on a machine already in it, then open that
   invite in Doriterm on the PC (or paste it into its **Connect a device**) and choose **Join this computer**.
 - `git` and [Bun](https://bun.sh) 1.4.5 or newer (`curl -fsSL https://bun.sh/install | bash`).
 - herdr-core is installed for you (into `~/.local/bin/hc`) when it is missing or older than the version the host needs.
 
-The host runs from a checkout of this repository. A one-step installer that downloads a compiled host instead is coming with [#721](https://github.com/sisyphuslabs/doriterm/pull/721); until it ships in a release, use the steps here.
+The host runs from a checkout of this repository. A one-step installer that downloads a compiled host instead is coming with [#721](https://github.com/ninehills/doriterm/pull/721); until it ships in a release, use the steps here.
 
 ## 1. Install or update the host
 
 On each machine, as your own user (never root):
 
 ```sh
-git clone https://github.com/sisyphuslabs/doriterm.git ~/.local/share/doriface-host/src
+git clone https://github.com/ninehills/doriterm.git ~/.local/share/doriface-host/src
 cd ~/.local/share/doriface-host/src && bun install --frozen-lockfile
 bun apps/host/scripts/setup/cli.ts install
 ```
@@ -81,7 +81,7 @@ Under the hood these are the host's own commands, `doriface-host mesh pair --aut
 bun ~/.local/share/doriface-host/src/apps/host/scripts/setup/cli.ts pair
 ```
 
-This prints a QR code, a link and an 8-character code, valid once for 10 minutes. Scan the QR code with the phone's camera: it opens [app.doriterm.com/pair](https://app.doriterm.com/pair) with the pairing filled in, and you can install the web app from there. The printed link opens in the desktop app on another computer. Without a camera, type the code in the web app's pairing screen and check that the fingerprint it shows matches the one printed.
+This prints a QR code, a link and an 8-character code, valid once for 10 minutes. Scan the QR code with the phone's camera: it opens [dori.ninehills.tech/pair](https://dori.ninehills.tech/pair) with the pairing filled in, and you can install the web app from there. The printed link opens in the desktop app on another computer. Without a camera, type the code in the web app's pairing screen and check that the fingerprint it shows matches the one printed.
 
 Pair each device once with one machine; through the mesh it reaches all of them.
 
@@ -95,7 +95,7 @@ Pair each device once with one machine; through the mesh it reaches all of them.
 | What you see                                                                          | What to do                                                                                                                                                                                                           |
 | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `no systemd user manager answers`                                                     | Log in over ssh or at the console and run again; `sudo` and `su` sessions have no user manager.                                                                                                                      |
-| `relay` fails, or `verify` shows `reconnecting`                                       | Read the host log (paths above). The host retries on its own; a firewall must allow outbound HTTPS to `relay-doriface.omo.dev`.                                                                                      |
+| `relay` fails, or `verify` shows `reconnecting`                                       | Read the host log (paths above). The host retries on its own; a firewall must allow outbound HTTPS to `relay-dori.ninehills.tech`.                                                                                   |
 | `... runs another install`                                                            | A unit or plist from somewhere else (for example the one-step installer) already runs a host. Remove that install first, or run this one beside it with its own `--label`, `--state-dir` and `--listen 127.0.0.1:0`. |
 | `has local changes`                                                                   | Commit or drop your edits in the checkout, then run again.                                                                                                                                                           |
 | A member stays `connecting` in `mesh status` while `hc machine ls` shows it connected | The status keeps the line state of its last roster check and catches up at the next change. `verify` reads each line's state from `hc machine ls` instead.                                                           |

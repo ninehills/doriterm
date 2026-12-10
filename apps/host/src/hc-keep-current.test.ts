@@ -104,7 +104,7 @@ afterAll(async () => {
 test.skipIf(process.platform === "win32")(
   "keep-current never installs a build no Doriterm key signed, and fetches no archive for it",
   async () => {
-    expect(DEFAULT_RELEASES_URL).toBe("https://get.doriterm.com");
+    expect(DEFAULT_RELEASES_URL).toBe("https://dori.ninehills.tech");
     const { hc, installDir } = userHc();
     const home = mkdtempSync(join(tmpdir(), "dh-keep-home-"));
     const env = {

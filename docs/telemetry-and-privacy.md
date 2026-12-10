@@ -1,8 +1,8 @@
 # Telemetry and privacy
 
 What leaves your devices when you use Doriterm, who receives it, and how to turn each part off. The public versions of
-this page are the Privacy Policy (<https://terminal.dori.bot/privacy/>) and the Telemetry & Diagnostics Notice
-(<https://terminal.dori.bot/telemetry/>), both served from `apps/landing`. `.github/scripts/check-privacy-docs.ts` fails CI
+this page are the Privacy Policy (<https://dori.ninehills.tech/privacy/>) and the Telemetry & Diagnostics Notice
+(<https://dori.ninehills.tech/telemetry/>), both served from `apps/landing`. `.github/scripts/check-privacy-docs.ts` fails CI
 when a field the code sends is missing here, so every name below in backticks is the exact name on the wire.
 
 Terminal content never leaves your devices in readable form: everything between a client and a host is end-to-end
@@ -11,13 +11,13 @@ path, an environment variable, a host name or a pairing code.
 
 ## The five surfaces
 
-| Surface                    | Default                              | Who receives it                                        | Identity                                      |
-| -------------------------- | ------------------------------------ | ------------------------------------------------------ | --------------------------------------------- |
-| 1. Product analytics       | off until you choose, then your call | `t.omo.dev` (our collector), mirrored to PostHog       | SHA-256 of a random install id                |
-| 2. Crash and error reports | off until you choose, then your call | Sentry                                                 | none                                          |
-| 3. Relay active counts     | always, anonymous                    | the reference relay only (its own access-checked page) | none (salted sketches, monthly salt)          |
-| 4. Push bridge             | only when you turn on notifications  | `push-doriface.omo.dev`, then Apple or Google          | the device's push token, used only to deliver |
-| 5. Release download counts | each download                        | `get.doriterm.com` (Cloudflare Analytics Engine)       | none                                          |
+| Surface                    | Default                              | Who receives it                                            | Identity                                      |
+| -------------------------- | ------------------------------------ | ---------------------------------------------------------- | --------------------------------------------- |
+| 1. Product analytics       | off until you choose, then your call | `dori.ninehills.tech` (self-hosted OTLP collector, SQLite) | SHA-256 of a random install id                |
+| 2. Crash and error reports | off until you choose, then your call | disabled by default unless a build configures a Sentry DSN | none                                          |
+| 3. Relay active counts     | always, anonymous                    | the self-hosted relay only (its own access-checked page)   | none (salted sketches, monthly salt)          |
+| 4. Push bridge             | only when you turn on notifications  | `dori.ninehills.tech`, then Apple or Google                | the device's push token, used only to deliver |
+| 5. Release download counts | each download                        | `dori.ninehills.tech` (local SQLite / Analytics Engine)    | none                                          |
 
 Before you make a choice in the first-run dialog, the app sends nothing for 1 or 2 and creates no install id; both
 switches in that dialog start off. A build can still remove 1 and 2 entirely (`DEFAULT_TELEMETRY_FEATURE_FLAG` in
@@ -26,10 +26,11 @@ switches in that dialog start off. A build can still remove 1 and 2 entirely (`D
 ## 1. Product analytics (OpenTelemetry over HTTP)
 
 Sent only after you turn on **Usage analytics** in the first-run dialog or in Settings > Privacy (`doriface-host
-telemetry enable` on a headless host). Clients `POST /v1/logs` (OTLP/HTTP JSON) to `https://t.omo.dev`, our collector,
-which validates each record against the closed schema in `packages/telemetry-schema/telemetry-schema.json` and mirrors it
-once to PostHog. No client carries a PostHog SDK, key or endpoint (`.github/scripts/check-posthog-sinks.mjs`). A record
-with any name or value outside the schema is dropped, never sent.
+telemetry enable` on a headless host). Clients `POST /v1/logs` (OTLP/HTTP JSON) to `https://dori.ninehills.tech`, the
+self-hosted collector, which validates each record against the closed schema in
+`packages/telemetry-schema/telemetry-schema.json` and stores accepted records locally in SQLite. No client or server
+carries a PostHog SDK, key or endpoint (`.github/scripts/check-posthog-sinks.mjs`). A record with any name or value
+outside the schema is dropped, never sent.
 
 Identity: a random 32-byte install id is created on first consent and stored only on the device (mode 0600). Only its
 SHA-256, `omo.install.hash`, is sent. It is unrelated to the relay's host keys and to the relay counts below.
@@ -100,9 +101,9 @@ What these numbers can and cannot say:
 
 - Settings > Privacy > **Usage analytics** off, or **Turn off all**: sending stops and the local queue is deleted at
   once.
-- **Delete my telemetry data** (`doriface-host telemetry forget`): calls `POST https://t.omo.dev/v1/forget` with the
-  install hash, deletes the local queue and install id, and tells the bundled host to do the same. The collector
-  schedules deletion of every record under that hash and answers with its deadline (`deadline_days`).
+- **Delete my telemetry data** (`doriface-host telemetry forget`): calls `POST https://dori.ninehills.tech/v1/forget`
+  with the install id, deletes the local queue and install id, and tells the bundled host to do the same. The collector
+  deletes every record under that install id and answers with its deadline (`deadline_days`).
 - Environment: `DORITERM_DISABLE_TELEMETRY=1`, `DO_NOT_TRACK=1` or `OTEL_SDK_DISABLED=true` turn analytics off and lock
   the switch. CI and test runs never send (`isCiOrTestEnv`).
 
@@ -119,50 +120,48 @@ or `DO_NOT_TRACK=1`.
 
 ## 3. Relay active counts
 
-The reference relay (`relay-doriface.omo.dev`) cannot read your sessions. To know how many hosts and clients use it, it
+The open-source relay (`dori.ninehills.tech`) cannot read your sessions. To know how many hosts and clients use it, it
 adds each authenticated host id, each host id that gets a client session and the source address of each session without
 a relay pass to daily HyperLogLog sketches as an HMAC under a monthly salt, and destroys the salt with the month. As its
 only per-host rows it keeps each month's mesh pool pseudonyms (which proven hosts share a pool, not who connected when)
 until day 7 of the following month. The daily totals and pool counts, numbers only, are read on the relay's own
-access-protected statistics page; they are not sent to our product analytics or to PostHog. Test and internal traffic
+access-protected statistics page; they are never sent to external analytics platforms. Test and internal traffic
 (`?traffic=test|internal`) is counted apart. Details: `docs/transport.md`,
 Relay passes. This surface needs no consent because it holds nothing that identifies a person or a device.
 
 ## 4. Push bridge
 
 When you turn on notifications on a phone, your host encrypts each notice for that phone (RFC 8291, `aes128gcm`) and
-sends the ciphertext to `push-doriface.omo.dev`, which forwards it to the phone's push service: `apns` or
+sends the ciphertext to `dori.ninehills.tech`, which forwards it to the phone's push service: `apns` or
 `apns-sandbox` (Apple) or `fcm` (Google). The bridge sees the device's push token and an encrypted body it cannot read.
 It rate-limits per token under a SHA-256 of the provider and token, and stores nothing.
 
 ## 5. Release download counts
 
-`get.doriterm.com` counts each download of an installer or update with exactly these fields and nothing else
+`dori.ninehills.tech` counts each download of an installer or update with exactly these fields and nothing else
 (`apps/get/src/datapoint.ts`): `kind`, `route`, `source`, `channel`, `version`, `asset`, `platform`, `country` (two
-letters from Cloudflare's request metadata) and `qa` (a CI smoke download). No address, user agent, cookie, header or
+letters from edge request metadata) and `qa` (a CI smoke download). No address, user agent, cookie, header or
 install id is written.
 
 ## Processors and where data goes
 
-| Recipient                                          | Role                                                           | Location                      |
-| -------------------------------------------------- | -------------------------------------------------------------- | ----------------------------- |
-| Cloudflare, Inc.                                   | hosting of the collector, relay, push bridge, downloads, sites | global network, United States |
-| PostHog, Inc.                                      | product analytics storage and analysis                         | United States                 |
-| Functional Software, Inc. (Sentry)                 | crash and error reports                                        | United States                 |
-| Apple Inc. (APNs), Google LLC (Firebase Messaging) | delivery of the push notices you turn on                       | United States                 |
+| Recipient                                          | Role                                                             | Location                      |
+| -------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------- |
+| Self-hosted server (`dori.ninehills.tech`)         | hosting of the collector, relay, push bridge, downloads, web app | self-hosted                   |
+| Cloudflare, Inc.                                   | TLS edge proxy in front of `dori.ninehills.tech`                 | global network, United States |
+| Apple Inc. (APNs), Google LLC (Firebase Messaging) | delivery of the push notices you turn on                         | United States                 |
 
 Retention, with where each value comes from:
 
-| Data                     | Kept                                          | Source                                                                     |
-| ------------------------ | --------------------------------------------- | -------------------------------------------------------------------------- |
-| Product analytics events | up to 7 years, or until `/v1/forget`          | PostHog org plan entitlement `product_analytics_data_retention` (US cloud) |
-| Crash reports            | 90 days                                       | Sentry org, Team plan, `retentionDays` 90 (US region)                      |
-| Relay sketches           | until the month's salt is destroyed           | `docs/transport.md`, Relay passes                                          |
-| Mesh pool pseudonyms     | until day 7 of the following month            | `docs/transport.md`, Relay passes                                          |
-| Counted downloads        | 3 months                                      | Cloudflare Analytics Engine documented retention (fixed)                   |
-| Daily download totals    | no end date (no country, no per-download row) | `downloads_daily` in `apps/get/migrations`, never pruned by `rollup.ts`    |
+| Data                     | Kept                                       | Source                                                       |
+| ------------------------ | ------------------------------------------ | ------------------------------------------------------------ |
+| Product analytics events | until `/v1/forget` or operator prune       | self-hosted SQLite store in `apps/selfhost/src/telemetry.ts` |
+| Crash reports            | disabled unless configured with a DSN      | opt-in build configuration                                   |
+| Relay sketches           | until the month's salt is destroyed        | `docs/transport.md`, Relay passes                            |
+| Mesh pool pseudonyms     | until day 7 of the following month         | `docs/transport.md`, Relay passes                            |
+| Counted downloads        | aggregated locally, no per-user identifier | `apps/selfhost/src/distribution.ts` / `apps/get/migrations`  |
 
-Privacy contact: hello@sisyphuslabs.ai, or a GitHub issue titled `privacy request`.
+Privacy contact: open a GitHub issue titled `privacy request` at <https://github.com/ninehills/doriterm/issues/new>.
 
 ## Legal bases and rights
 

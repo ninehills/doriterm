@@ -1,6 +1,6 @@
 /**
  * Mirrors a published GitHub release into the release bucket and moves its channel (#1969). The order is fixed, and a
- * failure anywhere leaves the previous pointer in place, so get.doriterm.com keeps offering the previous version and
+ * failure anywhere leaves the previous pointer in place, so dori.ninehills.tech keeps offering the previous version and
  * /v/<new version>/ redirects to GitHub until a re-run completes:
  *   1. every downloaded file matches SHA256SUMS.txt and GitHub's own digest, and every listed file was downloaded
  *   2. SHA256SUMS.txt is signed with the release key, which must be one the shipped builds trust

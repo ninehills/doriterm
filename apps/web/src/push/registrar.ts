@@ -1,5 +1,6 @@
 import { base64urlDecode } from "@doriface/crypto";
 import type { PushSubscriptionKeys } from "@doriface/protocol";
+import { WEB_ORIGINS } from "../config/origin.ts";
 import { nativePush, type NativeRegistration } from "../native/shell.ts";
 import { keysOf, sameKey } from "./subscription-keys.ts";
 
@@ -53,7 +54,7 @@ export const browserRegistrar: PushRegistrar = {
 };
 
 /** doriface's push bridge: the host posts a native app's notices here, and it forwards them to APNs or FCM. */
-export const PUSH_BRIDGE = "https://push-doriface.omo.dev";
+export const PUSH_BRIDGE = WEB_ORIGINS.pushBridge;
 
 /** The endpoint the host posts to for an app's token: the bridge route of its platform and APNs environment. */
 export function nativeEndpoint(registration: Pick<NativeRegistration, "platform" | "token" | "sandbox">): string {

@@ -1,10 +1,10 @@
 import type { EventFeed, HcConnection } from "@doriface/client";
-import { DEFAULT_PAIRING_WEB_ORIGIN } from "@doriface/crypto";
 import { HcRpcError, MESH_OFFER_DOC, parseMeshOfferDoc } from "@doriface/protocol";
 import { useEffect, useRef, useState } from "react";
+import { WEB_ORIGINS } from "../config/origin.ts";
 
-/** get.doriterm.com answers curl with the stable channel's install.sh, and GitHub's when it is not mirrored (#1969). */
-export const INSTALL_SCRIPT_URL = "https://get.doriterm.com";
+/** The configured get origin answers curl with the stable channel's install.sh. */
+export const INSTALL_SCRIPT_URL = WEB_ORIGINS.getOrigin;
 
 /** How long a host gets to answer before the dialog says it cannot make a join command (a host older than #668). */
 export const OFFER_ANSWER_MS = 15_000;
@@ -25,7 +25,7 @@ export const refollowMs = (failures: number): number =>
  */
 export function webInviteLink(link: string, origin: string = location.origin): string {
   const hash = link.slice(link.indexOf("#"));
-  return `${origin.startsWith("https:") ? origin : DEFAULT_PAIRING_WEB_ORIGIN}/pair${hash}`;
+  return `${origin.startsWith("https:") ? origin : WEB_ORIGINS.origin}/pair${hash}`;
 }
 
 /**

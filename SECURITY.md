@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Report it privately through [GitHub's advisory form](https://github.com/sisyphuslabs/doriterm/security/advisories/new). If that form is not open for this repository yet, open a public issue whose title is exactly `security contact request` and whose body says nothing more — a maintainer will open a private thread with you and ask for the details there. Never put an unpatched problem in a public issue, a discussion or a chat: everyone who could use it reads that too.
+Report it privately through [GitHub's advisory form](https://github.com/ninehills/doriterm/security/advisories/new). If that form is not open for this repository yet, open a public issue whose title is exactly `security contact request` and whose body says nothing more — a maintainer will open a private thread with you and ask for the details there. Never put an unpatched problem in a public issue, a discussion or a chat: everyone who could use it reads that too.
 
 Maintainers: the advisory form only accepts a report once **Private vulnerability reporting** is enabled in Settings → Code security. Until then the `security contact request` issue is the working channel, so that sentence stays in this file.
 
@@ -43,4 +43,4 @@ Security fixes ship in the next release and are named in its release notes. A bu
 
 ## Scope
 
-The code in this repository: `apps/web`, `apps/desktop`, `apps/host`, `apps/push-bridge`, `packages/*` and `tests/relay`. The relay's own deployment lives in a private repository; a report about the hosted relay is still welcome here, and we route it.
+The code in this repository: `apps/web`, `apps/desktop`, `apps/host`, `apps/relay`, `apps/selfhost`, `apps/get`, `apps/push-bridge`, `packages/*` and `tests/relay`.

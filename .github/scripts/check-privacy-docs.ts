@@ -16,7 +16,7 @@ import { join, relative } from "node:path";
 
 export const NOTICE_PAGES = ["privacy", "telemetry"] as const;
 const DOC = "docs/telemetry-and-privacy.md";
-const ORIGIN = "https://doriterm.com";
+const ORIGIN = "https://dori.ninehills.tech";
 const PLACEHOLDER = /\b(?:TODO|TBD|FIXME|lorem ipsum)\b|\{\{|\[(?:placeholder|insert)[^\]]*\]/i;
 
 const read = async (root: string, path: string): Promise<string | undefined> => {
@@ -164,7 +164,7 @@ export async function checkPrivacyDocs(root: string): Promise<readonly string[]>
       problems.push(`apps/landing/vite.config.ts: no input for ${page}/index.html`);
     }
     if (!sitemap.includes(`<loc>${ORIGIN}/${page}/</loc>`)) problems.push(`sitemap.xml: no /${page}/`);
-    if (!llms.includes(`https://terminal.dori.bot/${page}/`)) problems.push(`llms.txt: no /${page}/`);
+    if (!llms.includes(`${ORIGIN}/${page}/`)) problems.push(`llms.txt: no /${page}/`);
     if (!probe.includes(`"/${page}/"`)) problems.push(`probe-landing.ts: no probe of /${page}/`);
     if (!wrangler.includes(`"/${page}/*"`)) problems.push(`wrangler.jsonc: staging run_worker_first lacks /${page}/*`);
     for (const { path, footer } of footers) {

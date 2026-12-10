@@ -60,6 +60,6 @@ test("GitHub's feed is checked for electron-builder's structure, not only its li
     expect([orphan, githubFeed(orphan)]).toEqual([orphan, null]);
   }
   expect(githubFeed(macFeed("0.1.18"))).toContain(
-    "  - url: https://github.com/sisyphuslabs/doriterm/releases/download/v0.1.18/Doriterm-0.1.18-arm64.dmg\n",
+    "  - url: https://github.com/ninehills/doriterm/releases/download/v0.1.18/Doriterm-0.1.18-arm64.dmg\n",
   );
 });

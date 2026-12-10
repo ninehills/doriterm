@@ -2,7 +2,7 @@ import type { BaseWindow, BrowserWindow, MenuItemConstructorOptions } from "elec
 import type { DesktopPlatform } from "../shared/bridge.ts";
 import { actionItem, SHELL_MENU_ACTIONS, shellMenu } from "./shell-menu.ts";
 
-export const REPOSITORY_URL = "https://github.com/sisyphuslabs/doriterm";
+export const REPOSITORY_URL = "https://github.com/ninehills/doriterm";
 
 const PALETTE = "app.palette";
 

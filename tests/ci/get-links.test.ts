@@ -8,17 +8,17 @@ const ROOT = join(import.meta.dir, "..", "..");
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
 const PAGES = ["README.md", "docs/getting-started.md", "docs/install.md", "apps/landing/index.html"];
 
-test("every get.doriterm.com/dl link in the docs and the landing page names a key the Worker serves", () => {
+test("every dori.ninehills.tech/dl link in the docs and the landing page names a key the Worker serves", () => {
   const links = PAGES.flatMap((path) =>
-    Array.from(read(path).matchAll(/https:\/\/get\.doriterm\.com\/dl\/([^)\s"'\]]+)/g)),
+    Array.from(read(path).matchAll(/https:\/\/dori\.ninehills\.tech\/dl\/([^)\s"'\]]+)/g)),
   );
   expect(links.length).toBeGreaterThan(20);
   const unknown = links.map((match) => match[1] ?? "").filter((key) => !DL_KEYS.includes(key.replace(/^beta\//, "")));
   expect(unknown).toEqual([]);
 });
 
-test("the install line, the Add a machine command and the landing page's download all point at get.doriterm.com", () => {
-  expect(read("README.md")).toContain("curl -fsSL https://get.doriterm.com | sh");
+test("the install line, the Add a machine command and the landing page's download all point at dori.ninehills.tech", () => {
+  expect(read("README.md")).toContain("curl -fsSL https://dori.ninehills.tech | sh");
   expect(read("README.md")).not.toContain("releases/latest/download/install.sh");
   // The Add a machine spec matched the old URL and failed Web e2e once (#1980 review); no web file may name it.
   const web = Array.from(new Bun.Glob("apps/web/{src,e2e}/**/*.{ts,tsx}").scanSync(ROOT));
@@ -26,10 +26,10 @@ test("the install line, the Add a machine command and the landing page's downloa
   // Written plain or regex-escaped (releases\/latest\/download\/install\.sh).
   const oldUrl = /releases\\?\/latest\\?\/download\\?\/install\\?\.sh/;
   expect(web.filter((path) => oldUrl.test(read(path)))).toEqual([]);
-  expect(INSTALL_SCRIPT_URL).toBe("https://get.doriterm.com");
-  expect(joinCommand("doriface://pair#h=a")).toStartWith("curl -fsSL https://get.doriterm.com |");
+  expect(INSTALL_SCRIPT_URL).toBe("https://dori.ninehills.tech");
+  expect(joinCommand("doriface://pair#h=a")).toStartWith("curl -fsSL https://dori.ninehills.tech |");
   const landing = read("apps/landing/index.html");
-  expect(landing).toContain('<a class="btn btn--ghost" href="https://get.doriterm.com"');
+  expect(landing).toContain('<a class="btn btn--ghost" href="https://dori.ninehills.tech"');
   expect(landing).not.toContain("data-downloads");
 });
 

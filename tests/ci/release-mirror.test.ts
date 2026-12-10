@@ -18,7 +18,7 @@ const plan = (version: string, tamper?: string, rollout = 100): MirrorPlan => {
     rollout,
     runId: "1",
     now: "2026-11-12T03:10:00Z",
-    origin: "https://get.doriterm.com",
+    origin: "https://dori.ninehills.tech",
     dir: release.dir,
     assets: release.assets,
     secretKey: key,
@@ -28,11 +28,11 @@ const plan = (version: string, tamper?: string, rollout = 100): MirrorPlan => {
 const quiet = () => undefined;
 const location = async (bucket: MemoryBucket, path: string) => (await bucket.worker(path)).headers.get("location");
 
-test("a mirrored release is what get.doriterm.com serves: /dl, the signed checksums and the signed host manifest", async () => {
+test("a mirrored release is what dori.ninehills.tech serves: /dl, the signed checksums and the signed host manifest", async () => {
   const bucket = new MemoryBucket();
   await mirrorRelease(bucket, plan("0.1.17"), quiet);
   expect(await location(bucket, "/dl/host-linux-x64")).toBe(
-    "https://get.doriterm.com/v/0.1.17/doriface-host-linux-x64?via=dl&channel=stable",
+    "https://dori.ninehills.tech/v/0.1.17/doriface-host-linux-x64?via=dl&channel=stable",
   );
   const file = await bucket.worker("/v/0.1.17/doriface-host-linux-x64");
   expect([file.status, file.headers.get("x-doriterm-source"), await file.text()]).toEqual([
@@ -52,7 +52,7 @@ test("a mirrored release is what get.doriterm.com serves: /dl, the signed checks
     version: "0.1.17",
     channel: "stable",
     rollout: 100,
-    targets: { "mac-arm64": { url: "https://get.doriterm.com/host/stable/0.1.17/doriface-host-mac-arm64" } },
+    targets: { "mac-arm64": { url: "https://dori.ninehills.tech/host/stable/0.1.17/doriface-host-mac-arm64" } },
   });
 });
 
@@ -106,7 +106,7 @@ test("a mirror that fails after its upload leaves the previous version offered a
   expect(bucket.objects.has("releases/v0.1.17/doriface-host-linux-x64")).toBe(true);
   expect(await location(bucket, "/dl/host-linux-x64")).toContain("/v/0.1.16/");
   expect(await location(bucket, "/v/0.1.17/doriface-host-linux-x64")).toBe(
-    "https://github.com/sisyphuslabs/doriterm/releases/download/v0.1.17/doriface-host-linux-x64",
+    "https://github.com/ninehills/doriterm/releases/download/v0.1.17/doriface-host-linux-x64",
   );
   expect(JSON.parse(await (await bucket.worker("/host/stable/manifest.json")).text())).toMatchObject({
     version: "0.1.16",

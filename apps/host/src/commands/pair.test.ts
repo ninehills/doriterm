@@ -32,7 +32,7 @@ describe("doriface-host pair", () => {
     await withStateDir("dh-pair-", async (dir) => {
       let text = "";
       await pairCommand(["--no-qr", "--state-dir", dir], (chunk) => void (text += chunk));
-      expect(text).not.toContain("https://app.doriterm.com");
+      expect(text).not.toContain("https://dori.ninehills.tech");
       expect(text.split("\n").filter((line) => line.startsWith("http"))).toEqual([]);
       expect(text).toContain("Doriterm desktop app");
       const link = linkOf(text, "doriface://pair#");
@@ -52,7 +52,7 @@ describe("doriface-host pair", () => {
       const offer = new PairingStore(dir).read();
       if (offer === undefined) throw new Error("pair printed a QR code but stored no offer");
       const phone = buildPairingUrl({
-        webOrigin: "https://app.doriterm.com",
+        webOrigin: "https://dori.ninehills.tech",
         hostId: identity.hostId,
         noiseStaticPub: identity.noise.publicKey,
         signPub: identity.sign.publicKey,
@@ -73,7 +73,7 @@ describe("doriface-host pair", () => {
       const link = linkOf(text, "https://web.example/pair#");
       expect([...fragmentOf(link).keys()]).toEqual(["h", "k", "s", "p", "r"]);
       expect(text).not.toContain("doriface://pair#");
-      expect(text).not.toContain("https://app.doriterm.com");
+      expect(text).not.toContain("https://dori.ninehills.tech");
       expect(text).toContain("browser");
     });
   });
@@ -94,7 +94,7 @@ describe("doriface-host mesh pair", () => {
       } finally {
         control.stop();
       }
-      expect(text).not.toContain("https://app.doriterm.com");
+      expect(text).not.toContain("https://dori.ninehills.tech");
       const link = linkOf(text, "doriface://pair#");
       const fragment = fragmentOf(link);
       expect([...fragment.keys()]).toEqual(["h", "k", "s", "p", "r", "m"]);
@@ -121,7 +121,7 @@ describe("doriface-host mesh pair", () => {
       const link = linkOf(text, "https://web.example/pair#");
       expect(fragmentOf(link).get("m")).toBe("1");
       expect(text).not.toContain("doriface://pair#");
-      expect(text).not.toContain("https://app.doriterm.com");
+      expect(text).not.toContain("https://dori.ninehills.tech");
     });
   });
 });

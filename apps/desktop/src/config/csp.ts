@@ -1,13 +1,22 @@
 import { DEFAULT_RELAY_URL } from "@doriface/crypto";
+import { DEFAULT_OTLP_ENDPOINT } from "@doriface/telemetry";
 
-/** The release relay's HTTPS origin, where a typed pairing code is looked up; a release build dials no other relay. */
-const RELAY_ORIGIN = new URL(DEFAULT_RELAY_URL).origin;
-/** Crash reports, only after the user turns them on (#3469); a wildcard, so no DSN or organization is written here. */
-const SENTRY_INGEST = "https://*.ingest.us.sentry.io";
+const httpOriginOf = (candidate: string | undefined, fallback: string): string => {
+  const url = candidate === undefined ? null : URL.parse(candidate);
+  if (url !== null) {
+    if (url.protocol === "https:" || url.protocol === "http:") return url.origin;
+    if (url.protocol === "wss:") return `https://${url.host}`;
+    if (url.protocol === "ws:") return `http://${url.host}`;
+  }
+  return new URL(fallback).origin;
+};
 
 export interface CspOptions {
   /** The Vite dev server origin; relaxes script and style sources for its inline preamble and HMR. */
   readonly devServer?: string | undefined;
+  readonly relayOrigin?: string | undefined;
+  readonly telemetryOrigin?: string | undefined;
+  readonly sentryDsn?: string | undefined;
 }
 
 /**
@@ -27,13 +36,20 @@ export const BASE_UI_SCROLLBAR_STYLE_HASH = "'sha256-kLmvWqfziFavKtqHqRsb90f006U
 export function contentSecurityPolicy(options: CspOptions = {}): string {
   const dev = options.devServer !== undefined;
   const inline = dev ? ["'unsafe-inline'"] : [];
+  const relayOrigin = httpOriginOf(options.relayOrigin, DEFAULT_RELAY_URL);
+  const telemetryOrigin = httpOriginOf(options.telemetryOrigin, DEFAULT_OTLP_ENDPOINT);
+  const sentryUrl = options.sentryDsn === undefined || options.sentryDsn === "" ? null : URL.parse(options.sentryDsn);
+  const sentryOrigin = sentryUrl?.protocol === "https:" ? sentryUrl.origin : undefined;
+  const extraConnect = [
+    ...new Set([relayOrigin, telemetryOrigin, ...(sentryOrigin === undefined ? [] : [sentryOrigin])]),
+  ];
   const directives: readonly (readonly string[])[] = [
     ["default-src", "'self'"],
     ["script-src", "'self'", "'wasm-unsafe-eval'", ...inline],
     ["style-src", "'self'", BASE_UI_SCROLLBAR_STYLE_HASH, ...inline],
     ["img-src", "'self'", "data:", "blob:"],
     ["font-src", "'self'", "data:"],
-    ["connect-src", "'self'", "ws:", "wss:", "http://127.0.0.1:*", "http://localhost:*", RELAY_ORIGIN, SENTRY_INGEST],
+    ["connect-src", "'self'", "ws:", "wss:", "http://127.0.0.1:*", "http://localhost:*", ...extraConnect],
     ["worker-src", "'self'", "blob:"],
     ["manifest-src", "'self'"],
     ["media-src", "'none'"],

@@ -15,10 +15,10 @@
       property="og:description"
       content="Exactly what Doriterm's optional usage analytics and crash reports send, the anonymous counts the relay and downloads keep, and how to turn each off."
     />
-    <meta property="og:url" content="https://doriterm.com/telemetry/" />
+    <meta property="og:url" content="https://dori.ninehills.tech/telemetry/" />
     <meta property="og:type" content="article" />
     <meta property="og:locale" content="en_US" />
-    <meta property="og:image" content="https://doriterm.com/og.png?v=6b5dfcb2" />
+    <meta property="og:image" content="https://dori.ninehills.tech/og.png?v=6b5dfcb2" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta
@@ -26,10 +26,10 @@
       content="Doriterm: Your devices. One terminal., above the mesh: one relay that sees ciphertext only, linking a laptop, a mac mini, a cloud box, a phone and a pi."
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:image" content="https://doriterm.com/og.png?v=6b5dfcb2" />
-    <link rel="canonical" href="https://doriterm.com/telemetry/" />
-    <link rel="alternate" hreflang="en" href="https://doriterm.com/telemetry/" />
-    <link rel="alternate" hreflang="x-default" href="https://doriterm.com/telemetry/" />
+    <meta name="twitter:image" content="https://dori.ninehills.tech/og.png?v=6b5dfcb2" />
+    <link rel="canonical" href="https://dori.ninehills.tech/telemetry/" />
+    <link rel="alternate" hreflang="en" href="https://dori.ninehills.tech/telemetry/" />
+    <link rel="alternate" hreflang="x-default" href="https://dori.ninehills.tech/telemetry/" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="preload" href="/fonts/TimelessSansVF.woff2" as="font" type="font/woff2" crossorigin />
@@ -55,7 +55,7 @@
             <li><a href="/#relay">Relay</a></li>
             <li><a href="/#pairing">Pairing</a></li>
             <li><a href="/#everywhere">Platforms</a></li>
-            <li><a href="https://github.com/sisyphuslabs/doriterm">GitHub</a></li>
+            <li><a href="https://github.com/ninehills/doriterm">GitHub</a></li>
           </ul>
         </nav>
         <div class="nav__end">
@@ -107,7 +107,7 @@
               <span class="visually-hidden">Dark</span>
             </button>
           </div>
-          <a class="btn btn--primary btn--sm" href="https://app.doriterm.com">Open the app</a>
+          <a class="btn btn--primary btn--sm" href="https://dori.ninehills.tech">Open the app</a>
         </div>
       </div>
     </header>
@@ -143,10 +143,11 @@
           </ul>
           <h2 id="usage-analytics">Usage analytics</h2>
           <p>
-            If you turn it on, the app sends a few product events to our collector <code>t.omo.dev</code> over
-            OpenTelemetry (OTLP over HTTPS). The collector accepts only the names and values in a closed schema, drops
-            anything else, and stores what it accepts in PostHog. Each event carries a SHA-256 hash of a random install
-            id kept on your device, never the id itself.
+            If you turn it on, the app sends a few product events to the self-hosted collector at
+            <code>dori.ninehills.tech</code> over OpenTelemetry (OTLP over HTTPS). The collector accepts only the names
+            and values in a closed schema, drops anything else, and stores accepted records locally in SQLite without
+            forwarding to third-party analytics services. Each event carries a SHA-256 hash of a random install id kept
+            on your device, never the id itself.
           </p>
           <div class="docs__table">
             <table>
@@ -251,37 +252,37 @@
             (desktop, web, mobile or host), and whether it came from a test. Counts stop at 1,000, except three daily
             totals that stop at 100,000: outside-agent tool calls, runs for other mesh machines and key bar presses. The
             exact field list is in
-            <a href="https://github.com/sisyphuslabs/doriterm/blob/dev/docs/telemetry-and-privacy.md"
+            <a href="https://github.com/ninehills/doriterm/blob/dev/docs/telemetry-and-privacy.md"
               >docs/telemetry-and-privacy.md</a
             >, which CI checks against the code.
           </p>
           <h2 id="crash-reports">Crash reports</h2>
           <p>
-            If you turn it on, a production build sends errors and crashes to Sentry: the error's type, its message and
-            stack trace, the app version, operating system and which app it came from. Before a report leaves your
-            device, terminal output, commands, environment and vault values, room ids, pairing codes, tokens,
-            home-folder user names, URL queries and request headers are removed, and no address or user field is
-            attached. No performance traces, no session recordings, no console or page activity are sent.
+            Crash reporting is disabled by default unless a build is explicitly configured with a crash-reporting DSN.
+            When configured and turned on, it sends only the error's type, scrubbed message and stack trace, app
+            version, operating system and surface. Terminal output, commands, environment and vault values, room ids,
+            pairing codes, tokens, home-folder user names, URL queries and request headers are removed, and no IP
+            address or user field is attached.
           </p>
           <h2 id="relay-counts">Relay counts</h2>
           <p>
             The relay cannot read your sessions. To count how many hosts and clients use it, it adds salted values to
             daily HyperLogLog counters and destroys the salt each month, so a count cannot be traced back to a host or
             an address. It keeps which proven hosts share a mesh pool, as pseudonyms, until day 7 of the next month. The
-            totals stay on the relay's own access-protected statistics page and are not sent to usage analytics or
-            PostHog.
+            totals stay on the relay's own access-protected statistics endpoint and are never sent to external analytics
+            services.
           </p>
           <h2 id="push">Push notifications</h2>
           <p>
             When you turn on notifications on a phone, your host encrypts each notice for that phone and sends it
-            through our push bridge to Apple (<code>apns</code>) or Google (<code>fcm</code>). The bridge sees your
+            through the push bridge to Apple (<code>apns</code>) or Google (<code>fcm</code>). The bridge sees your
             phone's push token and ciphertext it cannot read, and stores neither.
           </p>
           <h2 id="downloads">Download counts</h2>
           <p>
-            <code>get.doriterm.com</code> counts each download with nine fields: kind, route, source, channel, version,
-            file, platform, country and whether it was an automated test. No address, browser string, cookie or install
-            id is recorded.
+            <code>dori.ninehills.tech</code> counts each download with nine fields: kind, route, source, channel,
+            version, file, platform, country and whether it was an automated test. No address, browser string, cookie or
+            install id is recorded.
           </p>
           <h2 id="turn-off">Turn it off</h2>
           <div class="docs__table">
@@ -360,12 +361,12 @@
         </a>
         <nav aria-label="Footer">
           <a href="/docs/">Docs</a>
-          <a href="https://github.com/sisyphuslabs/doriterm">GitHub</a>
-          <a href="https://github.com/sisyphuslabs/doriterm/releases">Releases</a>
-          <a href="https://github.com/sisyphuslabs/doriterm/blob/dev/docs/architecture.md">Architecture</a>
+          <a href="https://github.com/ninehills/doriterm">GitHub</a>
+          <a href="https://github.com/ninehills/doriterm/releases">Releases</a>
+          <a href="https://github.com/ninehills/doriterm/blob/dev/docs/architecture.md">Architecture</a>
           <a href="/privacy/">Privacy</a>
           <a href="/telemetry/">Telemetry</a>
-          <a href="https://github.com/sisyphuslabs/doriterm/blob/dev/LICENSE">AGPL-3.0</a>
+          <a href="https://github.com/ninehills/doriterm/blob/dev/LICENSE">AGPL-3.0</a>
         </nav>
       </div>
     </footer>

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CLONE_LINE, guideEnv, guideScript, guideSteps, RELAY_NOTICE, SYSTEM_PATH } from "./from-zero.ts";
+import { CLONE_LINE, guideEnv, guideScript, guideSteps, SYSTEM_PATH } from "./from-zero.ts";
 import { executableName } from "./support/electron-builder.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -153,16 +153,28 @@ test("the From zero workflow runs the guide on a clean runner with no secrets", 
   expect(JSON.stringify(job)).not.toContain("HC_BIN");
 });
 
-test("bun run test says in one line why the private relay suites did not run", () => {
-  const notice = /console\.log\(\s*"([^"]*)"/.exec(read("tests/relay/private-relay.ts"))?.[1] ?? "";
-  expect(notice.startsWith(RELAY_NOTICE)).toBe(true);
-  expect(notice).toContain("bun run relay:test");
+test("docs/e2e-selfhost.md defines executable from-zero-live steps covering install, relay, pairing, terminal and telemetry", () => {
+  const steps = guideSteps(read("docs/e2e-selfhost.md"), "sh from-zero-live");
+  expect(steps.length).toBeGreaterThanOrEqual(4);
+  const all = steps.join("\n");
+  for (const wanted of [
+    "https://dori.ninehills.tech",
+    "wss://dori.ninehills.tech",
+    "/install.sh",
+    "doriface-host pair",
+    "doriface-host connect",
+    "/v1/register",
+    "/v1/logs",
+    "/v1/forget",
+  ]) {
+    expect({ wanted, found: all.includes(wanted) }).toEqual({ wanted, found: true });
+  }
 });
 
-test("every e2e spec gated on the private relay skips with the one shared line, which names the fix", () => {
+test("every e2e spec gated on the local relay skips with the one shared line, which names the fix", () => {
   const shared = read("apps/web/e2e/private-relay.ts");
   const reason = /export const PRIVATE_RELAY_SKIP =\s*"([^"]*)"/.exec(shared)?.[1] ?? "";
-  expect(reason).toContain("bun run relay:fetch");
+  expect(reason).toContain("bun run test:relay");
   expect(reason).not.toContain("\\n");
   const gated: string[] = [];
   for (const app of ["apps/web/e2e", "apps/desktop/e2e"]) {

@@ -87,7 +87,7 @@ export function ControlSpecimens() {
             <Input aria-label="Host, invalid" defaultValue="host:99999" invalid />
           </Cell>
           <Cell label="disabled">
-            <Input aria-label="Host, disabled" defaultValue="relay-doriface.omo.dev" disabled />
+            <Input aria-label="Host, disabled" defaultValue="dori.ninehills.tech" disabled />
           </Cell>
           <Field label="Pairing code" htmlFor="code-demo" hint="8 characters">
             <Input id="code-demo" mono defaultValue="F7K3 9D2M" />

@@ -2,9 +2,15 @@ import type { UpdateReady } from "../shared/bridge.ts";
 import type { UpdateChannel, UpdateFailure, UpdateStatus } from "../shared/update.ts";
 
 /** The update host the packaged app reads its feed from (#1969); `/desktop/<channel>/latest*.yml` under it. */
-export const UPDATE_ORIGIN = "https://get.doriterm.com";
-/** The origins an override (DORITERM_UPDATE_ORIGIN) may name: the hosted feed and its staging copy. */
-export const UPDATE_ORIGINS: readonly string[] = [UPDATE_ORIGIN, "https://staging.get.doriterm.com"];
+export const UPDATE_ORIGIN = "https://dori.ninehills.tech";
+
+/** Any valid `https:` override from `DORITERM_UPDATE_ORIGIN` is accepted; falls back to {@link UPDATE_ORIGIN}. */
+export function resolveUpdateOrigin(override: string | undefined): string {
+  const trimmed = override?.trim();
+  if (trimmed === undefined || trimmed === "") return UPDATE_ORIGIN;
+  const parsed = URL.parse(trimmed);
+  return parsed?.protocol === "https:" ? parsed.origin : UPDATE_ORIGIN;
+}
 
 export const feedUrl = (origin: string, channel: UpdateChannel): string => `${origin}/desktop/${channel}`;
 
@@ -187,9 +193,10 @@ export class UpdateWatch {
     const floor = info.minimumVersion;
     const current = this.#options.currentVersion;
     if (typeof floor === "string" && isBelow(current, floor)) {
+      const host = new URL(this.#options.origin ?? UPDATE_ORIGIN).host;
       return this.#fail(
         "below-floor",
-        `Doriterm ${current} is older than ${floor}, the oldest version that can update itself to ${info.version}. Download ${info.version} from get.doriterm.com.`,
+        `Doriterm ${current} is older than ${floor}, the oldest version that can update itself to ${info.version}. Download ${info.version} from ${host}.`,
       );
     }
     this.#set({ state: "downloading", version: info.version, percent: 0 });

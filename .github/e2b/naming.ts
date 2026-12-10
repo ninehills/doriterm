@@ -2,7 +2,7 @@
 // `doriterm-ci-<run_id>-<job>` in ci.yml; the dispatcher reads that label back from the job, names the sandbox and its
 // metadata after it and the runner `e2b-doriterm-<run_id>-<job>`, so a sweep can find everything one run left behind.
 
-export const REPO = "sisyphuslabs/doriterm";
+export const REPO = "ninehills/doriterm";
 export const TEMPLATE = "doriterm-ci";
 /** Every label a routed job asks for besides its own. A JIT runner carries only the labels it is given, none implied. */
 export const RUNNER_LABELS = ["self-hosted", "e2b", "linux", "x64", "8c"] as const;

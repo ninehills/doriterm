@@ -16,7 +16,7 @@ const b64url = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base6
 const signPub = new Uint8Array(32).fill(7);
 const noisePub = new Uint8Array(32).fill(9);
 const inviteLink = (overrides: Readonly<Record<string, string>> = {}): string =>
-  "https://app.doriterm.com/pair#" +
+  "https://dori.ninehills.tech/pair#" +
   new URLSearchParams({
     h: hostIdOf(signPub),
     k: b64url(noisePub),
@@ -83,7 +83,7 @@ describe("offerFromScan", () => {
   });
 
   test("a scan with no fragment is refused, and says why", () => {
-    const scanned = offerFromScan("https://app.doriterm.com/pair");
+    const scanned = offerFromScan("https://dori.ninehills.tech/pair");
     expect(scanned.ok).toBe(false);
     if (scanned.ok) return;
     expect(scanned.reason).toContain("no invite");

@@ -15,7 +15,11 @@ test("each PostHog sink shape is caught", () => {
 });
 
 test("collector and unrelated code is not a sink", () => {
-  for (const source of ['fetch("https://t.omo.dev/v1/logs")', "const posthogDocs = 1", 'route("/api/capture-screen")'])
+  for (const source of [
+    'fetch("https://dori.ninehills.tech/v1/logs")',
+    "const posthogDocs = 1",
+    'route("/api/capture-screen")',
+  ])
     assert.equal(hasSink(source), false, source);
 });
 

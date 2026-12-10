@@ -23,7 +23,7 @@ async function secondDevice(browser: Browser): Promise<Page> {
   const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1280, height: 800 } });
   const settings = {
     mode: "loopback",
-    relayUrl: "wss://relay-doriface.omo.dev",
+    relayUrl: "wss://dori.ninehills.tech",
     directUrl: "",
     hostId: "",
     loopbackUrl: `ws://127.0.0.1:${E2E_HOST_PORT}/v1/hc`,

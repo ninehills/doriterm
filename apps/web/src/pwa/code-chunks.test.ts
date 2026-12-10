@@ -20,6 +20,6 @@ test("the viewer's own core, and any chunk mixing it in, stays in the precache",
 });
 
 test("only this origin's code chunks are served from their cache", () => {
-  expect(isCodeChunkUrl(new URL("https://app.doriterm.com/assets/code/cpp-1a2b.js"))).toBe(true);
-  expect(isCodeChunkUrl(new URL("https://app.doriterm.com/assets/index-1a2b.js"))).toBe(false);
+  expect(isCodeChunkUrl(new URL("https://dori.ninehills.tech/assets/code/cpp-1a2b.js"))).toBe(true);
+  expect(isCodeChunkUrl(new URL("https://dori.ninehills.tech/assets/index-1a2b.js"))).toBe(false);
 });

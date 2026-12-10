@@ -45,6 +45,8 @@ export interface PushServiceOptions {
   readonly post?: PushFetch | undefined;
   /** For tests: origins of a private push service the host may also post to. */
   readonly extraOrigins?: readonly string[] | undefined;
+  /** Allowed push service hostnames; defaults to DEFAULT_PUSH_SERVICES. */
+  readonly allowedServices?: readonly string[] | undefined;
   /** Runs after a subscription is stored; its reply waits for it, so `ok` means the host watches the agents. */
   readonly onSubscribe?: (() => Promise<void>) | undefined;
   readonly now?: (() => number) | undefined;
@@ -112,7 +114,7 @@ export class PushService {
 
   /** False when the endpoint is no push service this host posts to. */
   async subscribe(owner: string, keys: PushSubscriptionKeys, prefs: PushPrefs): Promise<boolean> {
-    if (!pushEndpointAllowed(keys.endpoint, this.#options.extraOrigins)) return false;
+    if (!pushEndpointAllowed(keys.endpoint, this.#options.extraOrigins, this.#options.allowedServices)) return false;
     this.#options.subscriptions.put(owner, keys, prefs);
     await this.#options.onSubscribe?.();
     return true;
@@ -221,7 +223,7 @@ export class PushService {
           entry.prefs.events[hit.kind] &&
           !entry.prefs.muted.includes(machine) &&
           !this.#focused(entry.owner, hit.terminal) &&
-          pushEndpointAllowed(entry.endpoint, this.#options.extraOrigins),
+          pushEndpointAllowed(entry.endpoint, this.#options.extraOrigins, this.#options.allowedServices),
       );
     if (recipients.length === 0) return;
     // A permission or a question (an `input` notice) is marked as it stands now, so its answer is checked against it.

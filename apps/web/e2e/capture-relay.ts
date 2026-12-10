@@ -5,7 +5,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import type { Page } from "@playwright/test";
 import { hostIdOf } from "../src/pair/fragment.ts";
 
-export const FAKE_RELAY = "wss://relay-doriface.omo.dev";
+export const FAKE_RELAY = "wss://dori.ninehills.tech";
 const b64url = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64url");
 const signSecret = new Uint8Array(32).map((_, index) => (index * 37 + 11) % 256);
 const signPub = ed25519.getPublicKey(signSecret);
@@ -40,10 +40,10 @@ function signedAnswer(url: string): Record<string, unknown> {
 
 /** Answers the code lookup with the fake host, and closes the pairing session with `closeCode` once it speaks. */
 export async function fakeRelay(page: Page, closeCode: number): Promise<void> {
-  await page.route("https://relay-doriface.omo.dev/v1/pair/*", (route) =>
+  await page.route("https://dori.ninehills.tech/v1/pair/*", (route) =>
     route.fulfill({ json: signedAnswer(route.request().url()) }),
   );
-  await page.routeWebSocket(/^wss:\/\/relay-doriface\.omo\.dev(:\d+)?\//, (ws) => {
+  await page.routeWebSocket(/^wss:\/\/dori\.ninehills\.tech(:\d+)?\//, (ws) => {
     ws.onMessage(() => ws.close({ code: closeCode, reason: "refused" }));
   });
 }

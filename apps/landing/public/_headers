@@ -1,4 +1,4 @@
-# Response headers for doriterm.com when dist/ is served as Workers static assets (the file itself is never served).
+# Response headers for dori.ninehills.tech when dist/ is served as Workers static assets (the file itself is never served).
 
 /*
   Cache-Control: public, max-age=0, must-revalidate, no-transform

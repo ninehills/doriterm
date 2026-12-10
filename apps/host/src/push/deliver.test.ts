@@ -99,4 +99,11 @@ describe("a test push service's origin (--push-test-origin)", () => {
     expect(pushEndpointAllowed("http://127.0.0.1:7796/push/x", ["http://127.0.0.1:7796"])).toBe(true);
     expect(pushEndpointAllowed("http://127.0.0.1:7797/push/x", ["http://127.0.0.1:7796"])).toBe(false);
   });
+
+  test("allows dori.ninehills.tech by default, refuses push-doriface.omo.dev, and honors explicit service allowlists", () => {
+    expect(pushEndpointAllowed("https://dori.ninehills.tech/v1/apns/token")).toBe(true);
+    expect(pushEndpointAllowed("https://push-doriface.omo.dev/v1/apns/token")).toBe(false);
+    expect(pushEndpointAllowed("https://push.custom.example/v1/fcm/token", [], ["push.custom.example"])).toBe(true);
+    expect(pushEndpointAllowed("https://dori.ninehills.tech/v1/apns/token", [], ["push.custom.example"])).toBe(false);
+  });
 });

@@ -22,7 +22,7 @@ function makeClient(options: {
     hostArch: "amd64",
     featureEnabled: options.featureEnabled ?? false,
     env: options.env ?? {},
-    endpoint: "https://t.omo.dev",
+    endpoint: "https://dori.ninehills.tech",
     installIdStore: installIds,
     queue,
     preferencesStore: {

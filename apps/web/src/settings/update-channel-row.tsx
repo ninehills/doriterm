@@ -1,5 +1,6 @@
 import { Button, SegmentedControl, SettingRow } from "@doriface/ui";
 import { useEffect, useState } from "react";
+import { hostLabel, WEB_ORIGINS } from "../config/origin.ts";
 import type { DesktopUpdateStatus, UpdateChannel, UpdateSetting } from "../desktop/update-setting.ts";
 
 const CHANNELS = [
@@ -9,7 +10,7 @@ const CHANNELS = [
 
 /** One line per updater state, so a failed check, a stalled download and a build too old to update are each named. */
 export function statusLine(status: DesktopUpdateStatus | null): string {
-  if (status === null) return "Updates come from get.doriterm.com.";
+  if (status === null) return `Updates come from ${hostLabel(WEB_ORIGINS.getOrigin)}.`;
   switch (status.state) {
     case "idle":
       return "Doriterm checks for updates at launch and every four hours.";

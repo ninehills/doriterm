@@ -13,7 +13,7 @@ describe("BrowserBar layout contracts (#3552)", () => {
   test("toolbar uses min-h-9 with vertical padding instead of fixed h-9 so 44px coarse controls stay contained", () => {
     const markup = renderToStaticMarkup(
       <BrowserBar
-        address="terminal.dori.bot/#mesh"
+        address="dori.ninehills.tech/#mesh"
         via="remote-workstation-alpha"
         live
         loading={false}

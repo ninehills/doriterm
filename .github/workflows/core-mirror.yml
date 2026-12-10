@@ -4,7 +4,7 @@ name: Mirror a herdr-core release
 # herdr-core whose manifest the Doriterm release key signed. A maintainer dispatches this for a version after
 # reading its release notes: it downloads herdr's manifest and archives, checks each archive against herdr's sha256 and
 # the macOS ones against herdr's codesign requirement, then mirrors them into the release bucket behind
-# get.doriterm.com and signs core/<version>/manifest.json; core/latest moves only forward
+# dori.ninehills.tech and signs core/<version>/manifest.json; core/latest moves only forward
 # (.github/scripts/core-mirror.ts). Nothing downloaded is ever run. It starts only from dev, in the target's environment,
 # the only place holding the bucket-scoped R2 key pair and the release signing key; only the mirror step sees them.
 on:
@@ -42,7 +42,7 @@ jobs:
       VERSION: ${{ inputs.version }}
       TARGET: ${{ inputs.target }}
       BUCKET: ${{ inputs.target == 'production' && 'doriterm-releases' || 'doriterm-releases-staging' }}
-      ORIGIN: ${{ inputs.target == 'production' && 'https://get.doriterm.com' || 'https://staging.get.doriterm.com' }}
+      ORIGIN: ${{ inputs.target == 'production' && 'https://dori.ninehills.tech' || 'https://staging.dori.ninehills.tech' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -60,7 +60,7 @@ jobs:
       - name: Production takes only a version staging serves
         if: inputs.target == 'production'
         run: |
-          staged="https://staging.get.doriterm.com/core/$VERSION/manifest.json"
+          staged="https://staging.dori.ninehills.tech/core/$VERSION/manifest.json"
           curl -fsS "$staged" -o /dev/null || {
             echo "::error title=Core mirror::$VERSION is not on staging ($staged); mirror it to staging and read it back first"
             exit 1

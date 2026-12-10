@@ -102,8 +102,8 @@ describe("host identity", () => {
   });
 
   test("the relay origin is the dialed scheme and host with the default port dropped", () => {
-    expect(relayOriginOf("https://relay-doriface.omo.dev")).toBe("wss://relay-doriface.omo.dev");
-    expect(relayOriginOf("wss://relay-doriface.omo.dev:443/v1/host/x")).toBe("wss://relay-doriface.omo.dev");
+    expect(relayOriginOf("https://dori.ninehills.tech")).toBe("wss://dori.ninehills.tech");
+    expect(relayOriginOf("wss://dori.ninehills.tech:443/v1/host/x")).toBe("wss://dori.ninehills.tech");
     expect(relayOriginOf("http://127.0.0.1:8787/v1/host/x")).toBe("ws://127.0.0.1:8787");
     expect(() => relayOriginOf("ftp://relay.example")).toThrow();
   });

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * The checks .github/workflows/deploy-get.yml runs around `wrangler deploy` for apps/get (get.doriterm.com, #1969).
+ * The checks .github/workflows/deploy-get.yml runs around `wrangler deploy` for apps/get (dori.ninehills.tech, #1969).
  *
  *   bindings <wrangler.jsonc> <env or "">  the section deploys this environment's own bucket, database and dataset, never
  *                                          the other environment's, with observability, Logpush and tail consumers off

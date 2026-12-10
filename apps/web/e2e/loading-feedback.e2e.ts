@@ -6,7 +6,7 @@ test.use({ serviceWorkers: "block" });
 
 async function pendingPair(page: Page) {
   const { promise: held, resolve: finish } = Promise.withResolvers<void>();
-  await page.route("https://relay-doriface.omo.dev/v1/pair/*", async (route) => {
+  await page.route("https://dori.ninehills.tech/v1/pair/*", async (route) => {
     await held;
     await route.fulfill({ status: 404, body: "" });
   });
@@ -33,7 +33,7 @@ test("a fast pairing request keeps its label and never flashes a spinner (#1443)
   await page.clock.runFor(1000);
   expect(await button.locator("svg").count()).toBe(0);
   // A second press gets a fresh one-second delay, not a stale timer from the first.
-  await page.route("https://relay-doriface.omo.dev/v1/pair/*", () => new Promise<void>(() => {}));
+  await page.route("https://dori.ninehills.tech/v1/pair/*", () => new Promise<void>(() => {}));
   await button.click();
   await expect(button).toHaveAttribute("aria-busy", "true");
   await page.clock.runFor(500);

@@ -17,7 +17,7 @@ import {
 } from "./wire/index.ts";
 
 export interface ClientConnectOptions {
-  /** e.g. `https://relay-doriface.omo.dev`. */
+  /** e.g. `https://dori.ninehills.tech`. */
   readonly relayUrl: string;
   readonly hostId: string;
   /**
@@ -41,6 +41,8 @@ export interface ClientConnectOptions {
    * the relay charges each upgrade of those to a per-slot or per-key budget.
    */
   readonly bestOf?: number | undefined;
+  /** Optional extra HTTPS ports (e.g. `["8443", "2053"]`) for multi-port best-of-N racing. Defaults to empty (port 443 only). */
+  readonly extraPorts?: readonly string[] | undefined;
   /** A device program's link to another machine watches for a wake it cannot have survived (#3485); a browser has its own. */
   readonly wakeClock?: WakeClock | undefined;
   /** Optional traffic bucket (`?traffic=test` or `?traffic=internal`); omitted for normal end-user sessions. */
@@ -51,14 +53,10 @@ export const RELAY_BEST_OF = 3;
 /** How long after the first socket's answer a slower-opening socket may still beat it. */
 export const RELAY_BEST_OF_GRACE_MS = 150;
 /**
- * Where a best-of-N dial's second and third sockets go when the relay is on the default HTTPS port: other ports its edge
- * serves the same HTTPS on (Cloudflare proxies 8443 and 2053 as it does 443). A browser holds back a WebSocket handshake
- * while another to the same address and port is still connecting (RFC 6455 section 4.1), so three sockets to one port
- * open one after another and the later ones miss the race; on distinct ports they open together (#1418). A relay on an
- * explicit port keeps it for every socket. A relay self-hosted on 443 should serve these ports too or refuse them: one
- * that drops them costs a session only the race's grace (`raceFastest`), never the connect timeout.
+ * Default extra HTTPS ports for best-of-N dialing. Empty by default so self-hosted relays exposing only port 443
+ * never trigger failed dials on non-standard ports; callers may opt in via `ClientConnectOptions.extraPorts`.
  */
-export const RELAY_BEST_OF_PORTS: readonly string[] = ["8443", "2053"];
+export const RELAY_BEST_OF_PORTS: readonly string[] = [];
 /** A socket whose `ping` the Room has not answered within this is kept only if no other socket was answered. */
 export const RELAY_PROBE_TIMEOUT_MS = 1_500;
 
@@ -115,9 +113,8 @@ export async function connectRelayClient(options: ClientConnectOptions): Promise
   return raceFastest(entrants, { graceMs: RELAY_BEST_OF_GRACE_MS, signal });
 }
 
-/** The relay URL a best-of-N dial's `index`th socket dials: see {@link RELAY_BEST_OF_PORTS}. */
-function socketRelayUrl(relayUrl: string, index: number): string {
-  const port = RELAY_BEST_OF_PORTS[index - 1];
+function socketRelayUrl(relayUrl: string, index: number, extraPorts: readonly string[] = RELAY_BEST_OF_PORTS): string {
+  const port = extraPorts[index - 1];
   if (port === undefined) return relayUrl;
   const url = new URL(relaySocketUrl(relayUrl, "/"));
   if (url.protocol !== "wss:" || url.port !== "") return relayUrl;
@@ -134,7 +131,7 @@ function openSocket(
   readonly opened: Promise<WebSocketLink>;
 } {
   const { hostId, pairSlot, signal } = options;
-  const relayUrl = socketRelayUrl(options.relayUrl, index);
+  const relayUrl = socketRelayUrl(options.relayUrl, index, options.extraPorts);
   const query = new URLSearchParams(pairSlot === undefined ? [] : [["pair", pairSlot]]);
   query.set(...CREDIT_QUERY);
   const relayOrigin = relayOriginOf(relaySocketUrl(options.relayUrl, "/"));

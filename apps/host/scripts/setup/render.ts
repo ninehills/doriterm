@@ -10,7 +10,7 @@ export const DEFAULT_LABEL = "com.sisyphuslabs.doriface-host";
 export const DEFAULT_UNIT = "doriface-host";
 /** #721's install.sh registers the LaunchAgent under this label; a machine must never run both. */
 export const INSTALLER_LABEL = "dev.omo.doriface-host";
-export const REPO_URL = "https://github.com/sisyphuslabs/doriterm.git";
+export const REPO_URL = "https://github.com/ninehills/doriterm.git";
 
 export function setupOs(platform: NodeJS.Platform): SetupOs {
   if (platform === "linux") return "linux";

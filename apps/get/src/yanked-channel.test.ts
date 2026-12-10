@@ -3,7 +3,7 @@ import { route } from "./index.ts";
 import { type Harness, harness, mirror, point } from "./testing/fakes.ts";
 
 const get = (h: Harness, path: string, headers: Record<string, string> = {}): Promise<Response> =>
-  route(new Request(`https://get.doriterm.com${path}`, { headers }), h.ctx);
+  route(new Request(`https://dori.ninehills.tech${path}`, { headers }), h.ctx);
 
 const CURL = { "User-Agent": "curl/8.7.1" };
 const PATHS = ["/dl/mac-arm64.dmg", "/dl/host-mac-arm64", "/dl/beta/mac-arm64.dmg", "/install.sh", "/beta/install.sh"];
@@ -36,7 +36,7 @@ test("an R2 read that fails, even one of several, sends /dl and the installer to
   mirror(h.bucket, "0.1.17", { "install.sh": "#!/bin/sh\n" });
   point(h.bucket, "stable", { version: "0.1.17" });
   h.bucket.failKey = "releases/v0.1.17/.yanked";
-  const LATEST = "https://github.com/sisyphuslabs/doriterm/releases/latest";
+  const LATEST = "https://github.com/ninehills/doriterm/releases/latest";
   const answers = await Promise.all(
     ["/install.sh", "/dl/host-mac-arm64", "/"].map(async (path) => {
       const response = await get(h, path, CURL);

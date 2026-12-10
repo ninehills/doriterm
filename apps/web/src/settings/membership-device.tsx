@@ -9,6 +9,7 @@ import { showMachine, useBrowserMembership, useHeldMeshes } from "../mesh/member
 import { leaveMembership } from "../mesh/roster-refresh.ts";
 import { forgetStorageMark } from "../storage/storage-mark.ts";
 import { useMesh } from "../mesh/use-mesh.ts";
+import { useMeshRevoke } from "../mesh/use-mesh-revoke.ts";
 import { RestoreSetting } from "../restore/restore-setting.tsx";
 import { fingerprintOf } from "../pair/fragment.ts";
 import { MeshDevice, MeshMachineList, sortedMachines } from "./mesh-device.tsx";
@@ -174,7 +175,8 @@ function ObservedBrowserMembers({
   readonly observer: string;
 }) {
   const mesh = useBrowserMembership();
-  const { read } = useMesh(connection);
+  const { read, refresh } = useMesh(connection);
+  const revoke = useMeshRevoke();
   const now = useNow();
   return (
     <BrowserMemberList
@@ -184,6 +186,8 @@ function ObservedBrowserMembers({
       observations={read.phase === "ready" ? read.status.members : undefined}
       readmissions={mesh.readmissions}
       now={now}
+      meshRevoke={revoke}
+      onRevoked={refresh}
     />
   );
 }

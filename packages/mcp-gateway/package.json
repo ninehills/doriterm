@@ -1,0 +1,27 @@
+{
+  "name": "@doriface/mcp-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "files": [
+    "src"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test src",
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "@doriface/client": "workspace:*",
+    "@doriface/crypto": "workspace:*",
+    "@doriface/mesh": "workspace:*",
+    "@doriface/protocol": "workspace:*",
+    "@doriface/relay-client": "workspace:*",
+    "@noble/ciphers": "2.4.0",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0"
+  }
+}

@@ -12,6 +12,7 @@ import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from
 import { NavigationRoute, registerRoute } from "workbox-routing";
 import { CODE_CHUNK_CACHE, isCodeChunkUrl } from "./pwa/code-chunks.ts";
 import { ICON_FONT_CACHE, isIconFont, keepsIconFont, pruneIconFonts, splitIconFonts } from "./pwa/icon-font-cache.ts";
+import { SINGLE_DOMAIN_DENYLIST } from "./pwa/navigation-denylist.ts";
 import { planClick } from "./push/notice-click.ts";
 import { DEFAULT_MAX_ACTIONS, noticeDisplay } from "./push/notice-display.ts";
 import { deadlineAfter, exchangeWithin, type PushExchange } from "./push/over-push.ts";
@@ -31,10 +32,7 @@ declare const self: ServiceWorkerGlobalScope & {
 const { precache, iconFonts } = splitIconFonts(self.__WB_MANIFEST, self.location.href);
 precacheAndRoute(precache);
 cleanupOutdatedCaches();
-const SINGLE_DOMAIN_DENYLIST = [
-  /^\/(v1|dl|v|desktop|host|core|stats|privacy|telemetry|docs|get|healthz|storage-mark|install\.sh|beta)(\/|$)/,
-];
-registerRoute(new NavigationRoute(createHandlerBoundToURL("index.html"), { denylist: SINGLE_DOMAIN_DENYLIST }));
+registerRoute(new NavigationRoute(createHandlerBoundToURL("index.html"), { denylist: [...SINGLE_DOMAIN_DENYLIST] }));
 
 registerRoute(
   ({ url }) => url.origin === self.location.origin && isIconFont(url),

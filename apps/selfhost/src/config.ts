@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { parseMcpGatewayConfig, type McpGatewayConfig } from "@doriface/mcp-gateway";
 import type { BridgeConfig } from "../../push-bridge/src/bridge.ts";
 import { configOf as parsePushBridgeConfig } from "../../push-bridge/src/worker.ts";
 
@@ -16,6 +17,7 @@ export interface SelfhostConfig {
   readonly downloadsDbPath: string;
   readonly statsToken: string | undefined;
   readonly pushBridge: BridgeConfig | undefined;
+  readonly mcpGateway: McpGatewayConfig | undefined;
   readonly trustCfIp: boolean;
   readonly relayEnv: Record<string, string | undefined>;
 }
@@ -95,6 +97,11 @@ export function parseSelfhostConfig(
   const landingDir = nonEmpty(values["landing-dir"]) ?? nonEmpty(env["SELFHOST_LANDING_DIR"]) ?? DEFAULT_LANDING_DIR;
   const statsToken = nonEmpty(values["stats-token"]) ?? nonEmpty(env["STATS_TOKEN"]);
   const trustCfIp = nonEmpty(env["SELFHOST_TRUST_CF_IP"]) !== "0";
+  const mcpGateway = parseMcpGatewayConfig(env, {
+    origin,
+    dataDir,
+    localRelayUrl: `http://127.0.0.1:${port}`,
+  });
 
   return {
     host,
@@ -109,6 +116,7 @@ export function parseSelfhostConfig(
     downloadsDbPath: nonEmpty(env["DOWNLOADS_DB_PATH"]) ?? join(dataDir, "downloads.sqlite"),
     statsToken,
     pushBridge: resolvePushConfig(env),
+    mcpGateway,
     trustCfIp,
     relayEnv: { ...env },
   };

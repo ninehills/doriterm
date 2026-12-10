@@ -9,11 +9,15 @@
   "include": ["src", "scripts", "package.json"],
   "exclude": ["types", "dist"],
   "references": [
+    { "path": "../../packages/client" },
     { "path": "../../packages/crypto" },
+    { "path": "../../packages/mcp-gateway" },
+    { "path": "../../packages/protocol" },
     { "path": "../../packages/relay-client" },
     { "path": "../../packages/telemetry-schema" },
     { "path": "../../packages/telemetry" },
     { "path": "../get" },
+    { "path": "../host" },
     { "path": "../push-bridge" },
     { "path": "../relay" }
   ]

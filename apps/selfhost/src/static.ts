@@ -40,6 +40,10 @@ const MIME_TYPES: Readonly<Record<string, string>> = {
 
 const ASSET_EXTENSION = /\.[a-z0-9]{1,12}$/i;
 
+function isOAuthAuthorizePath(pathname: string): boolean {
+  return pathname === "/oauth/authorize" || pathname === "/oauth/authorize/";
+}
+
 export interface StaticHandlerOptions {
   readonly webDir: string;
   readonly landingDir: string;
@@ -248,17 +252,20 @@ export function createStaticHandler(options: StaticHandlerOptions): StaticHandle
     if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed("GET, HEAD");
     const { pathname } = new URL(request.url);
     if (pathname === "/_headers" || pathname.endsWith("/_headers")) return textResponse(404, "not found");
+    const mergedHeaders = isOAuthAuthorizePath(pathname)
+      ? { "Cross-Origin-Opener-Policy": "unsafe-none", "Cache-Control": "no-store", ...extraHeaders }
+      : extraHeaders;
 
     const webFile = resolveRegularFile(options.webDir, pathname);
     if (webFile !== null) {
-      return serveExistingFile(request, webFile, webHeaders(pathname, webFile, extraHeaders));
+      return serveExistingFile(request, webFile, webHeaders(pathname, webFile, mergedHeaders));
     }
 
     // Landing pages may reference hashed assets under /assets/*; fall back when absent from webDir.
     if (pathname.startsWith("/assets/")) {
       const landingAsset = resolveRegularFile(options.landingDir, pathname);
       if (landingAsset !== null) {
-        return serveExistingFile(request, landingAsset, webHeaders(pathname, landingAsset, extraHeaders));
+        return serveExistingFile(request, landingAsset, webHeaders(pathname, landingAsset, mergedHeaders));
       }
       return textResponse(404, "asset not found");
     }
@@ -271,7 +278,7 @@ export function createStaticHandler(options: StaticHandlerOptions): StaticHandle
     if (indexPath === null || !existsSync(indexPath) || !statSync(indexPath).isFile()) {
       return textResponse(503, "web app bundle not built");
     }
-    return serveExistingFile(request, indexPath, webHeaders("/", indexPath, extraHeaders));
+    return serveExistingFile(request, indexPath, webHeaders("/", indexPath, mergedHeaders));
   }
 
   return {

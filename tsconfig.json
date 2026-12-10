@@ -11,6 +11,7 @@
     { "path": "packages/relay-client" },
     { "path": "packages/telemetry" },
     { "path": "packages/sentry" },
+    { "path": "packages/mcp-gateway" },
     { "path": "apps/host" },
     { "path": "apps/relay" },
     { "path": "apps/push-bridge" },

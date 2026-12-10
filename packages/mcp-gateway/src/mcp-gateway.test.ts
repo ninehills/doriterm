@@ -1,0 +1,1177 @@
+import { ProcessLink } from "@doriface/client/process-link";
+import {
+  base64urlDecode,
+  base64urlEncode,
+  buildPairingDeepLink,
+  CloseCode,
+  createPairingOffer,
+  generateHostIdentity,
+  pairingSlotOf,
+  rawStaticKey,
+  secureLink,
+  SessionKind,
+  type ByteLink,
+  type HostIdentity,
+  type PairingOffer,
+} from "@doriface/crypto";
+import { hashOf, meshIdOf, signCard, signRecord, verifyCard, type Signed } from "@doriface/mesh";
+import { cardBodyFor, INVITER_EXPECTS, joinCode, joinCommit, MeshLines, recordLines } from "@doriface/mesh/join";
+import { pairSlotStatement } from "@doriface/relay-client";
+import { ed25519 } from "@noble/curves/ed25519.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { Database } from "bun:sqlite";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createMcpGateway, parseMcpGatewayConfig, touchesState, type McpGateway } from "./index.ts";
+import { mintToken, unwrapDeviceKeys, wrapDeviceKeys } from "./envelope.ts";
+
+setDefaultTimeout(30_000);
+
+const UTF8 = new TextEncoder();
+const HC_BIN = process.env["HC_BIN"] || Bun.which("hc") || `${process.env["HOME"] ?? ""}/.local/bin/hc`;
+
+function pkcePair(): { readonly verifier: string; readonly challenge: string } {
+  const verifier = base64urlEncode(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = base64urlEncode(sha256(UTF8.encode(verifier)));
+  return { verifier, challenge };
+}
+
+interface PendingHostJoin {
+  readonly nonce: string;
+  readonly code: string;
+  readonly hostId: string;
+  readonly fingerprint: string;
+  readonly name: string;
+  approve(): void;
+  deny(): void;
+}
+
+interface TestCluster {
+  readonly server: Bun.Server<RelaySocketData>;
+  readonly url: string;
+  readonly origin: string;
+  readonly dbPath: string;
+  readonly workDir: string;
+  readonly hostIdentity: HostIdentity;
+  readonly hostName: string;
+  readonly meshId: string;
+  readonly gateway: McpGateway;
+  createInvite(): { readonly offer: PairingOffer; readonly link: string };
+  nextPendingJoin(): Promise<PendingHostJoin>;
+  rosterLeaveCount(): number;
+  close(): Promise<void>;
+}
+
+interface RelaySocketData {
+  readonly hostId: string;
+  onMessage?: ((bytes: Uint8Array) => void) | undefined;
+  onClosed?: ((code: number, reason: string) => void) | undefined;
+}
+
+function bridgeLinks(a: ByteLink, b: ByteLink): void {
+  a.onData((bytes) => b.send(bytes));
+  b.onData((bytes) => a.send(bytes));
+  a.onClose((err) => b.close(err ? CloseCode.UnknownDevice : 1000, err?.message));
+  b.onClose((err) => a.close(err ? CloseCode.UnknownDevice : 1000, err?.message));
+}
+
+async function startTestCluster(options?: { readonly sseKeepaliveMs?: number }): Promise<TestCluster> {
+  const rootDir = mkdtempSync(join(tmpdir(), "dori-mcp-gw-"));
+  const dbPath = join(rootDir, "mcp.sqlite");
+  const workDir = join(rootDir, "work");
+  const hcSocket = join(rootDir, "hc.sock");
+  const hcSessionName = `mcp-gw-${crypto.randomUUID().slice(0, 8)}`;
+  const hcEnv: Record<string, string | undefined> = {
+    ...process.env,
+    HC_SESSION: hcSessionName,
+    HC_SOCKET: hcSocket,
+    XDG_STATE_HOME: join(rootDir, "hc-state"),
+    XDG_RUNTIME_DIR: join(rootDir, "hc-run"),
+  };
+
+  const hostIdentity = generateHostIdentity();
+  const hostName = "alpha-box";
+  const hostSignPub = base64urlEncode(hostIdentity.sign.publicKey);
+  const foundCard = signCard(
+    cardBodyFor(
+      { hostId: hostIdentity.hostId, sign: hostIdentity.sign, noisePub: hostIdentity.noise.publicKey },
+      { name: hostName, hcId: "hc-alpha-1" },
+      { mesh: "-", inviter: "-", kind: "machine" },
+    ),
+    hostIdentity.sign.secretKey,
+  );
+  const foundRecord = signRecord(
+    {
+      v: 2,
+      mesh: "-",
+      type: "found",
+      by: hostSignPub,
+      n: 1,
+      prev: [],
+      subject: { card: foundCard },
+    },
+    hostIdentity.sign.secretKey,
+  );
+  const meshId = meshIdOf(foundRecord);
+  const records: Signed[] = [foundRecord];
+  let recordCounter = 1;
+  const admittedClients = new Set<string>();
+  let currentOffer: PairingOffer | undefined;
+  let rosterLeaves = 0;
+
+  const pendingJoinQueue: PendingHostJoin[] = [];
+  let pendingWaiter: PromiseWithResolvers<PendingHostJoin> | undefined;
+
+  const pushPendingJoin = (pending: PendingHostJoin): void => {
+    if (pendingWaiter !== undefined) {
+      const waiter = pendingWaiter;
+      pendingWaiter = undefined;
+      waiter.resolve(pending);
+    } else {
+      pendingJoinQueue.push(pending);
+    }
+  };
+
+  const hostProcesses = new Set<ProcessLink>();
+
+  async function acceptHostLink(hostEnd: ByteLink): Promise<void> {
+    let secure;
+    try {
+      secure = await secureLink(hostEnd, {
+        role: "responder",
+        hostId: hostIdentity.hostId,
+        staticKey: rawStaticKey(hostIdentity.noise),
+        authorize: (hello) => {
+          if (hello.kind === SessionKind.Session) {
+            const key = base64urlEncode(hello.remoteStatic);
+            if (!admittedClients.has(key))
+              return { accept: false, closeCode: CloseCode.UnknownDevice, reason: "unknown device" };
+            return { accept: true };
+          }
+          if (currentOffer === undefined) {
+            return { accept: false, closeCode: CloseCode.UnknownDevice, reason: "no pairing pending" };
+          }
+          if (hello.kind === SessionKind.PairLink) {
+            return { accept: true, secret: { mode: "link", linkSecret: currentOffer.linkSecret } };
+          }
+          if (hello.kind === SessionKind.PairCode) {
+            return { accept: true, secret: { mode: "code", code: currentOffer.code } };
+          }
+          return { accept: false, closeCode: CloseCode.UnknownDevice, reason: "unsupported kind" };
+        },
+      });
+    } catch {
+      return;
+    }
+
+    if (secure.stream === "mesh") {
+      const lines = new MeshLines(secure, INVITER_EXPECTS);
+      try {
+        const Ni = crypto.getRandomValues(new Uint8Array(32));
+        const commit = joinCommit(secure.handshakeHash, Ni);
+        const nonce = base64urlEncode(crypto.getRandomValues(new Uint8Array(16)));
+        lines.send({ t: "offer", mesh: meshId, inviter: hostSignPub, nonce, commit });
+        const reply = await lines.next();
+        if (reply.t !== "card" || reply.sas === undefined) {
+          lines.refuse(CloseCode.UnknownDevice, "expected card with sas");
+          return;
+        }
+        const card = verifyCard({ body: reply.body, sig: reply.sig });
+        if (card === undefined || card.kind !== "client") {
+          lines.refuse(CloseCode.UnknownDevice, "invalid client card");
+          return;
+        }
+        const code = joinCode(secure.handshakeHash, Ni, base64urlDecode(reply.sas));
+        lines.expect("confirm", "abort", "refused");
+        lines.send({ t: "reveal", Ni: base64urlEncode(Ni) });
+
+        const decision = Promise.withResolvers<"approved" | "denied">();
+        const hexDigest = Array.from(sha256(base64urlDecode(card.noisePub)).subarray(0, 20), (b) =>
+          b.toString(16).padStart(2, "0"),
+        )
+          .join("")
+          .toUpperCase();
+        const fingerprint = hexDigest.match(/.{4}/gu)?.join(" ") ?? hexDigest;
+        pushPendingJoin({
+          nonce,
+          code,
+          hostId: card.hostId,
+          fingerprint,
+          name: card.name,
+          approve: () => decision.resolve("approved"),
+          deny: () => decision.resolve("denied"),
+        });
+
+        const [confirmLine, ownerDecision] = await Promise.all([lines.next(), decision.promise]);
+        if (confirmLine.t !== "confirm" || ownerDecision !== "approved") {
+          lines.refuse(CloseCode.UnknownDevice, "the join was denied on the inviting member");
+          return;
+        }
+        recordCounter += 1;
+        const prev = [hashOf(records[records.length - 1] ?? foundRecord)];
+        const admitRecord = signRecord(
+          {
+            v: 2,
+            mesh: meshId,
+            type: "admit",
+            by: hostSignPub,
+            n: recordCounter,
+            prev,
+            subject: { card: { body: reply.body, sig: reply.sig } },
+          },
+          hostIdentity.sign.secretKey,
+        );
+        records.push(admitRecord);
+        admittedClients.add(card.noisePub);
+        currentOffer = undefined;
+        for (const line of recordLines(records)) lines.send(line);
+        lines.send({ t: "done", mesh: meshId });
+        lines.close(1000, "welcomed");
+      } catch {
+        lines.close(CloseCode.UnknownDevice, "join error");
+      }
+      return;
+    }
+
+    if (secure.stream === "roster") {
+      const lines = new MeshLines(secure, ["card", "leave", "resume"]);
+      try {
+        const nonce = base64urlEncode(crypto.getRandomValues(new Uint8Array(16)));
+        lines.send({ t: "offer", mesh: meshId, inviter: hostSignPub, nonce });
+        const reply = await lines.next();
+        if (reply.t === "leave") {
+          rosterLeaves += 1;
+          admittedClients.delete(base64urlEncode(secure.remoteStatic));
+          lines.send({ t: "done", mesh: meshId });
+        }
+      } finally {
+        lines.close(1000, "roster done");
+      }
+      return;
+    }
+
+    if (secure.stream === "hc" || secure.stream === undefined) {
+      const proc = Bun.spawn([HC_BIN, "connect", "--session", hcSessionName], {
+        env: hcEnv,
+        stdin: "pipe",
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const hcLink = new ProcessLink(proc);
+      hostProcesses.add(hcLink);
+      hcLink.onClose(() => hostProcesses.delete(hcLink));
+      bridgeLinks(secure, hcLink);
+    }
+  }
+
+  let gatewayRef: McpGateway | undefined;
+
+  const server = Bun.serve<RelaySocketData>({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 255,
+    async fetch(request, bunServer): Promise<Response | undefined> {
+      const url = new URL(request.url);
+
+      if (url.pathname.startsWith("/v1/pair/")) {
+        const slot = url.pathname.slice("/v1/pair/".length);
+        if (currentOffer === undefined || pairingSlotOf(currentOffer.code) !== slot) {
+          return new Response("not found", { status: 404 });
+        }
+        const statement = pairSlotStatement(slot, hostIdentity.noise.publicKey, currentOffer.expiresAt);
+        const slotSig = ed25519.sign(statement, hostIdentity.sign.secretKey);
+        return Response.json({
+          hostId: hostIdentity.hostId,
+          noiseStaticPub: base64urlEncode(hostIdentity.noise.publicKey),
+          signPub: base64urlEncode(hostIdentity.sign.publicKey),
+          expiresAt: currentOffer.expiresAt,
+          slotSig: base64urlEncode(slotSig),
+        });
+      }
+
+      if (url.pathname.startsWith("/v1/client/")) {
+        const hostId = url.pathname.slice("/v1/client/".length);
+        if (hostId !== hostIdentity.hostId) return new Response("offline", { status: 404 });
+        const upgraded = bunServer.upgrade(request, { data: { hostId } });
+        if (upgraded) return undefined;
+        return new Response("upgrade failed", { status: 400 });
+      }
+
+      const gw = gatewayRef;
+      if (gw !== undefined) {
+        const handled = await gw.handleFetch(request);
+        if (handled !== undefined) return handled;
+      }
+      return new Response("spa-fallback", { status: 200 });
+    },
+    websocket: {
+      open(ws): void {
+        const dataListeners = new Set<(bytes: Uint8Array) => void>();
+        const closeListeners = new Set<(error: Error | undefined) => void>();
+        let closed = false;
+        const link: ByteLink = {
+          send(bytes): void {
+            if (closed) return;
+            ws.sendBinary(bytes);
+          },
+          onData(listener): () => void {
+            dataListeners.add(listener);
+            return () => dataListeners.delete(listener);
+          },
+          onClose(listener): () => void {
+            closeListeners.add(listener);
+            return () => closeListeners.delete(listener);
+          },
+          close(code, reason): void {
+            if (closed) return;
+            closed = true;
+            try {
+              ws.close(code ?? 1000, reason ?? "");
+            } catch {
+              // Already closed.
+            }
+          },
+        };
+        ws.data.onMessage = (bytes) => {
+          for (const listener of dataListeners) listener(bytes);
+        };
+        ws.data.onClosed = (code, reason) => {
+          if (closed) return;
+          closed = true;
+          const err = code === 1000 ? undefined : new Error(`closed ${code}: ${reason}`);
+          for (const listener of closeListeners) listener(err);
+        };
+        void acceptHostLink(link);
+      },
+      message(ws, message): void {
+        if (typeof message === "string") {
+          if (message === "ping") ws.sendText("pong");
+          return;
+        }
+        const bytes = new Uint8Array(message);
+        ws.data.onMessage?.(bytes);
+      },
+      close(ws, code, reason): void {
+        ws.data.onClosed?.(code, reason);
+      },
+    },
+  });
+
+  const url = `http://127.0.0.1:${server.port}`;
+  const origin = "https://dori.ninehills.tech";
+  const gateway = createMcpGateway({
+    origin,
+    dbPath,
+    localRelayUrl: url,
+    accessTokenTtlSec: 3600,
+    refreshTokenTtlSec: 86_400,
+    authCodeTtlSec: 120,
+    sseKeepaliveMs: options?.sseKeepaliveMs ?? 20_000,
+    jsonTimeoutCapSec: 85,
+    checkOnlineHost: (id) => id === hostIdentity.hostId,
+  });
+  gatewayRef = gateway;
+
+  return {
+    server,
+    url,
+    origin,
+    dbPath,
+    workDir,
+    hostIdentity,
+    hostName,
+    meshId,
+    gateway,
+    createInvite() {
+      currentOffer = createPairingOffer();
+      const link = buildPairingDeepLink({
+        hostId: hostIdentity.hostId,
+        noiseStaticPub: hostIdentity.noise.publicKey,
+        signPub: hostIdentity.sign.publicKey,
+        linkSecret: currentOffer.linkSecret,
+        relayUrl: origin,
+        mesh: true,
+      });
+      return { offer: currentOffer, link };
+    },
+    nextPendingJoin() {
+      const queued = pendingJoinQueue.shift();
+      if (queued !== undefined) return Promise.resolve(queued);
+      pendingWaiter = Promise.withResolvers<PendingHostJoin>();
+      return pendingWaiter.promise;
+    },
+    rosterLeaveCount: () => rosterLeaves,
+    async close() {
+      gateway.close();
+      for (const proc of hostProcesses) proc.close();
+      server.stop(true);
+      try {
+        const probe = await Bun.connect({ unix: hcSocket, socket: { data: () => {} } });
+        probe.end();
+        const stopper = Bun.spawn([HC_BIN, "connect", "--session", hcSessionName], {
+          env: hcEnv,
+          stdin: "pipe",
+          stdout: "pipe",
+          stderr: "ignore",
+        });
+        stopper.stdin.write(UTF8.encode('{"jsonrpc":"2.0","id":1,"method":"server.stop"}\n'));
+        await stopper.stdin.flush();
+        await stopper.stdin.end();
+        await stopper.exited;
+      } catch {
+        // Core was not running or already stopped.
+      }
+      rmSync(rootDir, { recursive: true, force: true });
+    },
+  };
+}
+
+async function pollStatusUntilApproved(
+  baseUrl: string,
+  sessionId: string,
+): Promise<{
+  readonly status: string;
+  readonly redirectUrl?: string;
+  readonly deviceId?: string;
+}> {
+  const step = async (
+    remaining: number,
+  ): Promise<{
+    readonly status: string;
+    readonly redirectUrl?: string;
+    readonly deviceId?: string;
+  }> => {
+    const res = await fetch(`${baseUrl}/oauth/authorize/status?sessionId=${encodeURIComponent(sessionId)}`);
+    const body = (await res.json()) as {
+      readonly status: string;
+      readonly redirectUrl?: string;
+      readonly deviceId?: string;
+    };
+    if (body.status !== "pending" || remaining <= 0) return body;
+    await Bun.readableStreamToText(
+      new ReadableStream({
+        start(c) {
+          c.close();
+        },
+      }),
+    );
+    return step(remaining - 1);
+  };
+  return step(500);
+}
+
+describe("config & crypto primitives", () => {
+  test("parseMcpGatewayConfig is disabled by default and parses explicit env overrides", () => {
+    const defaults = {
+      origin: "https://dori.ninehills.tech/",
+      dataDir: "/tmp/dori",
+      localRelayUrl: "http://127.0.0.1:8092/",
+    };
+    expect(parseMcpGatewayConfig({}, defaults)).toBeUndefined();
+    expect(parseMcpGatewayConfig({ SELFHOST_MCP_ENABLED: "0" }, defaults)).toBeUndefined();
+
+    const parsed = parseMcpGatewayConfig(
+      { SELFHOST_MCP_ENABLED: "1", MCP_ACCESS_TOKEN_TTL_SEC: "1800", MCP_SSE_KEEPALIVE_MS: "15000" },
+      defaults,
+    );
+    expect(parsed).toEqual({
+      origin: "https://dori.ninehills.tech",
+      dbPath: "/tmp/dori/mcp.sqlite",
+      localRelayUrl: "http://127.0.0.1:8092",
+      accessTokenTtlSec: 1800,
+      refreshTokenTtlSec: 30 * 24 * 3600,
+      authCodeTtlSec: 120,
+      sseKeepaliveMs: 15_000,
+      jsonTimeoutCapSec: 85,
+    });
+  });
+
+  test("token key envelope round-trips and fails on wrong secret, wrong grantId, or tampering", () => {
+    const token = mintToken("access");
+    const signPriv = crypto.getRandomValues(new Uint8Array(32));
+    const noisePriv = crypto.getRandomValues(new Uint8Array(32));
+    const envelope = wrapDeviceKeys({ signPriv, noisePriv }, token.secretBytes, token.id);
+
+    const unwrapped = unwrapDeviceKeys(envelope, token.secretBytes, token.id);
+    expect(unwrapped).toBeDefined();
+    expect(unwrapped?.signPriv).toEqual(signPriv);
+    expect(unwrapped?.noisePriv).toEqual(noisePriv);
+
+    expect(unwrapDeviceKeys(envelope, crypto.getRandomValues(new Uint8Array(32)), token.id)).toBeUndefined();
+    expect(unwrapDeviceKeys(envelope, token.secretBytes, "other-grant-id")).toBeUndefined();
+    expect(unwrapDeviceKeys(`${envelope.slice(0, -2)}AA`, token.secretBytes, token.id)).toBeUndefined();
+  });
+
+  test("touchesState blocks doriface-host state paths, NFKC look-alikes, relative traversals, and symlinks", () => {
+    expect(touchesState("~/.local/state/doriface-host/mesh.json")).toBe(true);
+    expect(touchesState("/home/alice/.local/state/doriface-host-dev/identity.json")).toBe(true);
+    expect(touchesState("/Users/alice/Library/Application Support/doriface-host/devices.json")).toBe(true);
+    expect(touchesState("../.local/state/doriface-host/mesh.json", "/home/alice/work")).toBe(true);
+    expect(touchesState("/home/alice/.local/state/doriface-ho\u017Ft/mesh.json")).toBe(true);
+    expect(touchesState("/tmp/safe-project/README.md")).toBe(false);
+
+    const dir = mkdtempSync(join(tmpdir(), "dori-state-link-"));
+    try {
+      const fakeState = join(dir, ".local", "state", "doriface-host");
+      const linkPath = join(dir, "innocent-link");
+      symlinkSync(fakeState, linkPath);
+      expect(touchesState(linkPath)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("MCP Gateway full E2E integration (zero mock, real Noise + Mesh + hc)", () => {
+  let cluster: TestCluster;
+  let chatgptClientId = "";
+  let chatgptAccessToken = "";
+  let chatgptRefreshToken = "";
+
+  beforeAll(async () => {
+    cluster = await startTestCluster({ sseKeepaliveMs: 40 });
+  });
+
+  afterAll(async () => {
+    await cluster.close();
+  });
+
+  test("Case A (ChatGPT): OAuth discovery -> DCR -> Mesh join ceremony -> envelope zero plaintext -> real hc tools & state block", async () => {
+    // 1. Unauthenticated /mcp returns 401 + WWW-Authenticate + CORS
+    const unauth = await fetch(`${cluster.url}/mcp`, { method: "POST", body: "{}" });
+    expect(unauth.status).toBe(401);
+    expect(unauth.headers.get("www-authenticate")).toBe(
+      `Bearer resource_metadata="${cluster.origin}/.well-known/oauth-protected-resource/mcp"`,
+    );
+    expect(unauth.headers.get("access-control-expose-headers")).toContain("Mcp-Session-Id");
+    expect(unauth.headers.get("access-control-expose-headers")).toContain("WWW-Authenticate");
+
+    // 2. Protected resource & OIDC discovery
+    const prRes = await fetch(`${cluster.url}/.well-known/oauth-protected-resource`);
+    expect(prRes.status).toBe(200);
+    const pr = (await prRes.json()) as Record<string, unknown>;
+    expect(pr["resource"]).toBe(`${cluster.origin}/mcp`);
+    expect(pr["authorization_servers"]).toEqual([cluster.origin]);
+
+    const oidcRes = await fetch(`${cluster.url}/.well-known/openid-configuration`);
+    expect(oidcRes.status).toBe(200);
+    const oidc = (await oidcRes.json()) as Record<string, unknown>;
+    expect(oidc["issuer"]).toBe(cluster.origin);
+    expect(oidc["authorization_response_iss_parameter_supported"]).toBe(true);
+    expect(oidc["code_challenge_methods_supported"]).toEqual(["S256"]);
+
+    const jwksRes = await fetch(`${cluster.url}/.well-known/jwks.json`);
+    expect(jwksRes.status).toBe(200);
+    expect(await jwksRes.json()).toEqual({ keys: [] });
+
+    // 3. DCR (public client: token_endpoint_auth_method="none" MUST omit client_secret)
+    const redirectUri = "https://chatgpt.com/connector_platform_oauth_redirect";
+    const regRes = await fetch(`${cluster.url}/oauth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_name: "ChatGPT",
+        redirect_uris: [redirectUri],
+        token_endpoint_auth_method: "none",
+      }),
+    });
+    expect(regRes.status).toBe(201);
+    expect(regRes.headers.get("cache-control")).toBe("no-store");
+    const reg = (await regRes.json()) as Record<string, unknown>;
+    expect(typeof reg["client_id"]).toBe("string");
+    expect("client_secret" in reg).toBe(false);
+    expect("client_secret_expires_at" in reg).toBe(false);
+    const clientId = String(reg["client_id"]);
+
+    // 4. /oauth/authorize/info tolerates trailing slash on resource
+    const pkce = pkcePair();
+    const state = "chatgpt-state-123";
+    const infoQuery = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: "code",
+      code_challenge: pkce.challenge,
+      code_challenge_method: "S256",
+      state,
+      scope: "read",
+      resource: `${cluster.origin}/mcp/`,
+    });
+    const infoRes = await fetch(`${cluster.url}/oauth/authorize/info?${infoQuery.toString()}`);
+    expect(infoRes.status).toBe(200);
+    const info = (await infoRes.json()) as Record<string, unknown>;
+    expect(info["ok"]).toBe(true);
+    expect(info["suggestedDeviceName"]).toBe("chatgpt-mcp");
+    expect(info["resource"]).toBe(`${cluster.origin}/mcp`);
+    expect(info["pinnedMeshId"]).toBeNull();
+
+    // 5. Dial inviter using real deep link & approve on host
+    const { link } = cluster.createInvite();
+    const pendingPromise = cluster.nextPendingJoin();
+    const dialRes = await fetch(`${cluster.url}/oauth/authorize/dial`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        clientId,
+        redirectUri,
+        codeChallenge: pkce.challenge,
+        codeChallengeMethod: "S256",
+        state,
+        scope: "read",
+        resource: `${cluster.origin}/mcp/`,
+        deviceName: "chatgpt-mcp",
+        invite: { kind: "link", link },
+      }),
+    });
+    expect(dialRes.status).toBe(200);
+    const dial = (await dialRes.json()) as Record<string, unknown>;
+    expect(dial["needsConfirm"]).toBe(true);
+    expect(dial["meshId"]).toBe(cluster.meshId);
+    expect(typeof dial["code"]).toBe("string");
+
+    const hostPending = await pendingPromise;
+    expect(hostPending.code).toBe(String(dial["code"]));
+    expect(hostPending.nonce).toBe(String(dial["nonce"]));
+    expect(hostPending.hostId).toBe(String(dial["hostId"]));
+    expect(hostPending.fingerprint).toBe(String(dial["fingerprint"]));
+    expect(hostPending.name).toBe("chatgpt-mcp");
+
+    const confirmRes = await fetch(`${cluster.url}/oauth/authorize/confirm`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: dial["sessionId"] }),
+    });
+    expect(confirmRes.status).toBe(200);
+    hostPending.approve();
+
+    const status = await pollStatusUntilApproved(cluster.url, String(dial["sessionId"]));
+    expect(status.status).toBe("approved");
+    expect(status.redirectUrl).toBeDefined();
+    const callbackUrl = new URL(status.redirectUrl ?? "");
+    expect(callbackUrl.origin + callbackUrl.pathname).toBe(redirectUri);
+    expect(callbackUrl.searchParams.get("state")).toBe(state);
+    expect(callbackUrl.searchParams.get("iss")).toBe(cluster.origin);
+    const authCode = callbackUrl.searchParams.get("code") ?? "";
+    expect(authCode.length).toBeGreaterThan(20);
+
+    // 6. Exchange authorization_code with PKCE S256
+    const tokenRes = await fetch(`${cluster.url}/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: clientId,
+        code: authCode,
+        redirect_uri: redirectUri,
+        code_verifier: pkce.verifier,
+        resource: `${cluster.origin}/mcp/`,
+      }),
+    });
+    expect(tokenRes.status).toBe(200);
+    const tokens = (await tokenRes.json()) as Record<string, unknown>;
+    const accessToken = String(tokens["access_token"]);
+    const refreshToken = String(tokens["refresh_token"]);
+    chatgptClientId = clientId;
+    chatgptAccessToken = accessToken;
+    chatgptRefreshToken = refreshToken;
+    expect(accessToken.startsWith("dori_at_")).toBe(true);
+    expect(refreshToken.startsWith("dori_rt_")).toBe(true);
+    expect(tokens["token_type"]).toBe("Bearer");
+
+    // 7. Verify zero plaintext secrets/keys on SQLite disk
+    const rawDbText = readFileSync(cluster.dbPath).toString("latin1");
+    const accessSecretPart = accessToken.split(".")[1] ?? "";
+    const refreshSecretPart = refreshToken.split(".")[1] ?? "";
+    expect(rawDbText.includes(accessSecretPart)).toBe(false);
+    expect(rawDbText.includes(refreshSecretPart)).toBe(false);
+    const inspectDb = new Database(cluster.dbPath, { readonly: true });
+    const grantRow = inspectDb
+      .query<{ key_envelope: string }, []>("SELECT key_envelope FROM oauth_grants LIMIT 1")
+      .get();
+    expect(grantRow?.key_envelope).toBeDefined();
+    expect(grantRow?.key_envelope.includes("signPriv")).toBe(false);
+    inspectDb.close();
+
+    // 8. Streamable HTTP MCP: initialize -> notifications/initialized (202) -> tools/list -> tools/call
+    const initRes = await fetch(`${cluster.url}/mcp`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "chatgpt", version: "1" } },
+      }),
+    });
+    expect(initRes.status).toBe(200);
+    const sessionId = initRes.headers.get("mcp-session-id") ?? "";
+    expect(sessionId).not.toBe("");
+    expect(initRes.headers.get("mcp-protocol-version")).toBe("2025-11-25");
+
+    const notifRes = await fetch(`${cluster.url}/mcp`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+        "Mcp-Session-Id": sessionId,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+    });
+    expect(notifRes.status).toBe(202);
+    expect(await notifRes.text()).toBe("");
+
+    const listRes = await fetch(`${cluster.url}/mcp`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+        "Mcp-Session-Id": sessionId,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+    });
+    expect(listRes.status).toBe(200);
+    const listRpc = (await listRes.json()) as {
+      readonly result: {
+        readonly tools: ReadonlyArray<{
+          readonly name: string;
+          readonly annotations: { readonly readOnlyHint: boolean };
+        }>;
+      };
+    };
+    const toolNames = listRpc.result.tools.map((t) => t.name);
+    expect(toolNames).toEqual([
+      "list_machines",
+      "list_terminals",
+      "read_terminal",
+      "run_terminal",
+      "exec_command",
+      "send_terminal",
+      "wait_terminal",
+      "manage_terminal",
+      "read_file",
+      "write_file",
+      "edit_file",
+      "search_files",
+    ]);
+    expect(listRpc.result.tools.find((t) => t.name === "list_machines")?.annotations.readOnlyHint).toBe(true);
+    expect(listRpc.result.tools.find((t) => t.name === "exec_command")?.annotations.readOnlyHint).toBe(false);
+
+    const callTool = async (id: number, name: string, args: Record<string, unknown>) => {
+      const res = await fetch(`${cluster.url}/mcp`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+          "Mcp-Session-Id": sessionId,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }),
+      });
+      expect(res.status).toBe(200);
+      const rpc = (await res.json()) as {
+        readonly result: {
+          readonly content: ReadonlyArray<{ readonly text: string }>;
+          readonly isError: boolean;
+          readonly structuredContent?: unknown;
+        };
+      };
+      expect(rpc.result.structuredContent).toBeUndefined();
+      return {
+        isError: rpc.result.isError,
+        data: JSON.parse(rpc.result.content[0]?.text ?? "{}") as Record<string, unknown>,
+      };
+    };
+
+    const machines = await callTool(3, "list_machines", {});
+    expect(machines.isError).toBe(false);
+    expect(machines.data["meshId"]).toBe(cluster.meshId);
+
+    const exec = await callTool(4, "exec_command", { command: "echo hello-from-real-hc" });
+    expect(exec.isError).toBe(false);
+    expect(exec.data["exitCode"]).toBe(0);
+    expect(exec.data["stdout"]).toBe("hello-from-real-hc\n");
+
+    const filePath = join(cluster.workDir, "sample.txt");
+    const written = await callTool(5, "write_file", { path: filePath, content: "line one\nline two\n" });
+    expect(written.isError).toBe(false);
+
+    const edited = await callTool(6, "edit_file", {
+      path: filePath,
+      edits: [{ old: "line two", new: "line TWO" }],
+    });
+    expect(edited.isError).toBe(false);
+
+    const read = await callTool(7, "read_file", { path: filePath });
+    expect(read.isError).toBe(false);
+    expect(read.data["text"]).toBe("line one\nline TWO\n");
+
+    const searched = await callTool(8, "search_files", { action: "grep", path: cluster.workDir, pattern: "TWO" });
+    expect(searched.isError).toBe(false);
+    expect(Array.isArray(searched.data["matches"])).toBe(true);
+    expect((searched.data["matches"] as unknown[]).length).toBe(1);
+
+    const blocked = await callTool(9, "read_file", { path: "~/.local/state/doriface-host/mesh.json" });
+    expect(blocked.isError).toBe(true);
+    expect(String(blocked.data["message"])).toContain("prohibited");
+
+    // Real terminal lifecycle: run_terminal -> list_terminals -> read_terminal -> manage_terminal (kill + rm)
+    const startedTerm = await callTool(10, "run_terminal", {
+      command: "echo term-ready && cat",
+      name: "mcp-term-test",
+    });
+    expect(startedTerm.isError).toBe(false);
+    const termAddress = String(startedTerm.data["address"]);
+    expect(termAddress.length).toBeGreaterThan(0);
+
+    const listedTerms = await callTool(11, "list_terminals", {});
+    expect(listedTerms.isError).toBe(false);
+    expect(Array.isArray(listedTerms.data["terminals"])).toBe(true);
+
+    const readTerm = await callTool(12, "read_terminal", { terminal: termAddress, lines: 50 });
+    expect(readTerm.isError).toBe(false);
+
+    const killedTerm = await callTool(13, "manage_terminal", { action: "kill", terminal: termAddress });
+    expect(killedTerm.isError).toBe(false);
+
+    const removedTerm = await callTool(14, "manage_terminal", { action: "rm", terminal: termAddress });
+    expect(removedTerm.isError).toBe(false);
+
+    // Verify audit logs recorded both allow & deny
+    const auditDb = new Database(cluster.dbPath, { readonly: true });
+    const denyCount = auditDb
+      .query<{ c: number }, []>("SELECT COUNT(*) AS c FROM mcp_audit_logs WHERE decision = 'deny'")
+      .get()?.c;
+    const allowCount = auditDb
+      .query<{ c: number }, []>("SELECT COUNT(*) AS c FROM mcp_audit_logs WHERE decision = 'allow'")
+      .get()?.c;
+    auditDb.close();
+    expect(denyCount).toBeGreaterThanOrEqual(1);
+    expect(allowCount).toBeGreaterThanOrEqual(5);
+  });
+
+  test("Case B (Claude.ai): 8-char code join + scope claudeai + confidential client + refresh rotation & replay revocation + GET 405 + SSE keepalive + DELETE", async () => {
+    const prMcp = await fetch(`${cluster.url}/.well-known/oauth-protected-resource/mcp`);
+    expect(prMcp.status).toBe(200);
+    const asMeta = await fetch(`${cluster.url}/.well-known/oauth-authorization-server`);
+    expect(asMeta.status).toBe(200);
+
+    const redirectUri = "https://claude.ai/api/mcp/auth_callback";
+    const regRes = await fetch(`${cluster.url}/oauth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_name: "claudeai",
+        scope: "claudeai",
+        redirect_uris: [redirectUri],
+        token_endpoint_auth_method: "client_secret_post",
+      }),
+    });
+    expect(regRes.status).toBe(201);
+    const reg = (await regRes.json()) as Record<string, unknown>;
+    expect(typeof reg["client_secret"]).toBe("string");
+    expect(reg["client_secret_expires_at"]).toBe(0);
+    const clientId = String(reg["client_id"]);
+    const clientSecret = String(reg["client_secret"]);
+
+    // Join via 8-char pairing code; meshId is already pinned from Case A so needsConfirm=false!
+    const { offer } = cluster.createInvite();
+    const pkce = pkcePair();
+    const pendingPromise = cluster.nextPendingJoin();
+    const dialRes = await fetch(`${cluster.url}/oauth/authorize/dial`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        clientId,
+        redirectUri,
+        codeChallenge: pkce.challenge,
+        codeChallengeMethod: "S256",
+        state: "claude-state",
+        scope: "claudeai",
+        deviceName: "claude-mcp",
+        invite: { kind: "code", code: offer.code },
+      }),
+    });
+    expect(dialRes.status).toBe(200);
+    const dial = (await dialRes.json()) as Record<string, unknown>;
+    expect(dial["needsConfirm"]).toBe(false);
+
+    const hostPending = await pendingPromise;
+    expect(hostPending.code).toBe(String(dial["code"]));
+    hostPending.approve();
+
+    const status = await pollStatusUntilApproved(cluster.url, String(dial["sessionId"]));
+    expect(status.status).toBe("approved");
+    const code = new URL(status.redirectUrl ?? "").searchParams.get("code") ?? "";
+
+    const tokenRes = await fetch(`${cluster.url}/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: clientId,
+        client_secret: clientSecret,
+        code,
+        redirect_uri: redirectUri,
+        code_verifier: pkce.verifier,
+      }),
+    });
+    expect(tokenRes.status).toBe(200);
+    const first = (await tokenRes.json()) as { readonly access_token: string; readonly refresh_token: string };
+
+    // Rotate refresh token once
+    const rotRes = await fetch(`${cluster.url}/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: first.refresh_token,
+      }),
+    });
+    expect(rotRes.status).toBe(200);
+    const rotated = (await rotRes.json()) as { readonly access_token: string; readonly refresh_token: string };
+    expect(rotated.access_token).not.toBe(first.access_token);
+    expect(rotated.refresh_token).not.toBe(first.refresh_token);
+
+    // Authenticated GET /mcp -> 405 Method Not Allowed
+    const getRes = await fetch(`${cluster.url}/mcp`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${rotated.access_token}` },
+    });
+    expect(getRes.status).toBe(405);
+
+    // SSE tool call emits : keepalive before finishing when command waits for our trigger file
+    const gateFile = join(cluster.workDir, "sse-release.flag");
+    const sseRes = await fetch(`${cluster.url}/mcp`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${rotated.access_token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 10,
+        method: "tools/call",
+        params: {
+          name: "exec_command",
+          arguments: { command: `while [ ! -f "${gateFile}" ]; do :; done; echo sse-stream-ok` },
+        },
+      }),
+    });
+    expect(sseRes.status).toBe(200);
+    expect(sseRes.headers.get("content-type")).toContain("text/event-stream");
+    const sseSessionId = sseRes.headers.get("mcp-session-id") ?? "";
+    const reader = sseRes.body?.getReader();
+    expect(reader).toBeDefined();
+    let seenKeepalive = false;
+    let accumulated = "";
+    const readSse = async (): Promise<void> => {
+      if (reader === undefined) return;
+      const { done, value } = await reader.read();
+      if (done) return;
+      accumulated += new TextDecoder().decode(value);
+      if (!seenKeepalive && accumulated.includes(": keepalive\n\n")) {
+        seenKeepalive = true;
+        writeFileSync(gateFile, "go");
+      }
+      return readSse();
+    };
+    await readSse();
+    expect(seenKeepalive).toBe(true);
+    expect(accumulated).toContain("event: message\n");
+    expect(accumulated).toContain("sse-stream-ok");
+
+    // DELETE /mcp destroys session; reuse returns 404
+    const delRes = await fetch(`${cluster.url}/mcp`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${rotated.access_token}`, "Mcp-Session-Id": sseSessionId },
+    });
+    expect(delRes.status).toBe(204);
+
+    const afterDel = await fetch(`${cluster.url}/mcp`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${rotated.access_token}`,
+        "Content-Type": "application/json",
+        "Mcp-Session-Id": sseSessionId,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 11, method: "ping" }),
+    });
+    expect(afterDel.status).toBe(404);
+
+    // Replaying the old refresh token revokes the entire token family
+    const replayRes = await fetch(`${cluster.url}/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: first.refresh_token,
+      }),
+    });
+    expect(replayRes.status).toBe(400);
+
+    const revokedAfterReplay = await fetch(`${cluster.url}/mcp`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${rotated.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 12, method: "ping" }),
+    });
+    expect(revokedAfterReplay.status).toBe(401);
+  });
+
+  test("Case C (Cursor / Local IDE): redirect_uri allow/deny matrix, resource validation, and deny callback", async () => {
+    const validRes = await fetch(`${cluster.url}/oauth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_name: "Cursor",
+        token_endpoint_auth_method: "none",
+        redirect_uris: [
+          "http://localhost:8787/callback",
+          "http://127.0.0.1:4321/cb",
+          "http://[::1]:9000/cb",
+          "cursor://anysphere.cursor-mcp/oauth/callback",
+        ],
+      }),
+    });
+    expect(validRes.status).toBe(201);
+    const validClient = (await validRes.json()) as { readonly client_id: string };
+
+    const invalidUris = [
+      "javascript:alert(1)",
+      "data:text/html,<h1>x</h1>",
+      "file:///etc/passwd",
+      "http://evil.example/cb",
+      "https://chatgpt.com/cb#frag",
+      "https://127.0.0.1/cb",
+      `${cluster.origin}/cb`,
+    ];
+    const results = await Promise.all(
+      invalidUris.map((uri) =>
+        fetch(`${cluster.url}/oauth/register`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ client_name: "Evil", redirect_uris: [uri], token_endpoint_auth_method: "none" }),
+        }),
+      ),
+    );
+    for (const res of results) expect(res.status).toBe(400);
+
+    // Unregistered redirect_uri rejected
+    const pkce = pkcePair();
+    const badRedirect = await fetch(
+      `${cluster.url}/oauth/authorize/info?` +
+        new URLSearchParams({
+          client_id: validClient.client_id,
+          redirect_uri: "http://localhost:9999/other",
+          response_type: "code",
+          code_challenge: pkce.challenge,
+          code_challenge_method: "S256",
+        }).toString(),
+    );
+    expect(badRedirect.status).toBe(400);
+
+    // Third-party resource rejected with invalid_target
+    const badResource = await fetch(
+      `${cluster.url}/oauth/authorize/info?` +
+        new URLSearchParams({
+          client_id: validClient.client_id,
+          redirect_uri: "cursor://anysphere.cursor-mcp/oauth/callback",
+          response_type: "code",
+          code_challenge: pkce.challenge,
+          code_challenge_method: "S256",
+          resource: "https://other.example/mcp",
+        }).toString(),
+    );
+    expect(badResource.status).toBe(400);
+    expect(((await badResource.json()) as Record<string, unknown>)["error"]).toBe("invalid_target");
+
+    // Deny produces redirectUrl with access_denied + iss
+    const denyRes = await fetch(`${cluster.url}/oauth/authorize/deny`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        clientId: validClient.client_id,
+        redirectUri: "cursor://anysphere.cursor-mcp/oauth/callback",
+        state: "cur-state",
+      }),
+    });
+    expect(denyRes.status).toBe(200);
+    const denyBody = (await denyRes.json()) as { readonly redirectUrl: string };
+    const denyUrl = new URL(denyBody.redirectUrl);
+    expect(denyUrl.searchParams.get("error")).toBe("access_denied");
+    expect(denyUrl.searchParams.get("state")).toBe("cur-state");
+    expect(denyUrl.searchParams.get("iss")).toBe(cluster.origin);
+  });
+
+  test("Case D (Routing, CSRF & Device Revocation): unknown /.well-known 404, SPA passthrough, same-origin guard, and immediate revoke", async () => {
+    const unknownWk = await fetch(`${cluster.url}/.well-known/foo`);
+    expect(unknownWk.status).toBe(404);
+    expect(unknownWk.headers.get("content-type")).toContain("application/json");
+
+    // /oauth/authorize itself returns undefined from gateway (handled by SPA)
+    const spaFallback = await fetch(`${cluster.url}/oauth/authorize?client_id=x`);
+    expect(spaFallback.status).toBe(200);
+    expect(await spaFallback.text()).toBe("spa-fallback");
+
+    // Cross-origin request to /oauth/devices rejected
+    const crossOrigin = await fetch(`${cluster.url}/oauth/devices`, {
+      headers: { Origin: "https://evil.example" },
+    });
+    expect(crossOrigin.status).toBe(403);
+
+    // List devices and revoke the first active device (chatgpt-mcp)
+    const listRes = await fetch(`${cluster.url}/oauth/devices`);
+    expect(listRes.status).toBe(200);
+    const listed = (await listRes.json()) as {
+      readonly devices: ReadonlyArray<{
+        readonly deviceId: string;
+        readonly displayName: string;
+        readonly revokedAt: string | null;
+      }>;
+    };
+    const chatgptDevice = listed.devices.find((d) => d.displayName === "chatgpt-mcp");
+    expect(chatgptDevice).toBeDefined();
+    expect(chatgptDevice?.revokedAt).toBeNull();
+
+    const leavesBefore = cluster.rosterLeaveCount();
+    const revokeRes = await fetch(`${cluster.url}/oauth/devices/${chatgptDevice?.deviceId}/revoke`, {
+      method: "POST",
+    });
+    expect(revokeRes.status).toBe(200);
+    expect(cluster.rosterLeaveCount()).toBe(leavesBefore + 1);
+
+    // Revoked device's access token immediately returns 401 and refresh token fails
+    const postRevokeMcp = await fetch(`${cluster.url}/mcp`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${chatgptAccessToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 99, method: "ping" }),
+    });
+    expect(postRevokeMcp.status).toBe(401);
+
+    const postRevokeRefresh = await fetch(`${cluster.url}/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: chatgptClientId,
+        refresh_token: chatgptRefreshToken,
+      }),
+    });
+    expect(postRevokeRefresh.status).toBe(400);
+
+    // Confirm envelope wiped in SQLite
+    const db = new Database(cluster.dbPath, { readonly: true });
+    const remaining = db
+      .query<{ key_envelope: string }, [string]>("SELECT key_envelope FROM oauth_grants WHERE device_id = ?")
+      .all(chatgptDevice?.deviceId ?? "");
+    db.close();
+    expect(remaining.every((r) => r.key_envelope === "")).toBe(true);
+  });
+});

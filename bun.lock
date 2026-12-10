@@ -125,6 +125,7 @@
       "dependencies": {
         "@doriface/crypto": "workspace:*",
         "@doriface/get": "workspace:*",
+        "@doriface/mcp-gateway": "workspace:*",
         "@doriface/push-bridge": "workspace:*",
         "@doriface/relay": "workspace:*",
         "@doriface/telemetry": "workspace:*",
@@ -208,6 +209,20 @@
       },
       "peerDependencies": {
         "@wterm/ghostty": "0.6.1",
+      },
+    },
+    "packages/mcp-gateway": {
+      "name": "@doriface/mcp-gateway",
+      "version": "0.1.0",
+      "dependencies": {
+        "@doriface/client": "workspace:*",
+        "@doriface/crypto": "workspace:*",
+        "@doriface/mesh": "workspace:*",
+        "@doriface/protocol": "workspace:*",
+        "@doriface/relay-client": "workspace:*",
+        "@noble/ciphers": "2.4.0",
+        "@noble/curves": "2.4.0",
+        "@noble/hashes": "2.4.0",
       },
     },
     "packages/mesh": {
@@ -555,6 +570,8 @@
     "@doriface/host": ["@doriface/host@workspace:apps/host"],
 
     "@doriface/landing": ["@doriface/landing@workspace:apps/landing"],
+
+    "@doriface/mcp-gateway": ["@doriface/mcp-gateway@workspace:packages/mcp-gateway"],
 
     "@doriface/mesh": ["@doriface/mesh@workspace:packages/mesh"],
 

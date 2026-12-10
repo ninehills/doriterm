@@ -5,6 +5,7 @@ WORKDIR /app
 COPY package.json bun.lock tsconfig.base.json ./
 COPY patches ./patches
 COPY packages ./packages
+COPY packages/mcp-gateway/package.json ./packages/mcp-gateway/package.json
 COPY apps/get ./apps/get
 COPY apps/host/package.json ./apps/host/package.json
 COPY apps/push-bridge ./apps/push-bridge

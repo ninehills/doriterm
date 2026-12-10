@@ -21,6 +21,7 @@
   "dependencies": {
     "@doriface/crypto": "workspace:*",
     "@doriface/get": "workspace:*",
+    "@doriface/mcp-gateway": "workspace:*",
     "@doriface/push-bridge": "workspace:*",
     "@doriface/relay": "workspace:*",
     "@doriface/telemetry": "workspace:*",

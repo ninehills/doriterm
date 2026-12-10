@@ -1,3 +1,4 @@
+import { createMcpGateway, type McpGateway } from "@doriface/mcp-gateway";
 import { createBridge } from "../../push-bridge/src/bridge.ts";
 import type { SelfhostConfig } from "./config.ts";
 import { createDistributionService, type DistributionService, isInstallerClient } from "./distribution.ts";
@@ -18,6 +19,7 @@ export interface RunningSelfhostServer {
   readonly url: string;
   readonly telemetry: TelemetryCollector;
   readonly distribution: DistributionService;
+  readonly mcpGateway: McpGateway | undefined;
   close(): void;
 }
 
@@ -83,9 +85,37 @@ export function startSelfhostServer(options: SelfhostServerOptions): RunningSelf
           log: options.log,
         });
 
-  const websocket: Bun.WebSocketHandler<RelaySocketData> = relay?.websocket ?? {
-    message(): void {},
-  };
+  const onlineHostSockets = new Map<string, Set<string>>();
+  const checkOnlineHost =
+    relay === undefined ? undefined : (hostId: string): boolean => (onlineHostSockets.get(hostId)?.size ?? 0) > 0;
+
+  const websocket: Bun.WebSocketHandler<RelaySocketData> =
+    relay === undefined
+      ? { message(): void {} }
+      : {
+          ...relay.websocket,
+          open(ws): void {
+            if (ws.data.kind === "host") {
+              let ids = onlineHostSockets.get(ws.data.hostId);
+              if (ids === undefined) {
+                ids = new Set();
+                onlineHostSockets.set(ws.data.hostId, ids);
+              }
+              ids.add(ws.data.id);
+            }
+            relay.websocket.open?.(ws);
+          },
+          close(ws, code, reason): void {
+            if (ws.data.kind === "host") {
+              const ids = onlineHostSockets.get(ws.data.hostId);
+              ids?.delete(ws.data.id);
+              if (ids !== undefined && ids.size === 0) onlineHostSockets.delete(ws.data.hostId);
+            }
+            relay.websocket.close?.(ws, code, reason);
+          },
+        };
+
+  let mcpGateway: McpGateway | undefined;
 
   const server = Bun.serve<RelaySocketData>({
     hostname: config.host,
@@ -111,6 +141,9 @@ export function startSelfhostServer(options: SelfhostServerOptions): RunningSelf
       }
       if (pathname === "/healthz/get") {
         return healthResponse(request.method, { ok: true, service: "doriface-get" });
+      }
+      if (pathname === "/healthz/mcp") {
+        return healthResponse(request.method, { ok: true, enabled: mcpGateway !== undefined });
       }
 
       if (pathname === STORAGE_MARK_PATH) {
@@ -141,6 +174,24 @@ export function startSelfhostServer(options: SelfhostServerOptions): RunningSelf
         return textResponse(404, "not found");
       }
 
+      if (mcpGateway !== undefined) {
+        const mcpResponse = await mcpGateway.handleFetch(request);
+        if (mcpResponse !== undefined) return mcpResponse;
+      }
+
+      if (pathname === "/oauth/authorize" || pathname === "/oauth/authorize/") {
+        return staticHandler.handleWeb(request, { "Cross-Origin-Opener-Policy": "unsafe-none" });
+      }
+
+      if (
+        pathname.startsWith("/.well-known/") ||
+        pathname === "/mcp" ||
+        pathname.startsWith("/mcp/") ||
+        pathname.startsWith("/oauth/")
+      ) {
+        return jsonResponse({ error: "not found" }, 404);
+      }
+
       if (pathname === "/") {
         if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed("GET, HEAD");
         const vary = { Vary: "User-Agent, Accept" };
@@ -162,16 +213,34 @@ export function startSelfhostServer(options: SelfhostServerOptions): RunningSelf
 
   const url = `http://${server.hostname === "0.0.0.0" ? "127.0.0.1" : server.hostname}:${server.port}`;
 
+  if (config.mcpGateway !== undefined) {
+    const localRelayUrl =
+      config.port === 0 && config.mcpGateway.localRelayUrl === "http://127.0.0.1:0"
+        ? `http://127.0.0.1:${server.port}`
+        : config.mcpGateway.localRelayUrl;
+    mcpGateway = createMcpGateway(
+      {
+        ...config.mcpGateway,
+        localRelayUrl,
+        ...(checkOnlineHost === undefined ? {} : { checkOnlineHost }),
+      },
+      { now: options.now },
+    );
+  }
+
   return {
     server,
     url,
     telemetry,
     distribution,
+    mcpGateway,
     close(): void {
       server.stop(true);
+      mcpGateway?.close();
       relay?.close();
       telemetry.close();
       distribution.close();
+      onlineHostSockets.clear();
     },
   };
 }

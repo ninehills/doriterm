@@ -16,6 +16,7 @@ services:
       SELFHOST_RELEASES_DIR: "/opt/dori/releases"
       SELFHOST_WEB_DIR: "/opt/dori/www/web"
       SELFHOST_LANDING_DIR: "/opt/dori/www/landing"
+      SELFHOST_MCP_ENABLED: "${SELFHOST_MCP_ENABLED:-1}"
       STATS_TOKEN: "${STATS_TOKEN:-}"
       APNS_TEAM_ID: "${APNS_TEAM_ID:-}"
       APNS_KEY_ID: "${APNS_KEY_ID:-}"

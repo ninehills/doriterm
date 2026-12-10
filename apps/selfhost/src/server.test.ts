@@ -14,7 +14,7 @@ interface ServerHarness {
 
 const active: ServerHarness[] = [];
 
-function startHarness(relay?: StandaloneRelay): ServerHarness {
+function startHarness(relay?: StandaloneRelay, extraEnv?: Readonly<Record<string, string | undefined>>): ServerHarness {
   const dir = mkdtempSync(join(tmpdir(), "dori-selfhost-server-"));
   const webDir = join(dir, "web");
   const landingDir = join(dir, "landing");
@@ -43,6 +43,7 @@ function startHarness(relay?: StandaloneRelay): ServerHarness {
     SELFHOST_RELEASES_DIR: join(dir, "releases"),
     SELFHOST_WEB_DIR: webDir,
     SELFHOST_LANDING_DIR: landingDir,
+    ...extraEnv,
   });
   const running = startSelfhostServer({ config, relay });
   const harness = { dir, running, csp };
@@ -79,6 +80,44 @@ describe("selfhost unified server, static hosting, storage-mark, and health", ()
 
     const relayHealth = await fetch(`${running.url}/healthz/relay`);
     expect(relayHealth.status).toBe(503);
+
+    const mcpHealth = await fetch(`${running.url}/healthz/mcp`);
+    expect(mcpHealth.status).toBe(200);
+    expect(await mcpHealth.json()).toEqual({ ok: true, enabled: false });
+  });
+
+  test("isolates /.well-known/* 404, relaxes COOP only on /oauth/authorize, and toggles MCP via SELFHOST_MCP_ENABLED", async () => {
+    const disabled = startHarness();
+    expect((await fetch(`${disabled.running.url}/.well-known/unknown-probe`)).status).toBe(404);
+    expect((await fetch(`${disabled.running.url}/.well-known/oauth-authorization-server`)).status).toBe(404);
+    expect((await fetch(`${disabled.running.url}/mcp`, { method: "POST" })).status).toBe(404);
+
+    const rootDisabled = await fetch(`${disabled.running.url}/`, { headers: { Accept: "text/html" } });
+    expect(rootDisabled.status).toBe(200);
+    expect(rootDisabled.headers.get("cross-origin-opener-policy")).toBe("same-origin");
+
+    const authDisabled = await fetch(`${disabled.running.url}/oauth/authorize?client_id=test`);
+    expect(authDisabled.status).toBe(200);
+    expect(authDisabled.headers.get("cross-origin-opener-policy")).toBe("unsafe-none");
+    expect(authDisabled.headers.get("cache-control")).toBe("no-store");
+    expect(await authDisabled.text()).toContain("/assets/app.js");
+
+    const enabled = startHarness(undefined, { SELFHOST_MCP_ENABLED: "1" });
+    const mcpHealth = await fetch(`${enabled.running.url}/healthz/mcp`);
+    expect(mcpHealth.status).toBe(200);
+    expect(await mcpHealth.json()).toEqual({ ok: true, enabled: true });
+
+    const unknownWellKnown = await fetch(`${enabled.running.url}/.well-known/does-not-exist`);
+    expect(unknownWellKnown.status).toBe(404);
+    expect(unknownWellKnown.headers.get("content-type")).toContain("application/json");
+
+    const authEnabled = await fetch(`${enabled.running.url}/oauth/authorize?client_id=test`);
+    expect(authEnabled.status).toBe(200);
+    expect(authEnabled.headers.get("cross-origin-opener-policy")).toBe("unsafe-none");
+
+    const pairEnabled = await fetch(`${enabled.running.url}/pair`);
+    expect(pairEnabled.status).toBe(200);
+    expect(pairEnabled.headers.get("cross-origin-opener-policy")).toBe("same-origin");
   });
 
   test("serves Web App assets, SPA fallback, _headers CSP, Landing pages, and blocks _headers/traversal", async () => {
@@ -294,5 +333,18 @@ describe("selfhost unified server, static hosting, storage-mark, and health", ()
     expect(cfg.downloadsDbPath).toBe("/tmp/dori-data/downloads.sqlite");
     expect(cfg.relayDbPath).toBe("/tmp/dori-data/relay.sqlite");
     expect(cfg.statsToken).toBe("tok123");
+    expect(cfg.mcpGateway).toBeUndefined();
+
+    const mcpCfg = parseSelfhostConfig(
+      {
+        SELFHOST_ORIGIN: "https://custom.example.com/",
+        SELFHOST_DATA_DIR: "/tmp/dori-data",
+        SELFHOST_MCP_ENABLED: "1",
+      },
+      ["--port", "8095"],
+    );
+    expect(mcpCfg.mcpGateway?.origin).toBe("https://custom.example.com");
+    expect(mcpCfg.mcpGateway?.dbPath).toBe("/tmp/dori-data/mcp.sqlite");
+    expect(mcpCfg.mcpGateway?.localRelayUrl).toBe("http://127.0.0.1:8095");
   });
 });

@@ -17,7 +17,7 @@ function main(): void {
   });
 
   console.log(
-    `doriface-selfhost listening on ${config.host}:${running.server.port} (origin=${config.origin}, relay=on)`,
+    `doriface-selfhost listening on ${config.host}:${running.server.port} (origin=${config.origin}, relay=on, mcp=${running.mcpGateway === undefined ? "off" : "on"})`,
   );
 
   const shutdown = (): void => {

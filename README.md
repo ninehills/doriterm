@@ -102,6 +102,18 @@ doriface-host telemetry disable    # 关闭遥测
 doriface-host telemetry forget     # 删除服务端记录并重置本地标识
 ```
 
+#### 5. Remote MCP（远程集群控制）
+
+1. **服务端启用**：`apps/selfhost/deploy/docker-compose.yml` 默认通过 `SELFHOST_MCP_ENABLED=1` 开启 Remote MCP 网关（如需关闭可设为 `SELFHOST_MCP_ENABLED=0`）。入口地址为 `https://dori.ninehills.tech/mcp`，授权后默认即可访问整个 Mesh 集群中的所有在线主机，无需逐台运行 `doriface-host mcp on`。
+2. **接入远程 Agent（全自动 OAuth，无需手动填写 Client ID / Secret）**：
+   - **ChatGPT**：在 **Settings → Apps & Connectors** 开启 **Developer Mode**，添加自定义 MCP 服务器 `https://dori.ninehills.tech/mcp`，认证方式选择 **OAuth** 后点击连接。
+   - **Claude.ai / Claude Code**：在 **Connectors** 添加 `https://dori.ninehills.tech/mcp`，或在终端执行 `claude mcp add --transport http dori https://dori.ninehills.tech/mcp` 后完成登录。
+   - **Cursor / Antigravity**：在 MCP 配置文件填入 `https://dori.ninehills.tech/mcp`（Cursor 使用 `url`，Antigravity 使用 `serverUrl`），点击登录授权即可。
+3. **授权审批与吊销**：
+   - **已配对浏览器**：跳转授权页后直接点击 **Approve** 即可完成授权。
+   - **未配对浏览器（日常只用 Desktop）**：在桌面端点击 **Connect a device → Phone or browser**（或在主机运行 `doriface-host mesh pair`）复制邀请链接粘贴到授权页，核对页面与桌面端弹窗显示的 6 位确认码一致后，在桌面端点击 **Approve** 即可自动完成回调。
+   - **权限边界与吊销**：授权后具备全集群终端、命令与文件操作权限，不包含设备或 Mesh 管理权限；随时可在 **Settings → Machines / Devices**（带 `MCP` 标识的设备行）点击 **Revoke**，或在主机执行 `doriface-host mesh revoke <name>` 一键吊销。
+
 ### 自部署指南
 
 #### 1. 环境要求
@@ -294,6 +306,18 @@ doriface-host telemetry enable         # opt in
 doriface-host telemetry disable        # opt out
 doriface-host telemetry forget         # delete server records and reset local id
 ```
+
+#### 5. Remote MCP (Remote Cluster Control)
+
+1. **Server setup**: `apps/selfhost/deploy/docker-compose.yml` enables the Remote MCP gateway by default with `SELFHOST_MCP_ENABLED=1` (set `SELFHOST_MCP_ENABLED=0` to disable it). The MCP endpoint is `https://dori.ninehills.tech/mcp` and accesses all online hosts across your mesh by default without running `doriface-host mcp on` on each machine.
+2. **Connect a remote agent (automatic OAuth, no manual Client ID / Secret)**:
+   - **ChatGPT**: Enable **Developer Mode** under **Settings → Apps & Connectors**, add a custom MCP server pointing to `https://dori.ninehills.tech/mcp`, choose **OAuth** authentication, and connect.
+   - **Claude.ai / Claude Code**: Add `https://dori.ninehills.tech/mcp` under **Connectors**, or run `claude mcp add --transport http dori https://dori.ninehills.tech/mcp` and authenticate.
+   - **Cursor / Antigravity**: Add `https://dori.ninehills.tech/mcp` to your MCP config (`url` for Cursor, `serverUrl` for Antigravity) and click Connect / Authenticate.
+3. **Approval and revocation**:
+   - **Paired browser**: Click **Approve** directly on the authorization page.
+   - **Unpaired browser (Desktop-only workflow)**: In Doriterm Desktop, open **Connect a device → Phone or browser** (or run `doriface-host mesh pair`), paste the invite link into the authorization page, verify the 6-digit confirmation code matches the Desktop popup, and click **Approve** in Desktop.
+   - **Permissions and revocation**: Grants full cluster terminal, command, and file access with no device or mesh administration. Revoke anytime from **Settings → Machines / Devices** (labeled with an `MCP` badge) or by running `doriface-host mesh revoke <name>`.
 
 ### Self-Hosting Guide
 

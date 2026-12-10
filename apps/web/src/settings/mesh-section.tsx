@@ -193,6 +193,8 @@ export function MeshBody({
               observer={self}
               observations={groups.clients}
               now={now}
+              meshRevoke={revoke}
+              onRevoked={refresh}
             />
           )}
           {groups.revokedCount === 0 ? null : (

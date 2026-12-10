@@ -242,8 +242,8 @@ trap 'exit 130' INT TERM
 # The binary and the checksums always come from the same base.
 fetch_release() {
   say "downloading ${asset} from $1"
-  curl -fsSL --retry 3 -A "doriterm-install ${DORIFACE_INSTALL_UA:-}" -o "${work}/${asset}" "$1/${asset}" &&
-    curl -fsSL --retry 3 -A "doriterm-install ${DORIFACE_INSTALL_UA:-}" -o "${work}/SHA256SUMS.txt" "$1/SHA256SUMS.txt"
+  curl -fsSL --compressed --retry 3 -A "doriterm-install ${DORIFACE_INSTALL_UA:-}" -o "${work}/${asset}" "$1/${asset}" &&
+    curl -fsSL --compressed --retry 3 -A "doriterm-install ${DORIFACE_INSTALL_UA:-}" -o "${work}/SHA256SUMS.txt" "$1/SHA256SUMS.txt"
 }
 if ! fetch_release "$from"; then
   [ -n "$fallback" ] || fail "could not download ${from}/${asset}"

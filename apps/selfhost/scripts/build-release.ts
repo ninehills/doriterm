@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import {
   chmodSync,
   copyFileSync,
@@ -23,7 +24,8 @@ import {
   signRelease,
   verifyRelease,
 } from "../../../packages/crypto/src/release.ts";
-import { type Channel, isChannel, isVersion } from "../../get/src/names.ts";
+import { isDesktopFeed } from "../../get/src/feeds.ts";
+import { type Channel, classify, isChannel, isReleaseFile, isVersion } from "../../get/src/names.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "../../..");
 
@@ -94,6 +96,30 @@ export function stampInstallScript(template: string, version: string, origin: st
     .replace(/DORIFACE_GET_ORIGIN:-https?:\/\/[^}]+/g, `DORIFACE_GET_ORIGIN:-${cleanOrigin}`);
 }
 
+export interface StageDesktopInput {
+  readonly desktopDir: string;
+  readonly versionDir: string;
+  readonly version: string;
+}
+
+export function stageDesktopArtifacts(input: StageDesktopInput): readonly string[] {
+  if (!existsSync(input.desktopDir)) {
+    throw new Error(`desktop artifacts directory not found: ${input.desktopDir}`);
+  }
+  mkdirSync(input.versionDir, { recursive: true });
+  const copied: string[] = [];
+  for (const name of readdirSync(input.desktopDir).toSorted()) {
+    if (!isReleaseFile(name)) continue;
+    const isDesktop = isDesktopFeed(name) || classify(input.version, name)?.kind === "desktop";
+    if (!isDesktop) continue;
+    const src = join(input.desktopDir, name);
+    if (!statSync(src).isFile()) continue;
+    copyFileSync(src, join(input.versionDir, name));
+    copied.push(name);
+  }
+  return copied;
+}
+
 export interface SignReleaseInput {
   readonly releasesRoot: string;
   readonly version: string;
@@ -111,6 +137,12 @@ export interface SignedReleaseSummary {
   readonly hostTargets: readonly string[];
 }
 
+const SKIP_PRECOMPRESS_EXT = /\.(?:gz|tgz|zip|dmg|deb|exe|AppImage|blockmap|txt|sig|ya?ml|json|sh)$/i;
+
+export function shouldPrecompressReleaseFile(name: string): boolean {
+  return !SKIP_PRECOMPRESS_EXT.test(name);
+}
+
 export function writeSignedReleaseArtifacts(input: SignReleaseInput): SignedReleaseSummary {
   const cleanOrigin = input.origin.replace(/\/+$/, "");
   const versionDir = join(input.releasesRoot, "releases", `v${input.version}`);
@@ -120,15 +152,20 @@ export function writeSignedReleaseArtifacts(input: SignReleaseInput): SignedRele
 
   const excluded = new Set(["SHA256SUMS.txt", "SHA256SUMS.txt.sig", ".complete", ".yanked"]);
   const names = readdirSync(versionDir)
-    .filter((name) => !excluded.has(name) && statSync(join(versionDir, name)).isFile())
+    .filter((name) => !excluded.has(name) && !name.endsWith(".gz") && statSync(join(versionDir, name)).isFile())
     .toSorted();
 
   const fileRecords: Record<string, { readonly sha256: string; readonly size: number }> = {};
   const sumLines: string[] = [];
   for (const name of names) {
-    const info = sha256File(join(versionDir, name));
+    const filePath = join(versionDir, name);
+    const bytes = readFileSync(filePath);
+    const info = { sha256: sha256Bytes(bytes), size: bytes.byteLength };
     fileRecords[name] = info;
     sumLines.push(`${info.sha256}  ${name}`);
+    if (shouldPrecompressReleaseFile(name)) {
+      writeFileSync(`${filePath}.gz`, gzipSync(bytes, { level: 6 }));
+    }
   }
 
   const sumsText = `${sumLines.join("\n")}\n`;
@@ -346,6 +383,7 @@ async function main(): Promise<void> {
       targets: { type: "string" },
       version: { type: "string" },
       channel: { type: "string", default: "stable" },
+      "desktop-dir": { type: "string" },
       "hc-bin": { type: "string" },
       "hc-version": { type: "string" },
       "hc-dir": { type: "string" },
@@ -417,6 +455,13 @@ async function main(): Promise<void> {
     }
   }
 
+  let desktopFiles: readonly string[] = [];
+  const desktopDir = values["desktop-dir"] !== undefined ? resolve(REPO_ROOT, values["desktop-dir"]) : undefined;
+  if (desktopDir !== undefined) {
+    console.log(`[2/5] Staging Desktop artifacts from ${desktopDir}...`);
+    desktopFiles = stageDesktopArtifacts({ desktopDir, versionDir, version });
+  }
+
   console.log(`[3/5] Generating stamped install.sh for ${origin} (v${version})...`);
   const installTemplate = readFileSync(join(REPO_ROOT, "apps", "host", "install", "install.sh"), "utf8");
   const stampedInstall = stampInstallScript(installTemplate, version, origin);
@@ -455,6 +500,7 @@ async function main(): Promise<void> {
         outDir,
         origin,
         release: releaseSummary,
+        ...(desktopFiles.length === 0 ? {} : { desktopFiles }),
         ...(coreSummary === undefined ? {} : { core: coreSummary }),
       },
       null,

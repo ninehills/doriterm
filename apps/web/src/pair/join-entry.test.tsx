@@ -19,16 +19,35 @@ test("a stranger with empty storage is offered Join a mesh and Paste invite", ()
   expect(html).toContain("Paste invite");
   expect(html).toContain("curl -fsSL https://dori.ninehills.tech | sh");
   expect(html).toContain('href="/get"');
+  expect(html).toContain('href="/dl/mac-arm64.dmg"');
+  expect(html).toContain('href="/dl/mac-x64.dmg"');
+  expect(html).toContain('href="/dl/linux-x64.AppImage"');
+  expect(html).toContain('href="/dl/linux-x64.deb"');
+  expect(html).toContain('href="/dl/win-x64.exe"');
+  expect(html).toContain('href="/dl/host-linux-x64"');
+  expect(html).toContain('href="/dl/host-linux-arm64"');
+  expect(html).toContain('href="/dl/host-mac-arm64"');
+  expect(html).toContain('href="/dl/host-mac-x64"');
   expect(html).not.toContain("Pair it again");
 });
 
-test("InstallGuideCard renders the configured origin command, copy button, two-step hint, and /get link", () => {
+test("InstallGuideCard renders the configured origin command, copy button, download links, and /get link", () => {
   expect(installHostCommand("https://term.example.org")).toBe("curl -fsSL https://term.example.org | sh");
   const html = renderToStaticMarkup(<InstallGuideCard origin="https://term.example.org" />);
   expect(html).toContain("curl -fsSL https://term.example.org | sh");
   expect(html).toContain(">Copy<");
   expect(html).toContain('href="/get"');
   expect(html).toContain("8-character pairing code");
+  expect(html).toContain("macOS (Apple Silicon)");
+  expect(html).toContain('href="/dl/mac-arm64.dmg"');
+  expect(html).toContain('href="/dl/mac-x64.dmg"');
+  expect(html).toContain('href="/dl/linux-x64.AppImage"');
+  expect(html).toContain('href="/dl/linux-x64.deb"');
+  expect(html).toContain('href="/dl/win-x64.exe"');
+  expect(html).toContain('href="/dl/host-linux-x64"');
+  expect(html).toContain('href="/dl/host-linux-arm64"');
+  expect(html).toContain('href="/dl/host-mac-arm64"');
+  expect(html).toContain('href="/dl/host-mac-x64"');
 });
 
 function render(): string {

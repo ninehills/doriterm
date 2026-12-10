@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { parsePointer, type Pointer, type Resolved } from "../../get/src/channel.ts";
 import { composeFeed, DESKTOP_FEEDS, FEED_TTL, isDesktopFeed } from "../../get/src/feeds.ts";
 import {
@@ -11,10 +11,13 @@ import {
   coreObjectKey,
   completeKey,
   dlFile,
+  githubAssetUrl,
+  githubLatestUrl,
   hostManifestKey,
   isChannel,
   isReleaseFile,
   isVersion,
+  isVersionFree,
   type Kind,
   objectKey,
   pointerKey,
@@ -110,6 +113,31 @@ function manifestVersion(body: string): unknown {
   }
 }
 
+function acceptsGzip(request: Request): boolean {
+  const header = request.headers.get("Accept-Encoding") ?? "";
+  return header.split(",").some((part) => {
+    const [encoding = "", ...params] = part.trim().toLowerCase().split(";");
+    if (encoding.trim() !== "gzip") return false;
+    for (const param of params) {
+      const [key = "", value = ""] = param.trim().split("=");
+      if (key.trim() === "q" && Number(value.trim()) === 0) return false;
+    }
+    return true;
+  });
+}
+
+function appendVary(headers: Headers, token: string): void {
+  const existing = headers.get("Vary");
+  if (existing === null || existing.trim() === "") {
+    headers.set("Vary", token);
+    return;
+  }
+  const parts = existing.split(",").map((item) => item.trim().toLowerCase());
+  if (!parts.includes(token.toLowerCase())) {
+    headers.set("Vary", `${existing}, ${token}`);
+  }
+}
+
 function serveDiskFile(
   request: Request,
   fullPath: string,
@@ -123,17 +151,33 @@ function serveDiskFile(
   if (!existsSync(fullPath)) return textResponse(404, "not found");
   const stat = statSync(fullPath);
   if (!stat.isFile()) return textResponse(404, "not found");
-  const etag = `"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
+
+  const gzPath = `${fullPath}.gz`;
+  const hasGzipSidecar = !fileName.endsWith(".gz") && existsSync(gzPath) && statSync(gzPath).isFile();
+  const rangeHeader = request.headers.get("Range");
+
   const headers = new Headers({
     "Content-Type": contentTypeForReleaseFile(fileName),
     "Cache-Control": opts.cacheControl,
-    ETag: etag,
     "Accept-Ranges": "bytes",
     "X-Doriterm-Source": "local",
     "X-Content-Type-Options": "nosniff",
     ...(opts.attachment ? { "Content-Disposition": `attachment; filename="${fileName}"` } : {}),
     ...opts.extraHeaders,
   });
+  if (hasGzipSidecar) appendVary(headers, "Accept-Encoding");
+
+  if (hasGzipSidecar && rangeHeader === null && acceptsGzip(request)) {
+    const gzStat = statSync(gzPath);
+    headers.set("ETag", `"${gzStat.size.toString(16)}-${Math.trunc(gzStat.mtimeMs).toString(16)}-gz"`);
+    headers.set("Content-Encoding", "gzip");
+    headers.set("Content-Length", String(gzStat.size));
+    if (request.method === "HEAD") return new Response(null, { status: 200, headers });
+    return new Response(Bun.file(gzPath), { status: 200, headers });
+  }
+
+  const etag = `"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
+  headers.set("ETag", etag);
 
   if (request.method === "HEAD") {
     headers.set("Content-Length", String(stat.size));
@@ -141,7 +185,7 @@ function serveDiskFile(
   }
 
   const file = Bun.file(fullPath);
-  const range = parseRange(request.headers.get("Range"));
+  const range = parseRange(rangeHeader);
   if (range !== null) {
     const ifRange = request.headers.get("If-Range");
     if (ifRange === null || ifRange === etag) {
@@ -243,7 +287,7 @@ export function createDistributionService(options: DistributionServiceOptions): 
     request: Request,
     target: { readonly version: string; readonly file: string; readonly route: RouteName; readonly channel: string },
   ): Response {
-    if (!isVersion(target.version) || !isReleaseFile(target.file)) {
+    if (!isVersion(target.version) || !isReleaseFile(target.file) || target.file.endsWith(".gz")) {
       return textResponse(404, "unknown release file");
     }
     if (!keyExists(completeKey(target.version))) {
@@ -326,10 +370,29 @@ export function createDistributionService(options: DistributionServiceOptions): 
     if (dlFile(key, "0.0.0") === null) return textResponse(404, "unknown download");
     const resolved = resolveChannel(channel);
     if (resolved === null) {
-      const hasPointer = readPointer(channel) !== null;
-      return textResponse(hasPointer ? 503 : 404, hasPointer ? `every ${channel} version is yanked` : "no release yet");
+      if (readPointer(channel) !== null) return textResponse(503, `every ${channel} version is yanked`);
+      const location = githubLatestUrl(isVersionFree(key) ? dlFile(key, "0.0.0") : null);
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: location,
+          "Cache-Control": "no-store",
+          "X-Doriterm-Source": "github-fallback",
+        },
+      });
     }
     const file = dlFile(key, resolved.version) ?? key;
+    const hasLocal = keyExists(completeKey(resolved.version)) && keyExists(objectKey(resolved.version, file));
+    if (!hasLocal) {
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: githubAssetUrl(resolved.version, file),
+          "Cache-Control": "no-store",
+          "X-Doriterm-Source": "github-fallback",
+        },
+      });
+    }
     const origin = new URL(request.url).origin;
     return new Response(null, {
       status: 302,
@@ -468,9 +531,23 @@ export function createDistributionService(options: DistributionServiceOptions): 
     });
   }
 
+  function listAvailableReleaseFiles(version: string | null): ReadonlySet<string> {
+    if (version === null || !keyExists(completeKey(version))) return new Set();
+    const versionDir = resolveKeyPath(`releases/v${version}`);
+    if (versionDir === null || !existsSync(versionDir)) return new Set();
+    const files = new Set<string>();
+    for (const name of readdirSync(versionDir)) {
+      if (name.endsWith(".gz")) continue;
+      const fullPath = join(versionDir, name);
+      if (existsSync(fullPath) && statSync(fullPath).isFile()) files.add(name);
+    }
+    return files;
+  }
+
   function serveGetPage(request: Request): Response {
     const version = resolveChannel("stable")?.version ?? null;
-    const html = renderGetPage(options.origin, version);
+    const availableFiles = listAvailableReleaseFiles(version);
+    const html = renderGetPage(options.origin, version, availableFiles);
     return new Response(request.method === "HEAD" ? null : html, {
       status: 200,
       headers: {

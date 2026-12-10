@@ -251,6 +251,32 @@ describe("selfhost unified server, static hosting, storage-mark, and health", ()
     expect(reply).toBe("echo:ping-frame");
   });
 
+  test("serves /get and GitHub Releases fallback on /dl/:key before any local release is published", async () => {
+    const { running } = startHarness();
+
+    const getResp = await fetch(`${running.url}/get`);
+    expect(getResp.status).toBe(200);
+    const html = await getResp.text();
+    expect(html).toContain("curl -fsSL https://dori.ninehills.tech | sh");
+    expect(html).toContain('href="/dl/mac-arm64.dmg"');
+    expect(html).toContain('href="/dl/win-x64.exe"');
+    expect(html).toContain('href="/dl/linux-x64.AppImage"');
+    expect(html).toContain('href="/dl/host-linux-x64"');
+    expect(html).toContain("https://github.com/ninehills/doriterm/releases");
+
+    const desktopDl = await fetch(`${running.url}/dl/mac-arm64.dmg`, { redirect: "manual" });
+    expect(desktopDl.status).toBe(302);
+    expect(desktopDl.headers.get("x-doriterm-source")).toBe("github-fallback");
+    expect(desktopDl.headers.get("location")).toBe("https://github.com/ninehills/doriterm/releases/latest");
+
+    const hostDl = await fetch(`${running.url}/dl/host-linux-x64`, { redirect: "manual" });
+    expect(hostDl.status).toBe(302);
+    expect(hostDl.headers.get("x-doriterm-source")).toBe("github-fallback");
+    expect(hostDl.headers.get("location")).toBe(
+      "https://github.com/ninehills/doriterm/releases/latest/download/doriface-host-linux-x64",
+    );
+  });
+
   test("parseSelfhostConfig parses explicit CLI flags and env without hidden leaks", () => {
     const cfg = parseSelfhostConfig(
       {

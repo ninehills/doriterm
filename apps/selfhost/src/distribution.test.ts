@@ -1,11 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { releasePublicKey, verifyRelease } from "../../../packages/crypto/src/release.ts";
 import { parseHostManifest } from "../../host/src/self-update/manifest.ts";
-import { packageCoreMirror, stampInstallScript, writeSignedReleaseArtifacts } from "../scripts/build-release.ts";
+import {
+  packageCoreMirror,
+  stageDesktopArtifacts,
+  stampInstallScript,
+  writeSignedReleaseArtifacts,
+} from "../scripts/build-release.ts";
 import { parseSelfhostConfig } from "./config.ts";
 import { type RunningSelfhostServer, startSelfhostServer } from "./server.ts";
 
@@ -149,8 +155,41 @@ describe("selfhost distribution and download stats", () => {
 
     const dlResp = await fetch(`${running.url}/dl/host-linux-x64`, { redirect: "manual" });
     expect(dlResp.status).toBe(302);
+    expect(dlResp.headers.get("x-doriterm-source")).toBe("local");
     const location = dlResp.headers.get("location") ?? "";
     expect(location).toBe(`${running.url}/v/${version}/doriface-host-linux-x64?via=dl&channel=stable`);
+
+    const localDesktopDl = await fetch(`${running.url}/dl/linux-x64.AppImage`, { redirect: "manual" });
+    expect(localDesktopDl.status).toBe(302);
+    expect(localDesktopDl.headers.get("x-doriterm-source")).toBe("local");
+    expect(localDesktopDl.headers.get("location")).toBe(
+      `${running.url}/v/${version}/Doriterm-${version}-x86_64.AppImage?via=dl&channel=stable`,
+    );
+
+    const missingDesktopDl = await fetch(`${running.url}/dl/mac-arm64.dmg`, { redirect: "manual" });
+    expect(missingDesktopDl.status).toBe(302);
+    expect(missingDesktopDl.headers.get("x-doriterm-source")).toBe("github-fallback");
+    expect(missingDesktopDl.headers.get("cache-control")).toBe("no-store");
+    expect(missingDesktopDl.headers.get("location")).toBe(
+      `https://github.com/ninehills/doriterm/releases/download/v${version}/Doriterm-${version}-arm64.dmg`,
+    );
+
+    const missingWinDl = await fetch(`${running.url}/dl/win-x64.exe`, { redirect: "manual" });
+    expect(missingWinDl.status).toBe(302);
+    expect(missingWinDl.headers.get("x-doriterm-source")).toBe("github-fallback");
+    expect(missingWinDl.headers.get("location")).toBe(
+      `https://github.com/ninehills/doriterm/releases/download/v${version}/Doriterm-${version}-x64-setup.exe`,
+    );
+
+    const missingHostDl = await fetch(`${running.url}/dl/host-mac-arm64`, { redirect: "manual" });
+    expect(missingHostDl.status).toBe(302);
+    expect(missingHostDl.headers.get("x-doriterm-source")).toBe("github-fallback");
+    expect(missingHostDl.headers.get("location")).toBe(
+      `https://github.com/ninehills/doriterm/releases/download/v${version}/doriface-host-mac-arm64`,
+    );
+
+    const unknownDl = await fetch(`${running.url}/dl/not-a-real-target`, { redirect: "manual" });
+    expect(unknownDl.status).toBe(404);
 
     const binResp = await fetch(location);
     expect(binResp.status).toBe(200);
@@ -251,8 +290,30 @@ describe("selfhost distribution and download stats", () => {
       expect(html).toContain('href="/dl/host-linux-arm64"');
       expect(html).toContain('href="/dl/host-mac-x64"');
       expect(html).toContain('href="/dl/host-mac-arm64"');
+      expect(html).toContain('href="/dl/mac-arm64.dmg"');
+      expect(html).toContain('href="/dl/mac-arm64.zip"');
+      expect(html).toContain('href="/dl/mac-x64.dmg"');
+      expect(html).toContain('href="/dl/mac-x64.zip"');
+      expect(html).toContain('href="/dl/linux-x64.AppImage"');
+      expect(html).toContain('href="/dl/linux-x64.deb"');
+      expect(html).toContain('href="/dl/linux-arm64.AppImage"');
+      expect(html).toContain('href="/dl/linux-arm64.deb"');
+      expect(html).toContain('href="/dl/win-x64.exe"');
+      expect(html).toContain('href="/dl/win-arm64.exe"');
+      expect(html).toContain("https://github.com/ninehills/doriterm/releases");
+      expect(html).toContain(
+        `href="/dl/linux-x64.AppImage">x64 (.AppImage)</a> <code>Doriterm-${version}-x86_64.AppImage</code> <span class="badge local">Self-hosted</span>`,
+      );
+      expect(html).toContain(
+        `href="/dl/mac-arm64.dmg">Apple Silicon (.dmg)</a> <code>Doriterm-${version}-arm64.dmg</code> <span class="badge fallback">GitHub Releases</span>`,
+      );
+      expect(html).toContain(
+        'href="/dl/host-linux-x64">Linux x64</a> <code>doriface-host-linux-x64</code> <span class="badge local">Self-hosted</span>',
+      );
       expect(html).toContain(`/v/${version}/SHA256SUMS.txt`);
       expect(html).toContain(`/v/${version}/SHA256SUMS.txt.sig`);
+      expect(html).toContain('href="/host/stable/manifest.json"');
+      expect(html).toContain('href="/core/latest.json"');
       expect(html).toContain('href="/"');
       expect(html).toContain('href="/privacy/"');
       expect(html).toContain('href="/telemetry/"');
@@ -264,6 +325,161 @@ describe("selfhost distribution and download stats", () => {
     expect(headResp.status).toBe(200);
     expect(headResp.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(await headResp.text()).toBe("");
+  });
+
+  test("stages Desktop installers and feeds from --desktop-dir into signed releases", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "dori-selfhost-desktop-stage-"));
+    const desktopDir = join(dir, "desktop-out");
+    const releasesDir = join(dir, "releases");
+    const webDir = join(dir, "web");
+    const landingDir = join(dir, "landing");
+    const version = "0.1.48";
+    const origin = "https://dori.ninehills.tech";
+    const secretKey = new Uint8Array(randomBytes(32));
+    const publicKey = releasePublicKey(secretKey);
+
+    mkdirSync(desktopDir, { recursive: true });
+    mkdirSync(webDir, { recursive: true });
+    mkdirSync(landingDir, { recursive: true });
+    writeFileSync(join(webDir, "index.html"), "<!doctype html><html><body>Web</body></html>");
+
+    const macDmg = `Doriterm-${version}-arm64.dmg`;
+    const winExe = `Doriterm-${version}-x64-setup.exe`;
+    const macFeed = [
+      `version: ${version}`,
+      "files:",
+      `  - url: Doriterm-${version}-arm64-mac.zip`,
+      "    sha512: fakehash",
+      "    size: 42",
+      `path: Doriterm-${version}-arm64-mac.zip`,
+      "releaseDate: '2026-12-10T00:00:00.000Z'",
+      "",
+    ].join("\n");
+    writeFileSync(join(desktopDir, macDmg), "dmg-payload");
+    writeFileSync(join(desktopDir, winExe), "exe-payload");
+    writeFileSync(join(desktopDir, "latest-mac.yml"), macFeed);
+    writeFileSync(join(desktopDir, "unrelated-notes.txt"), "ignore me");
+
+    const versionDir = join(releasesDir, "releases", `v${version}`);
+    const staged = stageDesktopArtifacts({ desktopDir, versionDir, version });
+    expect(staged).toEqual([macDmg, winExe, "latest-mac.yml"].toSorted());
+
+    const summary = writeSignedReleaseArtifacts({
+      releasesRoot: releasesDir,
+      version,
+      channel: "stable",
+      origin,
+      secretKey,
+    });
+    expect(summary.files).toContain(macDmg);
+    expect(summary.files).toContain(winExe);
+    expect(summary.files).toContain("latest-mac.yml");
+    expect(summary.files).not.toContain("unrelated-notes.txt");
+
+    const config = parseSelfhostConfig({
+      SELFHOST_HOST: "127.0.0.1",
+      SELFHOST_PORT: "0",
+      SELFHOST_ORIGIN: origin,
+      SELFHOST_DATA_DIR: dir,
+      SELFHOST_RELEASES_DIR: releasesDir,
+      SELFHOST_WEB_DIR: webDir,
+      SELFHOST_LANDING_DIR: landingDir,
+    });
+    const running = startSelfhostServer({ config });
+    active.push({ dir, running, publicKey, version, coreVersion: "0.0.0" });
+
+    const dmgDl = await fetch(`${running.url}/dl/mac-arm64.dmg`, { redirect: "manual" });
+    expect(dmgDl.status).toBe(302);
+    expect(dmgDl.headers.get("x-doriterm-source")).toBe("local");
+    expect(dmgDl.headers.get("location")).toBe(`${running.url}/v/${version}/${macDmg}?via=dl&channel=stable`);
+
+    const dmgBytes = await (await fetch(dmgDl.headers.get("location") ?? "")).text();
+    expect(dmgBytes).toBe("dmg-payload");
+
+    const sumsBytes = new Uint8Array(await (await fetch(`${running.url}/v/${version}/SHA256SUMS.txt`)).arrayBuffer());
+    const sumsSig = await (await fetch(`${running.url}/v/${version}/SHA256SUMS.txt.sig`)).text();
+    expect(verifyRelease(sumsBytes, sumsSig, [publicKey])).toBe(true);
+    expect(new TextDecoder().decode(sumsBytes)).toContain(macDmg);
+    expect(new TextDecoder().decode(sumsBytes)).toContain(winExe);
+
+    const macFeedResp = await fetch(`${running.url}/desktop/stable/latest-mac.yml`);
+    expect(macFeedResp.status).toBe(200);
+    expect(await macFeedResp.text()).toContain(`url: ${version}/Doriterm-${version}-arm64-mac.zip`);
+  });
+
+  test("serves precompressed .gz sidecar for Accept-Encoding: gzip while keeping Range and SHA256SUMS intact", async () => {
+    const { dir, running, publicKey, version } = createDistHarness();
+    const versionDir = join(dir, "releases", "releases", `v${version}`);
+    const rawPath = join(versionDir, "doriface-host-linux-x64");
+    const gzPath = `${rawPath}.gz`;
+    const rawBytes = readFileSync(rawPath);
+    const gzBytes = readFileSync(gzPath);
+
+    // Sidecar exists for uncompressed binary, not for already-compressed/text artifacts.
+    expect(existsSync(gzPath)).toBe(true);
+    expect(existsSync(join(versionDir, `Doriterm-${version}-x86_64.AppImage.gz`))).toBe(false);
+    expect(existsSync(join(versionDir, "SHA256SUMS.txt.gz"))).toBe(false);
+    expect(existsSync(join(versionDir, "install.sh.gz"))).toBe(false);
+
+    // SHA256SUMS.txt excludes .gz sidecars and verifies with Ed25519.
+    const sumsBytes = new Uint8Array(await (await fetch(`${running.url}/v/${version}/SHA256SUMS.txt`)).arrayBuffer());
+    const sumsSig = await (await fetch(`${running.url}/v/${version}/SHA256SUMS.txt.sig`)).text();
+    expect(verifyRelease(sumsBytes, sumsSig, [publicKey])).toBe(true);
+    expect(new TextDecoder().decode(sumsBytes)).not.toContain(".gz");
+
+    // Direct request for .gz sidecar is refused.
+    const directGzResp = await fetch(`${running.url}/v/${version}/doriface-host-linux-x64.gz`);
+    expect(directGzResp.status).toBe(404);
+
+    // Accept-Encoding: gzip serves the precompressed sidecar with Content-Encoding: gzip, Vary, and distinct ETag.
+    const gzipResp = await fetch(`${running.url}/v/${version}/doriface-host-linux-x64`, {
+      headers: { "Accept-Encoding": "gzip, deflate" },
+      decompress: false,
+    });
+    expect(gzipResp.status).toBe(200);
+    expect(gzipResp.headers.get("content-encoding")).toBe("gzip");
+    expect(gzipResp.headers.get("vary")).toContain("Accept-Encoding");
+    expect(gzipResp.headers.get("content-length")).toBe(String(gzBytes.byteLength));
+    expect(gzipResp.headers.get("content-disposition")).toBe('attachment; filename="doriface-host-linux-x64"');
+    const gzipEtag = gzipResp.headers.get("etag") ?? "";
+    expect(gzipEtag).toEndWith('-gz"');
+    const wireBytes = new Uint8Array(await gzipResp.arrayBuffer());
+    expect(Buffer.from(wireBytes).equals(gzBytes)).toBe(true);
+    expect(gunzipSync(wireBytes).equals(rawBytes)).toBe(true);
+
+    // HEAD with Accept-Encoding: gzip matches the compressed size and headers.
+    const gzipHead = await fetch(`${running.url}/v/${version}/doriface-host-linux-x64`, {
+      method: "HEAD",
+      headers: { "Accept-Encoding": "gzip" },
+    });
+    expect(gzipHead.status).toBe(200);
+    expect(gzipHead.headers.get("content-encoding")).toBe("gzip");
+    expect(gzipHead.headers.get("vary")).toContain("Accept-Encoding");
+    expect(gzipHead.headers.get("content-length")).toBe(String(gzBytes.byteLength));
+    expect(await gzipHead.text()).toBe("");
+
+    // Without gzip, serves raw bytes with Vary: Accept-Encoding and a separate ETag.
+    const plainResp = await fetch(`${running.url}/v/${version}/doriface-host-linux-x64`, {
+      headers: { "Accept-Encoding": "identity" },
+      decompress: false,
+    });
+    expect(plainResp.status).toBe(200);
+    expect(plainResp.headers.get("content-encoding")).toBeNull();
+    expect(plainResp.headers.get("vary")).toContain("Accept-Encoding");
+    expect(plainResp.headers.get("content-length")).toBe(String(rawBytes.byteLength));
+    expect(plainResp.headers.get("etag")).not.toBe(gzipEtag);
+    expect(Buffer.from(await plainResp.arrayBuffer()).equals(rawBytes)).toBe(true);
+
+    // Range request always serves raw 206 even when Accept-Encoding: gzip is sent.
+    const rangeGzipResp = await fetch(`${running.url}/v/${version}/doriface-host-linux-x64`, {
+      headers: { "Accept-Encoding": "gzip", Range: "bytes=0-8" },
+      decompress: false,
+    });
+    expect(rangeGzipResp.status).toBe(206);
+    expect(rangeGzipResp.headers.get("content-encoding")).toBeNull();
+    expect(rangeGzipResp.headers.get("vary")).toContain("Accept-Encoding");
+    expect(rangeGzipResp.headers.get("content-range")).toBe(`bytes 0-8/${rawBytes.byteLength}`);
+    expect(await rangeGzipResp.text()).toBe("#!/bin/sh");
   });
 
   test("blocks path traversal on distribution routes", async () => {

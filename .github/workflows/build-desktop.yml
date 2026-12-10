@@ -1,0 +1,252 @@
+name: Build Desktop
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to package (e.g. 0.1.47); defaults to apps/desktop/package.json
+        required: false
+        type: string
+      publish_github_release:
+        description: Upload packaged Desktop assets to GitHub Releases
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: build-desktop-${{ inputs.version || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  BUN_VERSION: 1.4.5
+  NODE_VERSION: 24
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      prerelease: ${{ steps.resolve.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Resolve Desktop release version
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          bun -e '
+            import { appendFileSync, readFileSync } from "node:fs";
+            const pkg = JSON.parse(readFileSync("apps/desktop/package.json", "utf8")) as { version: string };
+            const raw = process.env.EVENT_NAME === "push"
+              ? (process.env.REF_NAME ?? "")
+              : ((process.env.INPUT_VERSION ?? "").trim() || pkg.version);
+            const version = raw.replace(/^v/, "");
+            if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?$/.test(version)) {
+              console.error(`invalid release version: ${raw}`);
+              process.exit(1);
+            }
+            const tag = `v${version}`;
+            const prerelease = version.includes("-") ? "true" : "false";
+            const out = process.env.GITHUB_OUTPUT;
+            if (!out) throw new Error("GITHUB_OUTPUT is unset");
+            appendFileSync(out, `version=${version}\ntag=${tag}\nprerelease=${prerelease}\n`);
+            console.log(`resolved version=${version} tag=${tag} prerelease=${prerelease}`);
+          '
+
+  desktop:
+    name: Desktop ${{ matrix.name }}
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS arm64, runner: macos-15, os: mac, arch: arm64, targets: dmg zip, files: dmg zip }
+          - { name: macOS x64, runner: macos-15-intel, os: mac, arch: x64, targets: dmg zip, files: dmg zip }
+          - { name: Windows x64, runner: windows-2025, os: win, arch: x64, targets: nsis, files: exe }
+          - { name: Windows arm64, runner: windows-11-arm, os: win, arch: arm64, targets: nsis, files: exe }
+          - { name: Linux x64, runner: ubuntu-24.04, os: linux, arch: x64, targets: AppImage deb, files: AppImage deb }
+          - {
+              name: Linux arm64,
+              runner: ubuntu-24.04-arm,
+              os: linux,
+              arch: arm64,
+              targets: AppImage deb,
+              files: AppImage deb,
+            }
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
+      - run: bun install --frozen-lockfile
+      - name: Build web client, desktop app, native speech and host
+        working-directory: apps/desktop
+        env:
+          DORIFACE_BUILD_VERSION: ${{ needs.version.outputs.version }}
+          DORIFACE_BUILD_COMMIT: ${{ github.sha }}
+          VITE_DORITERM_ORIGIN: https://dori.ninehills.tech
+          VITE_DORITERM_RELAY_URL: wss://dori.ninehills.tech
+          VITE_DORITERM_TELEMETRY_ENDPOINT: https://dori.ninehills.tech
+          VITE_DORITERM_GET_ORIGIN: https://dori.ninehills.tech
+          VITE_DORITERM_PUSH_BRIDGE: https://dori.ninehills.tech
+          VITE_SENTRY_DSN: ""
+          SENTRY_DSN_APP: ""
+          SENTRY_DSN_HOST: ""
+        run: |
+          bun run build:web
+          bun run build
+          bun run build:host "${{ matrix.os }}-${{ matrix.arch }}"
+      - name: Strip source maps from desktop app bundle
+        env:
+          RELEASE: doriterm-app@${{ needs.version.outputs.version }}
+        run: bun .github/scripts/sentry-sourcemaps.ts apps/desktop/dist/app SENTRY_PROJECT_APP "$RELEASE"
+      - name: Verify release keys and host version
+        run: |
+          bun apps/desktop/scripts/check-release-keys.ts apps/desktop/dist/app/main.js
+          host="apps/desktop/dist/host/${{ matrix.os }}-${{ matrix.arch }}/doriface-host"
+          [ "${{ matrix.os }}" != win ] || host="${host}.exe"
+          reported=$("$host" --version)
+          if [ "$reported" != "doriface-host $VERSION" ]; then
+            echo "::error title=Host version::expected \"doriface-host $VERSION\", got \"$reported\""
+            exit 1
+          fi
+          echo "$reported"
+      - name: Package macOS (ad-hoc signed, unsigned DMG)
+        if: matrix.os == 'mac'
+        working-directory: apps/desktop
+        run: |
+          CSC_IDENTITY_AUTO_DISCOVERY=false bun x electron-builder --mac ${{ matrix.targets }} --${{ matrix.arch }} --publish never \
+            "-c.extraMetadata.version=$VERSION" \
+            -c.mac.identity=- \
+            -c.mac.hardenedRuntime=false \
+            -c.dmg.sign=false
+          shopt -s nullglob
+          apps=(dist/release/mac*/Doriterm.app)
+          if [ "${#apps[@]}" -ne 1 ]; then
+            echo "::error title=Missing app bundle::expected one Doriterm.app, found ${#apps[@]}"
+            ls -la dist/release
+            exit 1
+          fi
+          codesign --verify --deep --strict --verbose=2 "${apps[0]}"
+      - name: Package ${{ matrix.name }}
+        if: matrix.os != 'mac'
+        working-directory: apps/desktop
+        run: |
+          CSC_IDENTITY_AUTO_DISCOVERY=false bun x electron-builder --${{ matrix.os }} ${{ matrix.targets }} --${{ matrix.arch }} --publish never \
+            "-c.extraMetadata.version=$VERSION"
+      - name: Collect installers, blockmaps and update feed
+        working-directory: apps/desktop/dist/release
+        run: |
+          shopt -s nullglob
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out"
+          for ext in ${{ matrix.files }}; do
+            found=(*"$VERSION"*."$ext")
+            if [ "${#found[@]}" -ne 1 ]; then
+              echo "::error title=Missing artifact::expected one .$ext for $VERSION, found ${#found[@]}"
+              ls -la
+              exit 1
+            fi
+            cp "${found[0]}" "$out/"
+            case "$ext" in
+              zip | exe)
+                if [ ! -f "${found[0]}.blockmap" ]; then
+                  echo "::error title=Missing blockmap::electron-builder wrote no ${found[0]}.blockmap"
+                  exit 1
+                fi
+                cp "${found[0]}.blockmap" "$out/"
+                ;;
+            esac
+          done
+          feed=(latest*.yml)
+          if [ "${#feed[@]}" -eq 0 ]; then
+            echo "::error title=Missing update feed::electron-builder wrote no latest*.yml"
+            ls -la
+            exit 1
+          fi
+          mkdir -p "$out/feed-${{ matrix.os }}-${{ matrix.arch }}"
+          cp "${feed[@]}" "$out/feed-${{ matrix.os }}-${{ matrix.arch }}/"
+          ls -la "$out" "$out/feed-${{ matrix.os }}-${{ matrix.arch }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.os }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+          retention-days: 1
+
+  assemble:
+    name: Assemble Desktop assets
+    needs: [version, desktop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+      PRERELEASE: ${{ needs.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: assets
+          pattern: desktop-*
+          merge-multiple: true
+      - name: Merge multi-arch update feeds
+        run: |
+          bun .github/scripts/merge-update-feed.ts assets "$VERSION"
+          ls -la assets
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-release-assets
+          path: assets/*
+          if-no-files-found: error
+          retention-days: 7
+      - name: Publish Desktop assets to GitHub Releases
+        if: github.event_name == 'push' || inputs.publish_github_release == true
+        run: |
+          pre=()
+          [ "$PRERELEASE" = true ] && pre=(--prerelease)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" \
+              --title "Doriterm $TAG" \
+              --notes "Cross-platform Desktop packages for Doriterm $TAG." \
+              --target "$GITHUB_SHA" \
+              "${pre[@]}"
+          fi

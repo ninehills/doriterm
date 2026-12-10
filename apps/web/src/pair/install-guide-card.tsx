@@ -2,8 +2,46 @@ import { Button } from "@doriface/ui";
 import { useState } from "react";
 import { WEB_ORIGINS } from "../config/origin.ts";
 
+const DESKTOP_DOWNLOADS = [
+  { label: "macOS (Apple Silicon)", href: "/dl/mac-arm64.dmg" },
+  { label: "macOS (Intel)", href: "/dl/mac-x64.dmg" },
+  { label: "Linux (AppImage)", href: "/dl/linux-x64.AppImage" },
+  { label: "Linux (.deb)", href: "/dl/linux-x64.deb" },
+  { label: "Windows (x64)", href: "/dl/win-x64.exe" },
+] as const;
+
+const HOST_DOWNLOADS = [
+  { label: "Linux x64", href: "/dl/host-linux-x64" },
+  { label: "Linux ARM64", href: "/dl/host-linux-arm64" },
+  { label: "macOS ARM64", href: "/dl/host-mac-arm64" },
+  { label: "macOS Intel", href: "/dl/host-mac-x64" },
+] as const;
+
 export function installHostCommand(origin: string = WEB_ORIGINS.getOrigin): string {
   return `curl -fsSL ${origin} | sh`;
+}
+
+function DownloadLinksRow({
+  label,
+  links,
+}: {
+  readonly label: string;
+  readonly links: readonly { readonly label: string; readonly href: string }[];
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+      <span className="shrink-0 font-medium text-muted-foreground">{label}</span>
+      {links.map((item) => (
+        <a
+          key={item.href}
+          href={item.href}
+          className="rounded border border-border bg-background px-2 py-0.5 font-medium text-foreground transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          {item.label}
+        </a>
+      ))}
+    </div>
+  );
 }
 
 export function InstallGuideCard({ origin = WEB_ORIGINS.getOrigin }: { readonly origin?: string }) {
@@ -27,7 +65,7 @@ export function InstallGuideCard({ origin = WEB_ORIGINS.getOrigin }: { readonly 
           href="/get"
           className="text-xs font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
         >
-          Download &amp; install guide
+          All downloads &amp; checksums
         </a>
       </div>
       <div className="flex items-center gap-2 rounded-md border border-border bg-background px-3 py-2">
@@ -42,6 +80,10 @@ export function InstallGuideCard({ origin = WEB_ORIGINS.getOrigin }: { readonly 
         <li>1. Run this command in a terminal on the computer or server to connect.</li>
         <li>2. Enter the 8-character pairing code below, or open the pairing link printed in the terminal.</li>
       </ol>
+      <div className="flex flex-col gap-2 border-t border-border pt-3">
+        <DownloadLinksRow label="Desktop:" links={DESKTOP_DOWNLOADS} />
+        <DownloadLinksRow label="Host CLI:" links={HOST_DOWNLOADS} />
+      </div>
     </section>
   );
 }

@@ -83,6 +83,7 @@ export function InviteField({ onOffer }: { readonly onOffer?: (offer: PairingOff
           <Input
             id="mesh-invite"
             className="min-h-11"
+            placeholder="Paste invite link or 8-character code"
             value={text}
             onFocus={() => {
               if (entered.current) return;

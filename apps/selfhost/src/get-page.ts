@@ -138,7 +138,7 @@ footer{margin-top:1.75rem;display:flex;gap:1.25rem;flex-wrap:wrap;font-size:.9re
 
 <section class="card">
   <h2>One-line CLI installer (Linux &amp; macOS)</h2>
-  <p class="muted">Downloads <code>doriface-host</code>, verifies its SHA-256 and Ed25519 signature, installs <code>hc</code>, and prints a pairing code.</p>
+  <p class="muted">Downloads <code>doriface-host</code>, verifies its SHA-256 and Ed25519 signature, installs <code>hc</code>, and starts the host service.</p>
   <div class="cmd">
     <code>${escapeHtml(shortCmd)}</code>
     <button type="button" data-copy="${escapeHtml(shortCmd)}">Copy</button>
@@ -147,6 +147,15 @@ footer{margin-top:1.75rem;display:flex;gap:1.25rem;flex-wrap:wrap;font-size:.9re
     <code>${escapeHtml(explicitCmd)}</code>
     <button type="button" data-copy="${escapeHtml(explicitCmd)}">Copy</button>
   </div>
+</section>
+
+<section class="card">
+  <h2>Join an existing mesh</h2>
+  <p class="muted">Already running Doriterm on another machine? Join the mesh instead of single-host pairing:</p>
+  <ul>
+    <li><strong>Add a browser or phone:</strong> open <strong>Devices &rarr; Connect a device &rarr; Phone or browser</strong> in Desktop (or run <code>doriface-host mesh pair</code> on any member), then open <a href="/">the Web App</a> and paste the invite or scan the QR code.</li>
+    <li><strong>Add another computer or server:</strong> run <code>doriface-host mesh pair</code> on an existing member, then run <code>doriface-host mesh join &lt;link or code&gt;</code> on the new machine.</li>
+  </ul>
 </section>
 
 <section class="card">

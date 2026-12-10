@@ -60,7 +60,7 @@ export function InstallGuideCard({ origin = WEB_ORIGINS.getOrigin }: { readonly 
       className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4"
     >
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-sm font-semibold text-foreground">Connect a machine in one command</h2>
+        <h2 className="text-sm font-semibold text-foreground">No mesh yet? Set up your first machine</h2>
         <a
           href="/get"
           className="text-xs font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
@@ -68,6 +68,9 @@ export function InstallGuideCard({ origin = WEB_ORIGINS.getOrigin }: { readonly 
           All downloads &amp; checksums
         </a>
       </div>
+      <p className="text-xs leading-5 text-muted-foreground">
+        Only needed when installing Doriterm on a new computer or server.
+      </p>
       <div className="flex items-center gap-2 rounded-md border border-border bg-background px-3 py-2">
         <code className="min-w-0 flex-1 overflow-x-auto font-mono text-sm whitespace-nowrap text-foreground select-all">
           {command}
@@ -77,8 +80,16 @@ export function InstallGuideCard({ origin = WEB_ORIGINS.getOrigin }: { readonly 
         </Button>
       </div>
       <ol className="flex flex-col gap-1 text-xs leading-5 text-muted-foreground">
-        <li>1. Run this command in a terminal on the computer or server to connect.</li>
-        <li>2. Enter the 8-character pairing code below, or open the pairing link printed in the terminal.</li>
+        <li>
+          1. <span className="font-medium text-foreground">First machine:</span> run this command on the machine to set
+          up (or open the Desktop app and choose <span className="font-medium text-foreground">Use this computer</span>
+          ), then enter its 8-character pairing code or link above.
+        </li>
+        <li>
+          2. <span className="font-medium text-foreground">Adding a machine to an existing mesh:</span> run{" "}
+          <code className="font-mono text-foreground">doriface-host mesh pair</code> on an existing member and{" "}
+          <code className="font-mono text-foreground">doriface-host mesh join &lt;link&gt;</code> on the new machine.
+        </li>
       </ol>
       <div className="flex flex-col gap-2 border-t border-border pt-3">
         <DownloadLinksRow label="Desktop:" links={DESKTOP_DOWNLOADS} />

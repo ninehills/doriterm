@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "types",
+    "rootDir": ".",
+    "lib": ["ESNext", "DOM"],
+    "types": ["bun"]
+  },
+  "include": ["src", "scripts", "package.json"],
+  "exclude": ["types", "dist"],
+  "references": [
+    { "path": "../../packages/crypto" },
+    { "path": "../../packages/relay-client" },
+    { "path": "../../packages/telemetry-schema" },
+    { "path": "../../packages/telemetry" },
+    { "path": "../get" },
+    { "path": "../push-bridge" },
+    { "path": "../relay" }
+  ]
+}

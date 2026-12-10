@@ -1,0 +1,14 @@
+{
+	auto_https off
+}
+
+:8092 {
+	reverse_proxy dori-selfhost:8092 {
+		header_up Host {http.request.host}
+		header_up X-Forwarded-Proto {http.request.header.X-Forwarded-Proto}
+		header_up CF-Connecting-IP {http.request.header.CF-Connecting-IP}
+		transport http {
+			read_timeout 0
+		}
+	}
+}

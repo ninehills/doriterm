@@ -1,0 +1,10 @@
+# Add this line inside `frontend tls_ingress` in `/opt/beszel/haproxy.cfg`
+# right next to `use_backend beszel_tls if { req.ssl_sni -i beszel.ninehills.tech }`:
+#
+#   use_backend beszel_tls if { req.ssl_sni -i dori.ninehills.tech }
+#
+# Keep `default_backend xray_reality` untouched.
+# Because `/opt/beszel/docker-compose.yml` bind-mounts `./haproxy.cfg` as a single file,
+# apply changes via:
+#   docker compose -f /opt/beszel/docker-compose.yml up -d --force-recreate ingress
+    use_backend beszel_tls if { req.ssl_sni -i dori.ninehills.tech }

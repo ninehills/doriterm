@@ -1,0 +1,24 @@
+# Append these site blocks to `/opt/beszel/Caddyfile`.
+# Because `/opt/beszel/docker-compose.yml` bind-mounts `./Caddyfile` as a single file,
+# apply changes via:
+#   docker compose -f /opt/beszel/docker-compose.yml up -d --force-recreate caddy
+
+http://dori.ninehills.tech {
+	redir https://dori.ninehills.tech{uri} permanent
+}
+
+https://dori.ninehills.tech {
+	bind 127.0.0.1
+	tls {
+		issuer acme {
+			disable_tlsalpn_challenge
+		}
+	}
+	reverse_proxy 127.0.0.1:8092 {
+		header_up X-Forwarded-Proto https
+		header_up CF-Connecting-IP {http.request.header.CF-Connecting-IP}
+		transport http {
+			read_timeout 0
+		}
+	}
+}

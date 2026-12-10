@@ -1,0 +1,20 @@
+{
+  "name": "@doriface/relay",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./worker": "./src/worker.ts",
+    "./standalone": "./src/standalone.ts"
+  },
+  "dependencies": {
+    "@doriface/relay-client": "workspace:*",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0"
+  },
+  "devDependencies": {
+    "wrangler": "4.59.3"
+  }
+}

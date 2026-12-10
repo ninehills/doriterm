@@ -3,8 +3,9 @@
   "compilerOptions": {
     "outDir": "types",
     "rootDir": ".",
+    "lib": ["ESNext"],
     "types": ["bun"]
   },
-  "include": ["."],
-  "exclude": ["types"]
+  "include": ["src", "package.json"],
+  "references": [{ "path": "../../packages/relay-client" }]
 }

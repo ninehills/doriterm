@@ -1,0 +1,28 @@
+services:
+  dori-selfhost:
+    build:
+      context: ../../..
+      dockerfile: apps/selfhost/deploy/Dockerfile
+    image: dori-selfhost:latest
+    container_name: dori-selfhost
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8092:8092"
+    environment:
+      SELFHOST_HOST: "0.0.0.0"
+      SELFHOST_PORT: "8092"
+      SELFHOST_ORIGIN: "${SELFHOST_ORIGIN:-https://dori.ninehills.tech}"
+      SELFHOST_DATA_DIR: "/opt/dori/data"
+      SELFHOST_RELEASES_DIR: "/opt/dori/releases"
+      SELFHOST_WEB_DIR: "/opt/dori/www/web"
+      SELFHOST_LANDING_DIR: "/opt/dori/www/landing"
+      STATS_TOKEN: "${STATS_TOKEN:-}"
+      APNS_TEAM_ID: "${APNS_TEAM_ID:-}"
+      APNS_KEY_ID: "${APNS_KEY_ID:-}"
+      APNS_PRIVATE_KEY: "${APNS_PRIVATE_KEY:-}"
+      APNS_TOPIC: "${APNS_TOPIC:-}"
+      FCM_SERVICE_ACCOUNT: "${FCM_SERVICE_ACCOUNT:-}"
+    volumes:
+      - /opt/dori/data:/opt/dori/data
+      - /opt/dori/releases:/opt/dori/releases:ro
+      - /opt/dori/www:/opt/dori/www:ro

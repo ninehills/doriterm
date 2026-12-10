@@ -1,0 +1,287 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { releasePublicKey, verifyRelease } from "../../../packages/crypto/src/release.ts";
+import { parseHostManifest } from "../../host/src/self-update/manifest.ts";
+import { packageCoreMirror, stampInstallScript, writeSignedReleaseArtifacts } from "../scripts/build-release.ts";
+import { parseSelfhostConfig } from "./config.ts";
+import { type RunningSelfhostServer, startSelfhostServer } from "./server.ts";
+
+interface DistHarness {
+  readonly dir: string;
+  readonly running: RunningSelfhostServer;
+  readonly publicKey: string;
+  readonly version: string;
+  readonly coreVersion: string;
+}
+
+const active: DistHarness[] = [];
+
+function createDistHarness(): DistHarness {
+  const dir = mkdtempSync(join(tmpdir(), "dori-selfhost-dist-"));
+  const releasesDir = join(dir, "releases");
+  const webDir = join(dir, "web");
+  const landingDir = join(dir, "landing");
+  const version = "0.1.47";
+  const coreVersion = "0.1.22";
+  const origin = "https://dori.ninehills.tech";
+  const secretKey = new Uint8Array(randomBytes(32));
+  const publicKey = releasePublicKey(secretKey);
+
+  mkdirSync(join(releasesDir, "releases", `v${version}`), { recursive: true });
+  mkdirSync(webDir, { recursive: true });
+  mkdirSync(landingDir, { recursive: true });
+
+  writeFileSync(join(webDir, "index.html"), "<!doctype html><html><body>Doriterm Web SPA</body></html>");
+
+  // Populate release version directory with host binary, desktop feed, and stamped install.sh.
+  const hostPayload = Buffer.from("#!/bin/sh\necho doriface-host-test-binary\n");
+  writeFileSync(join(releasesDir, "releases", `v${version}`, "doriface-host-linux-x64"), hostPayload);
+
+  const installTemplate = `#!/bin/sh\nGET_ORIGIN="\${DORIFACE_GET_ORIGIN:-https://get.doriterm.com}"\nrelease="__DORIFACE_RELEASE__"\necho "install $release from $GET_ORIGIN"\n`;
+  const stamped = stampInstallScript(installTemplate, version, origin);
+  writeFileSync(join(releasesDir, "releases", `v${version}`, "install.sh"), stamped);
+  writeFileSync(join(releasesDir, "install.sh"), stamped);
+
+  const desktopFeed = [
+    `version: ${version}`,
+    "files:",
+    `  - url: Doriterm-${version}-x86_64.AppImage`,
+    "    sha512: fakehash",
+    "    size: 1234",
+    `path: Doriterm-${version}-x86_64.AppImage`,
+    "releaseDate: '2026-12-10T00:00:00.000Z'",
+    "",
+  ].join("\n");
+  writeFileSync(join(releasesDir, "releases", `v${version}`, "latest-linux.yml"), desktopFeed);
+  writeFileSync(join(releasesDir, "releases", `v${version}`, `Doriterm-${version}-x86_64.AppImage`), "appimage-bytes");
+
+  writeSignedReleaseArtifacts({
+    releasesRoot: releasesDir,
+    version,
+    channel: "stable",
+    origin,
+    secretKey,
+  });
+
+  // Package a real executable shell script as herdr-core to test core mirror packaging & serving.
+  const fakeHc = join(dir, "fake-hc");
+  writeFileSync(fakeHc, `#!/bin/sh\necho "hc ${coreVersion}"\n`);
+  chmodSync(fakeHc, 0o755);
+  packageCoreMirror({
+    releasesRoot: releasesDir,
+    origin,
+    secretKey,
+    hcBin: fakeHc,
+  });
+
+  const config = parseSelfhostConfig({
+    SELFHOST_HOST: "127.0.0.1",
+    SELFHOST_PORT: "0",
+    SELFHOST_ORIGIN: origin,
+    SELFHOST_DATA_DIR: dir,
+    SELFHOST_RELEASES_DIR: releasesDir,
+    SELFHOST_WEB_DIR: webDir,
+    SELFHOST_LANDING_DIR: landingDir,
+  });
+  const running = startSelfhostServer({ config });
+  const harness = { dir, running, publicKey, version, coreVersion };
+  active.push(harness);
+  return harness;
+}
+
+afterEach(() => {
+  while (active.length > 0) {
+    const item = active.pop();
+    if (item === undefined) continue;
+    item.running.close();
+    rmSync(item.dir, { recursive: true, force: true });
+  }
+});
+
+describe("selfhost distribution and download stats", () => {
+  test("splits GET / cleanly across curl, wget, browser, and probe-web.ts", async () => {
+    const { running, version } = createDistHarness();
+
+    const curlResp = await fetch(`${running.url}/`, {
+      headers: { "User-Agent": "curl/8.5.0", Accept: "*/*" },
+    });
+    expect(curlResp.status).toBe(200);
+    expect(curlResp.headers.get("vary")).toBe("User-Agent, Accept");
+    expect(curlResp.headers.get("cache-control")).toBe("no-cache");
+    const curlBody = await curlResp.text();
+    expect(curlBody).toContain(`release="v${version}"`);
+    expect(curlBody).toContain("https://dori.ninehills.tech");
+
+    const wgetResp = await fetch(`${running.url}/`, {
+      headers: { "User-Agent": "Wget/1.21.4", Accept: "*/*" },
+    });
+    expect(wgetResp.status).toBe(200);
+    expect(wgetResp.headers.get("vary")).toBe("User-Agent, Accept");
+    expect(await wgetResp.text()).toContain(`release="v${version}"`);
+
+    const browserResp = await fetch(`${running.url}/`, {
+      headers: { "User-Agent": "Mozilla/5.0 (X11; Linux x86_64)", Accept: "text/html,application/xhtml+xml" },
+    });
+    expect(browserResp.status).toBe(200);
+    expect(browserResp.headers.get("vary")).toBe("User-Agent, Accept");
+    expect(browserResp.headers.get("content-type")).toContain("text/html");
+    expect(await browserResp.text()).toContain("Doriterm Web SPA");
+
+    // Matches .github/scripts/probe-web.ts (Bun User-Agent with Accept: text/html).
+    const probeResp = await fetch(`${running.url}/`, {
+      headers: { "User-Agent": "Bun/1.4.5", Accept: "text/html", "sec-fetch-mode": "navigate" },
+    });
+    expect(probeResp.status).toBe(200);
+    expect(probeResp.headers.get("content-type")).toContain("text/html");
+    expect(await probeResp.text()).toContain("Doriterm Web SPA");
+  });
+
+  test("serves /install.sh, /dl/:target, /v/:ver/:file with Range, Ed25519 signatures, desktop feed, core mirror, and download stats", async () => {
+    const { running, publicKey, version, coreVersion } = createDistHarness();
+
+    const installResp = await fetch(`${running.url}/install.sh`);
+    expect(installResp.status).toBe(200);
+    expect(installResp.headers.get("cache-control")).toBe("no-cache");
+    expect(await installResp.text()).toContain(`release="v${version}"`);
+
+    const dlResp = await fetch(`${running.url}/dl/host-linux-x64`, { redirect: "manual" });
+    expect(dlResp.status).toBe(302);
+    const location = dlResp.headers.get("location") ?? "";
+    expect(location).toBe(`${running.url}/v/${version}/doriface-host-linux-x64?via=dl&channel=stable`);
+
+    const binResp = await fetch(location);
+    expect(binResp.status).toBe(200);
+    expect(binResp.headers.get("cache-control")).toContain("immutable");
+    const binText = await binResp.text();
+    expect(binText).toContain("doriface-host-test-binary");
+
+    // Range request on release file.
+    const rangeResp = await fetch(`${running.url}/v/${version}/doriface-host-linux-x64`, {
+      headers: { Range: "bytes=0-8" },
+    });
+    expect(rangeResp.status).toBe(206);
+    expect(rangeResp.headers.get("content-range")).toMatch(/^bytes 0-8\//);
+    expect(await rangeResp.text()).toBe("#!/bin/sh");
+
+    // Verify SHA256SUMS.txt + Ed25519 signature.
+    const sumsBytes = new Uint8Array(await (await fetch(`${running.url}/v/${version}/SHA256SUMS.txt`)).arrayBuffer());
+    const sumsSig = await (await fetch(`${running.url}/v/${version}/SHA256SUMS.txt.sig`)).text();
+    expect(verifyRelease(sumsBytes, sumsSig, [publicKey])).toBe(true);
+
+    // Verify host signed manifest.
+    const hostManifestBytes = new Uint8Array(
+      await (await fetch(`${running.url}/host/stable/manifest.json`)).arrayBuffer(),
+    );
+    const hostManifestSig = await (await fetch(`${running.url}/host/stable/manifest.json.sig`)).text();
+    expect(verifyRelease(hostManifestBytes, hostManifestSig, [publicKey])).toBe(true);
+    const parsedHostManifest = parseHostManifest(new TextDecoder().decode(hostManifestBytes));
+    expect(parsedHostManifest?.version).toBe(version);
+    expect(parsedHostManifest?.targets["linux-x64"]?.url).toBe(
+      `https://dori.ninehills.tech/host/stable/${version}/doriface-host-linux-x64`,
+    );
+
+    // Verify desktop feed rewrite with version prefix and stagingPercentage.
+    const feedResp = await fetch(`${running.url}/desktop/stable/latest-linux.yml`);
+    expect(feedResp.status).toBe(200);
+    const feedBody = await feedResp.text();
+    expect(feedBody).toContain(`url: ${version}/Doriterm-${version}-x86_64.AppImage`);
+    expect(feedBody).toContain("stagingPercentage: 100");
+
+    // Verify herdr-core signed mirror.
+    const coreLatestBytes = new Uint8Array(await (await fetch(`${running.url}/core/latest.json`)).arrayBuffer());
+    const coreSig = await (await fetch(`${running.url}/core/${coreVersion}/manifest.json.sig`)).text();
+    expect(verifyRelease(coreLatestBytes, coreSig, [publicKey])).toBe(true);
+    const coreManifest = JSON.parse(new TextDecoder().decode(coreLatestBytes)) as {
+      version: string;
+      targets: Record<string, { url: string; sha256: string }>;
+    };
+    expect(coreManifest.version).toBe(coreVersion);
+    const targetKey = Object.keys(coreManifest.targets)[0];
+    expect(targetKey).toBeDefined();
+    if (targetKey !== undefined) {
+      const archiveResp = await fetch(`${running.url}/core/${coreVersion}/herdr-core-${targetKey}.tar.gz`);
+      expect(archiveResp.status).toBe(200);
+      expect((await archiveResp.arrayBuffer()).byteLength).toBeGreaterThan(20);
+    }
+
+    // QA-tagged downloads and HEAD requests are excluded from download stats.
+    const qaResp = await fetch(`${running.url}/install.sh`, {
+      headers: { "User-Agent": "doriterm-install-qa test" },
+    });
+    expect(qaResp.status).toBe(200);
+    const headResp = await fetch(`${running.url}/install.sh`, { method: "HEAD" });
+    expect(headResp.status).toBe(200);
+
+    // Verify SQLite download statistics.
+    const statsResp = await fetch(`${running.url}/stats/downloads`);
+    expect(statsResp.status).toBe(200);
+    const stats = (await statsResp.json()) as {
+      downloads: number;
+      checks: number;
+      byKind: Record<string, number>;
+    };
+    expect(stats.byKind["installer"]).toBe(1);
+    expect(stats.byKind["host"]).toBe(2); // full GET + bytes=0-8 GET
+    expect(stats.byKind["checksums"]).toBe(1);
+    expect(stats.checks).toBe(2); // host manifest + desktop feed
+    expect(stats.downloads).toBe(4);
+  });
+
+  test("serves browser-readable install & download page at GET /get and /get/", async () => {
+    const { running, version } = createDistHarness();
+
+    for (const path of ["/get", "/get/"]) {
+      // oxlint-disable-next-line no-await-in-loop -- sequential assertions per route variant
+      const response = await fetch(`${running.url}${path}`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
+      expect(response.headers.get("cache-control")).toBe("no-cache");
+      expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(response.headers.get("x-frame-options")).toBe("DENY");
+      expect(response.headers.get("content-security-policy")).toContain("script-src 'sha256-");
+      // oxlint-disable-next-line no-await-in-loop -- read body sequentially
+      const html = await response.text();
+      expect(html).toContain(`v${version}`);
+      expect(html).toContain("curl -fsSL https://dori.ninehills.tech | sh");
+      expect(html).toContain("curl -fsSL https://dori.ninehills.tech/install.sh | sh");
+      expect(html).toContain('href="/dl/host-linux-x64"');
+      expect(html).toContain('href="/dl/host-linux-arm64"');
+      expect(html).toContain('href="/dl/host-mac-x64"');
+      expect(html).toContain('href="/dl/host-mac-arm64"');
+      expect(html).toContain(`/v/${version}/SHA256SUMS.txt`);
+      expect(html).toContain(`/v/${version}/SHA256SUMS.txt.sig`);
+      expect(html).toContain('href="/"');
+      expect(html).toContain('href="/privacy/"');
+      expect(html).toContain('href="/telemetry/"');
+      expect(html).not.toContain("doriterm.com");
+      expect(html).not.toContain("omo.dev");
+    }
+
+    const headResp = await fetch(`${running.url}/get`, { method: "HEAD" });
+    expect(headResp.status).toBe(200);
+    expect(headResp.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(await headResp.text()).toBe("");
+  });
+
+  test("blocks path traversal on distribution routes", async () => {
+    const { running, version, coreVersion } = createDistHarness();
+
+    const traversalUrls = [
+      `/v/${version}/..%2f..%2fetc%2fpasswd`,
+      `/v/..%2f/install.sh`,
+      `/core/${coreVersion}/..%2flatest`,
+      `/desktop/stable/..%2fsecret.yml`,
+      `/host/stable/..%2fsecret.json`,
+      `/v/${version}/.complete`,
+    ];
+
+    for (const path of traversalUrls) {
+      // oxlint-disable-next-line no-await-in-loop -- sequential assertions per malformed path
+      const response = await fetch(`${running.url}${path}`);
+      expect(response.status).toBe(404);
+    }
+  });
+});

@@ -12,8 +12,10 @@
     { "path": "packages/telemetry" },
     { "path": "packages/sentry" },
     { "path": "apps/host" },
+    { "path": "apps/relay" },
     { "path": "apps/push-bridge" },
     { "path": "apps/get" },
+    { "path": "apps/selfhost" },
     { "path": "apps/mobile" },
     { "path": "packages/ui" },
     { "path": "apps/web" },
@@ -23,7 +25,6 @@
     { "path": "packages/ghostty-wasm" },
     { "path": "tests/relay" },
     { "path": "qa/live" },
-    { "path": "tests/relay-fetch" },
     { "path": "tests/ci" },
     { "path": ".github/e2b" }
   ]

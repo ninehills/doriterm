@@ -1,0 +1,29 @@
+{
+  "name": "@doriface/selfhost",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./server": "./src/server.ts",
+    "./config": "./src/config.ts",
+    "./telemetry": "./src/telemetry.ts",
+    "./distribution": "./src/distribution.ts",
+    "./static": "./src/static.ts"
+  },
+  "scripts": {
+    "start": "bun src/main.ts",
+    "build-release": "bun scripts/build-release.ts",
+    "test": "bun test src",
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "@doriface/crypto": "workspace:*",
+    "@doriface/get": "workspace:*",
+    "@doriface/push-bridge": "workspace:*",
+    "@doriface/relay": "workspace:*",
+    "@doriface/telemetry": "workspace:*",
+    "@doriface/telemetry-schema": "workspace:*"
+  }
+}

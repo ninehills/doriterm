@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import type { UpdateReady } from "../shared/bridge.ts";
 import type { UpdateChannel, UpdateFailure, UpdateStatus } from "../shared/update.ts";
 
@@ -13,6 +14,37 @@ export function resolveUpdateOrigin(override: string | undefined): string {
 }
 
 export const feedUrl = (origin: string, channel: UpdateChannel): string => `${origin}/desktop/${channel}`;
+
+export function manualMacDownloadUrl(origin: string, channel: UpdateChannel, arch: string = process.arch): string {
+  const macArch = arch === "x64" ? "x64" : "arm64";
+  const prefix = channel === "beta" ? "beta/" : "";
+  return `${origin}/dl/${prefix}mac-${macArch}.dmg`;
+}
+
+export interface AdHocMacCheckOptions {
+  readonly platform?: string;
+  readonly packaged?: boolean;
+  readonly bundlePath?: string;
+  readonly runCodesign?: (bundlePath: string) => string;
+}
+
+function readCodesignOutput(bundlePath: string): string {
+  const result = spawnSync("/usr/bin/codesign", ["-dv", bundlePath], {
+    encoding: "utf8",
+    timeout: 3000,
+  });
+  return `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
+}
+
+/** Whether this packaged macOS app uses ad-hoc signing (`Signature=adhoc`), where Squirrel.Mac cannot update in place. */
+export function isAdHocMacApp(options: AdHocMacCheckOptions = {}): boolean {
+  const platform = options.platform ?? process.platform;
+  if (platform !== "darwin" || options.packaged !== true) return false;
+  const { bundlePath } = options;
+  if (bundlePath === undefined || bundlePath === "") return false;
+  const output = options.runCodesign ? options.runCodesign(bundlePath) : readCodesignOutput(bundlePath);
+  return output.includes("Signature=adhoc");
+}
 
 /**
  * A download that has not moved for this long gets its own line in Settings. electron-updater keeps the transfer it has
@@ -58,6 +90,7 @@ const FAILURE_STAGES: Readonly<Record<UpdateFailure, string>> = {
 const RESULTS: Partial<Record<UpdateStatus["state"], UpdateResultOutcome>> = {
   current: "up_to_date",
   downloading: "available",
+  manual: "available",
   ready: "downloaded",
   failed: "failed",
 };
@@ -80,6 +113,9 @@ export interface WatchOptions {
   /** Hears each step an update reached, once per entry into it: never its version or its error's words. */
   readonly report?: (attributes: UpdateResultAttributes) => void;
   readonly timer?: StartTimer;
+  /** True when the packaged macOS app is ad-hoc signed and must guide the user to download a fresh DMG. */
+  readonly isAdHocMac?: boolean | (() => boolean);
+  readonly arch?: string;
 }
 
 const core = (version: string): number[] => (version.split("-")[0] ?? "").split(".").map(Number);
@@ -101,6 +137,7 @@ export class UpdateWatch {
   #status: UpdateStatus = { state: "idle" };
   #channel: UpdateChannel;
   #cancelStall: () => void = () => undefined;
+  #adHocMac: boolean | undefined;
   readonly #updater: Updater;
   readonly #options: WatchOptions;
   readonly #timer: StartTimer;
@@ -181,12 +218,19 @@ export class UpdateWatch {
       this.#options.onReady({ version: info.version });
     });
     updater.on("error", (error) => {
-      if (this.#status.state === "downloading") this.#fail("download", error.message);
+      if (this.#status.state === "downloading" || this.#status.state === "ready") this.#fail("download", error.message);
       else if (this.#status.state === "checking") this.#fail("check", error.message);
       else this.#options.log(`update: ${error.message}`);
     });
     this.#feed();
     this.check();
+  }
+
+  #isAdHocMac(): boolean {
+    if (this.#adHocMac !== undefined) return this.#adHocMac;
+    const check = this.#options.isAdHocMac;
+    this.#adHocMac = typeof check === "function" ? check() : (check ?? false);
+    return this.#adHocMac;
   }
 
   #available(info: AvailableUpdate): void {
@@ -198,6 +242,10 @@ export class UpdateWatch {
         "below-floor",
         `Doriterm ${current} is older than ${floor}, the oldest version that can update itself to ${info.version}. Download ${info.version} from ${host}.`,
       );
+    }
+    if (this.#isAdHocMac()) {
+      const url = manualMacDownloadUrl(this.#options.origin ?? UPDATE_ORIGIN, this.#channel, this.#options.arch);
+      return this.#set({ state: "manual", version: info.version, url });
     }
     this.#set({ state: "downloading", version: info.version, percent: 0 });
     this.#armStall(info.version);
@@ -226,7 +274,9 @@ export class UpdateWatch {
   setChannel(channel: UpdateChannel): void {
     this.#channel = channel;
     this.#feed();
-    if (this.#status.state === "failed" || this.#status.state === "current") this.#set({ state: "idle" });
+    if (this.#status.state === "failed" || this.#status.state === "current" || this.#status.state === "manual") {
+      this.#set({ state: "idle" });
+    }
     this.check();
   }
 

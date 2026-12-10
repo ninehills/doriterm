@@ -1,4 +1,4 @@
-import { bridgeMethod } from "./bridge.ts";
+import { bridgeMethod, openDesktopExternal } from "./bridge.ts";
 
 /** The desktop app's update channel (#1969), mirrored from apps/desktop/src/shared/update.ts. */
 export type UpdateChannel = "stable" | "beta";
@@ -7,6 +7,7 @@ export type UpdateChannel = "stable" | "beta";
 export type DesktopUpdateStatus =
   | { readonly state: "idle" | "checking" | "current" }
   | { readonly state: "downloading"; readonly version: string; readonly percent: number }
+  | { readonly state: "manual"; readonly version: string; readonly url: string }
   | { readonly state: "ready"; readonly version: string }
   | { readonly state: "failed"; readonly reason: string; readonly message: string };
 
@@ -17,6 +18,7 @@ export interface UpdateSetting {
   check(): Promise<void>;
   /** The status now, then every change, until the answered function is called. */
   onStatus(listener: (status: DesktopUpdateStatus | null) => void): () => void;
+  openDownload?(url: string): void;
 }
 
 const asChannel = (value: unknown): UpdateChannel | null => (value === "stable" || value === "beta" ? value : null);
@@ -27,10 +29,12 @@ function asStatus(value: unknown): DesktopUpdateStatus | null {
   const state = field("state");
   const version = field("version");
   const message = field("message");
+  const url = field("url");
   if (state === "idle" || state === "checking" || state === "current") return { state };
   if (state === "downloading" && typeof version === "string") {
     return { state, version, percent: Number(field("percent")) || 0 };
   }
+  if (state === "manual" && typeof version === "string" && typeof url === "string") return { state, version, url };
   if (state === "ready" && typeof version === "string") return { state, version };
   if (state === "failed" && typeof message === "string") return { state, reason: String(field("reason")), message };
   return null;
@@ -52,5 +56,6 @@ export function desktopUpdateSetting(scope: object = globalThis): UpdateSetting 
       // A shell from before #1982 answers nothing to stop.
       return typeof stop === "function" ? () => void stop() : () => undefined;
     },
+    openDownload: (url) => openDesktopExternal(url, scope),
   };
 }

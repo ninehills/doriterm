@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   removeRigs,
@@ -114,10 +114,8 @@ describe("install.sh on Linux", () => {
       stderr: "pipe",
     });
     const asked = readFileSync(r.log, "utf8");
-    expect(asked).toContain("curl https://dori.ninehills.tech/v/9.9.9/doriface-host-linux-x64");
-    expect(asked).toContain(
-      "curl https://github.com/ninehills/doriterm/releases/download/v9.9.9/doriface-host-linux-x64",
-    );
+    expect(asked).toContain("curl https://dori.ninehills.tech/v/9.9.9/SHA256SUMS.txt");
+    expect(asked).toContain("curl https://github.com/ninehills/doriterm/releases/download/v9.9.9/SHA256SUMS.txt");
     expect(asked).not.toContain("sisyphuslabs");
     expect(asked).not.toContain("get.doriterm.com");
     expect(asked).not.toContain("/latest/");
@@ -132,7 +130,7 @@ describe("install.sh on Linux", () => {
     const unstampedAsked = readFileSync(r.log, "utf8");
     expect(unstampedAsked).toContain("curl https://dori.ninehills.tech/host/stable/manifest.json");
     expect(unstampedAsked).toContain(
-      "curl https://github.com/ninehills/doriterm/releases/latest/download/doriface-host-linux-x64",
+      "curl https://github.com/ninehills/doriterm/releases/latest/download/SHA256SUMS.txt",
     );
     expect(unstampedAsked).not.toContain("sisyphuslabs");
     expect(unstampedAsked).not.toContain("get.doriterm.com");
@@ -324,6 +322,189 @@ describe("install.sh on Linux", () => {
     expect(readdirSync(join(optedIn.home, ".claude", "skills"))).toEqual(["doriterm"]);
     expect(existsSync(join(optedIn.home, ".agents", "skills", "doriterm", "SKILL.md"))).toBe(true);
     expect(existsSync(join(optedIn.home, ".agents", "skills", "doriterm-ultimate"))).toBe(false);
+  });
+});
+
+async function runHttpInstall(
+  r: ReturnType<typeof rig>,
+  baseUrl: string,
+  args: readonly string[] = [],
+): Promise<{ code: number; out: string; err: string; calls: string[] }> {
+  const proc = Bun.spawn(["/bin/sh", SCRIPT, "--from", baseUrl, ...args], {
+    env: {
+      HOME: r.home,
+      PATH: [r.stubs, "/usr/bin", "/bin"].join(":"),
+      SHELL: "/bin/zsh",
+      TMPDIR: r.root,
+    },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [code, out, err] = await Promise.all([
+    proc.exited,
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+  ]);
+  return {
+    code,
+    out,
+    err,
+    calls: readFileSync(r.log, "utf8").trim().split("\n").filter(Boolean),
+  };
+}
+
+function makeSignedHost(log: string, failOnceFlag?: string): string {
+  const lines = [
+    "#!/bin/sh",
+    `echo "doriface-host $*" >> "${log}"`,
+    `if [ "$1" = --install-hc ]; then mkdir -p "$HOME/.local/bin"; printf '#!/bin/sh\\necho 0.1.17\\n' > "$HOME/.local/bin/hc"; chmod 755 "$HOME/.local/bin/hc"; exit 0; fi`,
+    `if [ "$1" = --help ]; then printf '  --auto-update <ch>\\n'; exit 0; fi`,
+  ];
+  if (failOnceFlag !== undefined) {
+    lines.push(`if [ "$1" = verify-release ] && [ -f "${failOnceFlag}" ]; then rm -f "${failOnceFlag}"; exit 1; fi`);
+  }
+  lines.push(`if [ "$1" = verify-release ]; then [ "$(cat "$3")" = valid-sig ] && exit 0; exit 1; fi`);
+  lines.push("");
+  return lines.join("\n");
+}
+
+describe("install.sh checksum pre-check and download deduplication", () => {
+  test("skips downloading the binary on repeat install when SHA-256 and signature match, and re-downloads when tampered or outdated", async () => {
+    const r = rig("Linux");
+    const asset = "doriface-host-linux-x64";
+    const failOnceFlag = join(r.root, "fail-verify-once");
+    const hostBody = makeSignedHost(r.log, failOnceFlag);
+    const sumsBody = `${sha256(hostBody)}  ${asset}\n`;
+    let sigBody: string | null = "valid-sig";
+
+    const counts = new Map<string, number>();
+    const bump = (pathname: string): void => {
+      counts.set(pathname, (counts.get(pathname) ?? 0) + 1);
+    };
+    const countOf = (pathname: string): number => counts.get(pathname) ?? 0;
+
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        const pathname = new URL(req.url).pathname;
+        bump(pathname);
+        if (pathname === "/SHA256SUMS.txt") return new Response(sumsBody);
+        if (pathname === "/SHA256SUMS.txt.sig") {
+          return sigBody === null ? new Response("not found", { status: 404 }) : new Response(sigBody);
+        }
+        if (pathname === `/${asset}`) return new Response(hostBody);
+        return new Response("not found", { status: 404 });
+      },
+    });
+
+    try {
+      const baseUrl = `http://127.0.0.1:${server.port}`;
+      const installedBin = join(r.home, ".local", "bin", "doriface-host");
+
+      // 1. First install: fetches SHA256SUMS.txt, SHA256SUMS.txt.sig, and the binary.
+      const first = await runHttpInstall(r, baseUrl, ["--version", "v0.1.20", "--no-pair"]);
+      expect(first.err).toBe("");
+      expect(first.code).toBe(0);
+      expect(countOf("/SHA256SUMS.txt")).toBe(1);
+      expect(countOf("/SHA256SUMS.txt.sig")).toBe(1);
+      expect(countOf(`/${asset}`)).toBe(1);
+      expect(readFileSync(installedBin, "utf8")).toBe(hostBody);
+      expect(first.calls).toContain("doriface-host --install-hc");
+      expect(first.calls).toContain("systemctl --user restart doriface-host.service");
+
+      // 2. Repeat install with matching SHA-256 and valid signature: 0 binary requests, service setup still runs.
+      counts.clear();
+      writeFileSync(r.log, "");
+      const second = await runHttpInstall(r, baseUrl, ["--version", "v0.1.20", "--no-pair"]);
+      expect(second.err).toBe("");
+      expect(second.code).toBe(0);
+      expect(countOf("/SHA256SUMS.txt")).toBe(1);
+      expect(countOf("/SHA256SUMS.txt.sig")).toBe(1);
+      expect(countOf(`/${asset}`)).toBe(0);
+      expect(second.out).toContain("doriface-host v0.1.20 is already up to date (checksum matched), skipping download");
+      expect(second.out).not.toContain(`downloading ${asset}`);
+      expect(second.calls.some((call) => call.startsWith("doriface-host verify-release "))).toBe(true);
+      expect(second.calls).not.toContain("doriface-host --install-hc");
+      expect(second.calls).toContain("systemctl --user daemon-reload");
+      expect(second.calls).toContain("systemctl --user enable doriface-host.service");
+      expect(second.calls).toContain("systemctl --user restart doriface-host.service");
+
+      // 3. Tampered / outdated local binary: hash mismatch triggers re-download and restores the valid binary.
+      writeFileSync(installedBin, "#!/bin/sh\necho old-or-tampered\n");
+      chmodSync(installedBin, 0o755);
+      counts.clear();
+      writeFileSync(r.log, "");
+      const repaired = await runHttpInstall(r, baseUrl, ["--version", "v0.1.20", "--no-pair"]);
+      expect(repaired.err).toBe("");
+      expect(repaired.code).toBe(0);
+      expect(countOf("/SHA256SUMS.txt")).toBe(1);
+      expect(countOf("/SHA256SUMS.txt.sig")).toBe(1);
+      expect(countOf(`/${asset}`)).toBe(1);
+      expect(readFileSync(installedBin, "utf8")).toBe(hostBody);
+      expect(repaired.calls).toContain("systemctl --user restart doriface-host.service");
+
+      // 4. Local verify-release fails on pre-check: falls back to downloading, verifying, and replacing.
+      writeFileSync(failOnceFlag, "1");
+      counts.clear();
+      writeFileSync(r.log, "");
+      const verifyFallback = await runHttpInstall(r, baseUrl, ["--version", "v0.1.20", "--no-pair"]);
+      expect(verifyFallback.err).toBe("");
+      expect(verifyFallback.code).toBe(0);
+      expect(countOf(`/${asset}`)).toBe(1);
+      expect(readFileSync(installedBin, "utf8")).toBe(hostBody);
+
+      // 5. Invalid remote signature even when local SHA-256 matches: refuses to skip and fails loudly.
+      sigBody = "forged-sig";
+      counts.clear();
+      writeFileSync(r.log, "");
+      const badSig = await runHttpInstall(r, baseUrl, ["--version", "v0.1.20", "--no-pair"]);
+      expect(badSig.code).toBe(1);
+      expect(badSig.err).toContain("SHA256SUMS.txt is not signed by a Doriterm release key; nothing was installed");
+      expect(badSig.calls).not.toContain("systemctl --user restart doriface-host.service");
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("skips downloading on repeat install for an unsigned --from release without --version", async () => {
+    const r = rig("Linux");
+    const asset = "doriface-host-linux-x64";
+    const hostBody = makeSignedHost(r.log);
+    const sumsBody = `${sha256(hostBody)}  ${asset}\n`;
+    const counts = new Map<string, number>();
+
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        const pathname = new URL(req.url).pathname;
+        counts.set(pathname, (counts.get(pathname) ?? 0) + 1);
+        if (pathname === "/SHA256SUMS.txt") return new Response(sumsBody);
+        if (pathname === `/${asset}`) return new Response(hostBody);
+        return new Response("not found", { status: 404 });
+      },
+    });
+
+    try {
+      const baseUrl = `http://127.0.0.1:${server.port}`;
+
+      const first = await runHttpInstall(r, baseUrl, ["--no-service", "--no-pair"]);
+      expect(first.err).toBe("");
+      expect(first.code).toBe(0);
+      expect(counts.get(`/${asset}`) ?? 0).toBe(1);
+
+      counts.clear();
+      const second = await runHttpInstall(r, baseUrl, ["--no-service", "--no-pair"]);
+      expect(second.err).toBe("");
+      expect(second.code).toBe(0);
+      expect(counts.get("/SHA256SUMS.txt") ?? 0).toBe(1);
+      expect(counts.get(`/${asset}`) ?? 0).toBe(0);
+      expect(second.out).toContain("doriface-host is already up to date (checksum matched), skipping download");
+      expect(second.out).toContain("start the host with:");
+    } finally {
+      server.stop(true);
+    }
   });
 });
 

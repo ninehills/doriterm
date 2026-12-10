@@ -4,9 +4,8 @@ import { NARROW } from "../narrow.ts";
 const LINKS = NARROW ? (["Docs"] as const) : (["Ultrawork", "Mass ulw", "Models", "Skills", "Docs"] as const);
 
 /**
- * The page the browser pane shows: omo.dev's own hero as its dev server serves it on localhost, in its look (dark
- * ground, dot field, two-tone headline, one solid button). It is a page inside the app, so it keeps its own colours in
- * both of the landing's themes.
+ * The sample page the browser pane shows, styled with a dark ground, dot field, two-tone headline and solid button.
+ * It is a page inside the app, so it keeps its own colours in both of the landing's themes.
  */
 export function SampleSite({
   scrollY = 0,

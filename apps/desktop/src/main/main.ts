@@ -19,7 +19,7 @@ import { installHc } from "@doriface/host/hc-install";
 import electronUpdater from "electron-updater";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { contextMenuTemplate } from "../config/context-menu.ts";
 import { contentSecurityPolicy } from "../config/csp.ts";
 import { DEEP_LINK_SCHEME, deepLinkArg } from "../config/deep-link.ts";
@@ -65,7 +65,7 @@ import { registerAppScheme, serveApp } from "./protocol.ts";
 import { applyMacTitlebar } from "./titlebar.ts";
 import { readSaved, rememberPlacement, placedWindow, savedPlacement, writeSaved } from "./window-state.ts";
 import { revealWhenReady } from "./window-reveal.ts";
-import { resolveUpdateOrigin, UpdateWatch } from "./updater.ts";
+import { isAdHocMacApp, resolveUpdateOrigin, UpdateWatch } from "./updater.ts";
 import { registerUpdateIpc } from "./ipc-update.ts";
 import { registerBrowserIpc } from "./ipc-browser.ts";
 import { registerTelemetryIpc } from "./ipc-telemetry.ts";
@@ -307,6 +307,12 @@ function ready(): void {
           currentVersion: app.getVersion(),
           channel: savedUpdateChannel(),
           origin: updateOrigin(),
+          isAdHocMac: () =>
+            isAdHocMacApp({
+              platform,
+              packaged: app.isPackaged,
+              bundlePath: resolve(process.resourcesPath, "..", ".."),
+            }),
           onReady: () => liveWindow()?.webContents.send(Channel.updateReady),
           onStatus: (status) => liveWindow()?.webContents.send(Channel.updateStatus, status),
           report: (attributes) => {

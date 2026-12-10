@@ -14,10 +14,11 @@ export type UpdateStatus =
   | { readonly state: "checking" }
   | { readonly state: "current" }
   | { readonly state: "downloading"; readonly version: string; readonly percent: number }
+  | { readonly state: "manual"; readonly version: string; readonly url: string }
   | { readonly state: "ready"; readonly version: string }
   | { readonly state: "failed"; readonly reason: UpdateFailure; readonly message: string };
 
-const STATES = new Set(["idle", "checking", "current", "downloading", "ready", "failed"]);
+const STATES = new Set(["idle", "checking", "current", "downloading", "manual", "ready", "failed"]);
 const REASONS = new Set(["check", "download", "stalled", "below-floor"]);
 
 export function isUpdateStatus(value: unknown): value is UpdateStatus {
@@ -26,6 +27,7 @@ export function isUpdateStatus(value: unknown): value is UpdateStatus {
   const state = field("state");
   if (typeof state !== "string" || !STATES.has(state)) return false;
   if (state === "downloading") return typeof field("version") === "string" && typeof field("percent") === "number";
+  if (state === "manual") return typeof field("version") === "string" && typeof field("url") === "string";
   if (state === "ready") return typeof field("version") === "string";
   if (state === "failed") return REASONS.has(String(field("reason"))) && typeof field("message") === "string";
   return true;

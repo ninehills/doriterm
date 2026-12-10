@@ -5,8 +5,8 @@ import { useSyncExternalStore } from "react";
  * staged (it restarts into it). It lights the sidebar's Settings dot and Settings offers to apply it.
  */
 export interface PendingUpdate {
-  readonly apply: "reload" | "restart";
-  /** The staged release's version; a waiting service worker has none. */
+  readonly apply: "reload" | "restart" | "download";
+  /** The staged or available release's version; a waiting service worker has none. */
   readonly version?: string;
   readonly run: () => void;
 }

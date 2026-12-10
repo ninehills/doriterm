@@ -230,6 +230,14 @@ export function installDesktopUpdate(scope: object = globalThis): void {
     installing.catch((error: unknown) => console.error(`install update: ${String(error)}`));
 }
 
+/** Opens an allowlisted external link in the system browser via the desktop shell. */
+export function openDesktopExternal(url: string, scope: object = globalThis): void {
+  const open = bridgeMethod("openExternal", scope);
+  if (open === null) return;
+  const opened = open(url);
+  if (opened instanceof Promise) opened.catch((error: unknown) => console.error(`open external: ${String(error)}`));
+}
+
 /** The desktop app's vault keyholder (main process, OS key store) as one call, or null outside the desktop app. */
 export function desktopKeyholderCall(
   scope: object = globalThis,

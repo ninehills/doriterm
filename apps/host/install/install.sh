@@ -239,23 +239,6 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/doriface-install.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 trap 'exit 130' INT TERM
 
-# The binary and the checksums always come from the same base.
-fetch_release() {
-  say "downloading ${asset} from $1"
-  curl -fsSL --compressed --retry 3 -A "doriterm-install ${DORIFACE_INSTALL_UA:-}" -o "${work}/${asset}" "$1/${asset}" &&
-    curl -fsSL --compressed --retry 3 -A "doriterm-install ${DORIFACE_INSTALL_UA:-}" -o "${work}/SHA256SUMS.txt" "$1/SHA256SUMS.txt"
-}
-if ! fetch_release "$from"; then
-  [ -n "$fallback" ] || fail "could not download ${from}/${asset}"
-  say "${from} did not answer; using ${fallback}"
-  from="$fallback"
-  fetch_release "$from" || fail "could not download ${from}/${asset}"
-fi
-expected="$(awk -v name="$asset" '{ file = $2; sub(/^\*/, "", file); if (file == name) print $1 }' "${work}/SHA256SUMS.txt")"
-[ -n "$expected" ] || fail "SHA256SUMS.txt names no ${asset}"
-actual="$(sha256 "${work}/${asset}")"
-[ "$expected" = "$actual" ] || fail "${asset} does not match SHA256SUMS.txt (expected ${expected}, got ${actual}); nothing was installed"
-chmod 755 "${work}/${asset}"
 # Whether the release named (stamped, or given with --version) is one of the signed ones, v0.1.18 and later; a stamped
 # script names its release even with --from (#2297). Releases before #1969 carry no signature, and the unstamped
 # repository copy without --version names none, so for those the absence is only said (#1983).
@@ -263,23 +246,101 @@ signed_release() {
   [ -n "$version" ] || return 1
   printf '%s\n' "${version#v}" | awk -F '[.-]' '{ exit !($1 > 0 || $2 > 1 || ($2 == 1 && $3 >= 18)) }'
 }
-# The binary just checked holds the release's public key; it checks the checksums' signature. A signed release without
-# its signature installs nothing; for an older one the absence is said, not fatal; a signature that does not verify
-# never installs.
-if curl -fsSL --retry 3 -o "${work}/SHA256SUMS.txt.sig" "${from}/SHA256SUMS.txt.sig" 2>/dev/null; then
-  "${work}/${asset}" verify-release "${work}/SHA256SUMS.txt" "${work}/SHA256SUMS.txt.sig" ||
-    fail "SHA256SUMS.txt is not signed by a Doriterm release key; nothing was installed"
-elif signed_release; then
+
+# Fetch the small checksums and optional signature first, so an already up-to-date binary can skip downloading the large
+# executable while still verifying both its SHA-256 and Ed25519 release signature.
+fetch_sums() {
+  rm -f "${work}/SHA256SUMS.txt" "${work}/SHA256SUMS.txt.sig"
+  curl -fsSL --compressed --retry 3 -A "doriterm-install ${DORIFACE_INSTALL_UA:-}" -o "${work}/SHA256SUMS.txt" "$1/SHA256SUMS.txt"
+}
+
+fetch_sig() {
+  rm -f "${work}/SHA256SUMS.txt.sig"
+  if curl -fsSL --retry 3 -A "doriterm-install ${DORIFACE_INSTALL_UA:-}" -o "${work}/SHA256SUMS.txt.sig" "$1/SHA256SUMS.txt.sig" 2>/dev/null; then
+    has_sig=1
+  else
+    rm -f "${work}/SHA256SUMS.txt.sig"
+    has_sig=0
+  fi
+}
+
+# The binary, checksums, and signature always come from the same base.
+fetch_binary() {
+  say "downloading ${asset} from $1"
+  curl -fsSL --compressed --retry 3 -A "doriterm-install ${DORIFACE_INSTALL_UA:-}" -o "${work}/${asset}" "$1/${asset}"
+}
+
+parse_expected_sha() {
+  awk -v name="$asset" '{ file = $2; sub(/^\*/, "", file); if (file == name) print $1 }' "${work}/SHA256SUMS.txt"
+}
+
+if ! fetch_sums "$from"; then
+  [ -n "$fallback" ] || fail "could not download ${from}/SHA256SUMS.txt"
+  say "${from} did not answer; using ${fallback}"
+  from="$fallback"
+  fallback=""
+  fetch_sums "$from" || fail "could not download ${from}/SHA256SUMS.txt"
+fi
+expected="$(parse_expected_sha)"
+[ -n "$expected" ] || fail "SHA256SUMS.txt names no ${asset}"
+
+has_sig=0
+fetch_sig "$from"
+if [ "$has_sig" -eq 0 ] && signed_release; then
   fail "${version} is signed, but no SHA256SUMS.txt.sig came with it; nothing was installed"
-else
-  say "this release carries no SHA256SUMS.txt.sig; checked against SHA256SUMS.txt only"
 fi
 
-mkdir -p "$bin_dir"
-# Same directory, then rename: a running service keeps its old binary until the restart below.
-cp "${work}/${asset}" "${host_bin}.new"
-mv -f "${host_bin}.new" "$host_bin"
-say "installed doriface-host at ${host_bin}"
+need_download=1
+if [ -f "$host_bin" ] && [ -x "$host_bin" ]; then
+  local_sha="$(sha256 "$host_bin")"
+  if [ "$local_sha" = "$expected" ]; then
+    if [ "$has_sig" -eq 1 ]; then
+      if "$host_bin" verify-release "${work}/SHA256SUMS.txt" "${work}/SHA256SUMS.txt.sig" >/dev/null 2>&1; then
+        need_download=0
+      fi
+    else
+      say "this release carries no SHA256SUMS.txt.sig; checked against SHA256SUMS.txt only"
+      need_download=0
+    fi
+  fi
+fi
+
+if [ "$need_download" -eq 0 ]; then
+  say "doriface-host${version:+ ${version}} is already up to date (checksum matched), skipping download"
+else
+  if ! fetch_binary "$from"; then
+    [ -n "$fallback" ] || fail "could not download ${from}/${asset}"
+    say "${from} did not answer; using ${fallback}"
+    from="$fallback"
+    fallback=""
+    fetch_sums "$from" || fail "could not download ${from}/SHA256SUMS.txt"
+    expected="$(parse_expected_sha)"
+    [ -n "$expected" ] || fail "SHA256SUMS.txt names no ${asset}"
+    fetch_sig "$from"
+    if [ "$has_sig" -eq 0 ] && signed_release; then
+      fail "${version} is signed, but no SHA256SUMS.txt.sig came with it; nothing was installed"
+    fi
+    fetch_binary "$from" || fail "could not download ${from}/${asset}"
+  fi
+  actual="$(sha256 "${work}/${asset}")"
+  [ "$expected" = "$actual" ] || fail "${asset} does not match SHA256SUMS.txt (expected ${expected}, got ${actual}); nothing was installed"
+  chmod 755 "${work}/${asset}"
+  # The binary just checked holds the release's public key; it checks the checksums' signature. A signed release without
+  # its signature installs nothing; for an older one the absence is said, not fatal; a signature that does not verify
+  # never installs.
+  if [ "$has_sig" -eq 1 ]; then
+    "${work}/${asset}" verify-release "${work}/SHA256SUMS.txt" "${work}/SHA256SUMS.txt.sig" ||
+      fail "SHA256SUMS.txt is not signed by a Doriterm release key; nothing was installed"
+  else
+    say "this release carries no SHA256SUMS.txt.sig; checked against SHA256SUMS.txt only"
+  fi
+
+  mkdir -p "$bin_dir"
+  # Same directory, then rename: a running service keeps its old binary until the restart below.
+  cp "${work}/${asset}" "${host_bin}.new"
+  mv -f "${host_bin}.new" "$host_bin"
+  say "installed doriface-host at ${host_bin}"
+fi
 
 hc_path="$(command -v hc 2>/dev/null || true)"
 if [ -z "$hc_path" ] && [ -x "${HOME}/.local/bin/hc" ]; then hc_path="${HOME}/.local/bin/hc"; fi

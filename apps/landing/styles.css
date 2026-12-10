@@ -863,22 +863,6 @@ pre kbd {
   margin-top: var(--space-6);
 }
 
-.hero__makers {
-  margin: var(--space-4) 0 0;
-  font-size: var(--text-sm);
-  color: var(--ink-2);
-}
-
-.hero__makers a {
-  color: var(--ink);
-  text-underline-offset: 3px;
-  text-decoration-color: var(--line-strong);
-}
-
-.hero__makers a:hover {
-  text-decoration-color: currentColor;
-}
-
 /* 4.1a The app, live, as the hero's visual */
 .hero__stage {
   width: 100%;
@@ -999,55 +983,6 @@ pre kbd {
   .facts {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-5);
-  }
-}
-
-/* 4.7 Makers */
-.makers__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
-  margin-top: var(--space-7);
-}
-
-.maker {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-6);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
-  background: var(--surface);
-  color: inherit;
-  text-decoration: none;
-  transition: background-color var(--dur-ui) var(--ease-standard);
-}
-
-.maker:hover {
-  background: var(--surface-2);
-}
-
-.maker__name {
-  font-size: var(--text-h3);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-.maker__what {
-  color: var(--ink-2);
-  line-height: 1.6;
-  max-width: 52ch;
-}
-
-.maker__url {
-  margin-top: auto;
-  font-size: var(--text-sm);
-  color: var(--accent);
-}
-
-@media (max-width: 760px) {
-  .makers__grid {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1511,26 +1446,6 @@ pre kbd {
 .closing .hero__cta {
   justify-content: center;
   margin-top: var(--space-7);
-}
-
-/* The way on to dori.bot: one line under the buttons, its link in the accent so it reads as the next step. */
-.closing__dori {
-  margin: var(--space-6) 0 0;
-  font-size: var(--text-lede);
-  color: var(--ink-2);
-}
-
-.closing__dori a {
-  color: var(--accent);
-  font-weight: 560;
-  white-space: nowrap;
-  text-decoration: underline;
-  text-decoration-color: color-mix(in oklab, var(--accent) 40%, transparent);
-  text-underline-offset: 4px;
-}
-
-.closing__dori a:hover {
-  text-decoration-color: currentColor;
 }
 
 /* 3.10 Footer */

@@ -157,13 +157,13 @@ describe("selfhost distribution and download stats", () => {
     expect(dlResp.status).toBe(302);
     expect(dlResp.headers.get("x-doriterm-source")).toBe("local");
     const location = dlResp.headers.get("location") ?? "";
-    expect(location).toBe(`${running.url}/v/${version}/doriface-host-linux-x64?via=dl&channel=stable`);
+    expect(location).toBe(`https://dori.ninehills.tech/v/${version}/doriface-host-linux-x64?via=dl&channel=stable`);
 
     const localDesktopDl = await fetch(`${running.url}/dl/linux-x64.AppImage`, { redirect: "manual" });
     expect(localDesktopDl.status).toBe(302);
     expect(localDesktopDl.headers.get("x-doriterm-source")).toBe("local");
     expect(localDesktopDl.headers.get("location")).toBe(
-      `${running.url}/v/${version}/Doriterm-${version}-x86_64.AppImage?via=dl&channel=stable`,
+      `https://dori.ninehills.tech/v/${version}/Doriterm-${version}-x86_64.AppImage?via=dl&channel=stable`,
     );
 
     const missingDesktopDl = await fetch(`${running.url}/dl/mac-arm64.dmg`, { redirect: "manual" });
@@ -191,7 +191,8 @@ describe("selfhost distribution and download stats", () => {
     const unknownDl = await fetch(`${running.url}/dl/not-a-real-target`, { redirect: "manual" });
     expect(unknownDl.status).toBe(404);
 
-    const binResp = await fetch(location);
+    const redirectedUrl = new URL(location);
+    const binResp = await fetch(`${running.url}${redirectedUrl.pathname}${redirectedUrl.search}`);
     expect(binResp.status).toBe(200);
     expect(binResp.headers.get("cache-control")).toContain("immutable");
     const binText = await binResp.text();
@@ -391,9 +392,11 @@ describe("selfhost distribution and download stats", () => {
     const dmgDl = await fetch(`${running.url}/dl/mac-arm64.dmg`, { redirect: "manual" });
     expect(dmgDl.status).toBe(302);
     expect(dmgDl.headers.get("x-doriterm-source")).toBe("local");
-    expect(dmgDl.headers.get("location")).toBe(`${running.url}/v/${version}/${macDmg}?via=dl&channel=stable`);
+    const dmgLocation = dmgDl.headers.get("location") ?? "";
+    expect(dmgLocation).toBe(`${origin}/v/${version}/${macDmg}?via=dl&channel=stable`);
 
-    const dmgBytes = await (await fetch(dmgDl.headers.get("location") ?? "")).text();
+    const dmgPath = new URL(dmgLocation);
+    const dmgBytes = await (await fetch(`${running.url}${dmgPath.pathname}${dmgPath.search}`)).text();
     expect(dmgBytes).toBe("dmg-payload");
 
     const sumsBytes = new Uint8Array(await (await fetch(`${running.url}/v/${version}/SHA256SUMS.txt`)).arrayBuffer());
@@ -499,5 +502,117 @@ describe("selfhost distribution and download stats", () => {
       const response = await fetch(`${running.url}${path}`);
       expect(response.status).toBe(404);
     }
+  });
+
+  test("falls back to pointer.previous when the latest release has not published its desktop feed yet", async () => {
+    const { dir, running } = createDistHarness();
+    const releasesDir = join(dir, "releases");
+    const prevVersion = "0.1.47";
+    const nextVersion = "0.1.48";
+
+    const macFeed = [
+      `version: ${prevVersion}`,
+      "files:",
+      `  - url: Doriterm-${prevVersion}-arm64-mac.zip`,
+      "    sha512: prevhash",
+      "    size: 1024",
+      `path: Doriterm-${prevVersion}-arm64-mac.zip`,
+      "releaseDate: '2026-12-10T00:00:00.000Z'",
+      "",
+    ].join("\n");
+    writeFileSync(join(releasesDir, "releases", `v${prevVersion}`, "latest-mac.yml"), macFeed);
+
+    // Advance stable pointer to 0.1.48 with previous=0.1.47 before 0.1.48 has latest-mac.yml.
+    mkdirSync(join(releasesDir, "releases", `v${nextVersion}`), { recursive: true });
+    writeFileSync(
+      join(releasesDir, "channels", "stable.json"),
+      JSON.stringify({
+        version: nextVersion,
+        previous: prevVersion,
+        rollout: 100,
+        minimum: "0.1.10",
+        publishedAt: "2026-12-10T10:00:00.000Z",
+      }),
+    );
+
+    const fallbackResp = await fetch(`${running.url}/desktop/stable/latest-mac.yml`);
+    expect(fallbackResp.status).toBe(200);
+    const fallbackBody = await fallbackResp.text();
+    expect(fallbackBody).toContain(`version: ${prevVersion}`);
+    expect(fallbackBody).toContain(`url: ${prevVersion}/Doriterm-${prevVersion}-arm64-mac.zip`);
+    expect(fallbackBody).toContain("stagingPercentage: 100");
+    expect(fallbackBody).toContain("minimumVersion: 0.1.10");
+
+    // Once 0.1.48 publishes its own latest-mac.yml, it serves 0.1.48 directly.
+    const nextMacFeed = [
+      `version: ${nextVersion}`,
+      "files:",
+      `  - url: Doriterm-${nextVersion}-arm64-mac.zip`,
+      "    sha512: nexthash",
+      "    size: 2048",
+      `path: Doriterm-${nextVersion}-arm64-mac.zip`,
+      "releaseDate: '2026-12-10T10:00:00.000Z'",
+      "",
+    ].join("\n");
+    writeFileSync(join(releasesDir, "releases", `v${nextVersion}`, "latest-mac.yml"), nextMacFeed);
+    const latestResp = await fetch(`${running.url}/desktop/stable/latest-mac.yml`);
+    expect(latestResp.status).toBe(200);
+    expect(await latestResp.text()).toContain(`url: ${nextVersion}/Doriterm-${nextVersion}-arm64-mac.zip`);
+
+    // A yanked previous release is never served as fallback.
+    rmSync(join(releasesDir, "releases", `v${nextVersion}`, "latest-mac.yml"));
+    writeFileSync(join(releasesDir, "releases", `v${prevVersion}`, ".yanked"), "recalled\n");
+    const yankedResp = await fetch(`${running.url}/desktop/stable/latest-mac.yml`);
+    expect(yankedResp.status).toBe(404);
+  });
+
+  test("serves 206 multipart/byteranges for multi-range differential update requests", async () => {
+    const { dir, running, version } = createDistHarness();
+    const payload = "0123456789abcdefghijklmnopqrstuv";
+    const zipName = `Doriterm-${version}-arm64-mac.zip`;
+    writeFileSync(join(dir, "releases", "releases", `v${version}`, zipName), payload);
+
+    const resp = await fetch(`${running.url}/desktop/stable/${version}/${zipName}`, {
+      headers: { Range: "bytes=2-4, 10-11, 20-25, 30-" },
+    });
+    expect(resp.status).toBe(206);
+    expect(resp.headers.get("accept-ranges")).toBe("bytes");
+    expect(resp.headers.get("x-doriterm-source")).toBe("local");
+    const contentType = resp.headers.get("content-type") ?? "";
+    const boundary = /^multipart\/byteranges; boundary=(\S+)$/.exec(contentType)?.[1];
+    if (boundary === undefined) throw new Error(`expected multipart/byteranges, got ${contentType}`);
+    const body = await resp.text();
+    expect(body.startsWith(`--${boundary}\r\n`)).toBe(true);
+    expect(body.endsWith(`\r\n--${boundary}--\r\n`)).toBe(true);
+    const inner = body.slice(0, -`\r\n--${boundary}--\r\n`.length);
+    const parsedParts = inner
+      .split(`--${boundary}\r\n`)
+      .slice(1)
+      .map((part) => {
+        const [head = "", data = ""] = part.split("\r\n\r\n");
+        return { range: /Content-Range: (.+)/.exec(head)?.[1] ?? "", data: data.replace(/\r\n$/, "") };
+      });
+    expect(parsedParts).toEqual([
+      { range: "bytes 2-4/32", data: "234" },
+      { range: "bytes 10-11/32", data: "ab" },
+      { range: "bytes 20-25/32", data: "klmnop" },
+      { range: "bytes 30-31/32", data: "uv" },
+    ]);
+
+    // Mismatched If-Range falls back to 200 full payload, per RFC 9110.
+    const staleResp = await fetch(`${running.url}/desktop/stable/${version}/${zipName}`, {
+      headers: { Range: "bytes=0-3, 10-12", "If-Range": '"stale-etag"' },
+    });
+    expect(staleResp.status).toBe(200);
+    expect(await staleResp.text()).toBe(payload);
+
+    // Multi-range on a file with a .gz sidecar serves raw 206 multipart/byteranges without gzip encoding.
+    const gzMultiResp = await fetch(`${running.url}/v/${version}/doriface-host-linux-x64`, {
+      headers: { "Accept-Encoding": "gzip", Range: "bytes=0-1, 10-14" },
+      decompress: false,
+    });
+    expect(gzMultiResp.status).toBe(206);
+    expect(gzMultiResp.headers.get("content-encoding")).toBeNull();
+    expect(gzMultiResp.headers.get("content-type")).toMatch(/^multipart\/byteranges; boundary=\S+$/);
   });
 });

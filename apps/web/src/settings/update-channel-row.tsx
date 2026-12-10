@@ -1,6 +1,7 @@
 import { Button, SegmentedControl, SettingRow } from "@doriface/ui";
 import { useEffect, useState } from "react";
 import { hostLabel, WEB_ORIGINS } from "../config/origin.ts";
+import { openDesktopExternal } from "../desktop/bridge.ts";
 import type { DesktopUpdateStatus, UpdateChannel, UpdateSetting } from "../desktop/update-setting.ts";
 
 const CHANNELS = [
@@ -20,6 +21,8 @@ export function statusLine(status: DesktopUpdateStatus | null): string {
       return "Doriterm is up to date.";
     case "downloading":
       return `Downloading Doriterm ${status.version} (${status.percent}%).`;
+    case "manual":
+      return `Doriterm ${status.version} is available. Download the new installer to update.`;
     case "ready":
       return `Doriterm ${status.version} is downloaded; restart to install it.`;
     case "failed":
@@ -48,6 +51,48 @@ export function useUpdateState(setting: UpdateSetting) {
   return { channel, setChannel, status };
 }
 
+export function UpdateChannelRowView({
+  channel,
+  status,
+  onChannelChange,
+  onCheck,
+  onDownload,
+}: {
+  readonly channel: UpdateChannel | null;
+  readonly status: DesktopUpdateStatus | null;
+  readonly onChannelChange: (next: UpdateChannel) => void;
+  readonly onCheck: () => void;
+  readonly onDownload: (url: string) => void;
+}) {
+  const busy = status?.state === "checking" || status?.state === "downloading";
+  return (
+    <SettingRow
+      title="Update channel"
+      description={statusLine(status)}
+      control={
+        <div className="flex items-center gap-2">
+          {channel === null ? null : (
+            <SegmentedControl<UpdateChannel>
+              label="Update channel"
+              options={CHANNELS}
+              value={channel}
+              onValueChange={onChannelChange}
+            />
+          )}
+          {status?.state === "manual" ? (
+            <Button variant="primary" onClick={() => onDownload(status.url)}>
+              Download update
+            </Button>
+          ) : null}
+          <Button disabled={busy} onClick={onCheck}>
+            Check now
+          </Button>
+        </div>
+      }
+    />
+  );
+}
+
 /**
  * The desktop app's Update channel (#1969): stable by default, beta for prereleases. The control waits for the shell's
  * saved channel and goes back when the shell did not keep a change; the description is the updater's status.
@@ -65,26 +110,13 @@ export function UpdateChannelRow({ setting }: { readonly setting: UpdateSetting 
       },
     );
   };
-  const busy = status?.state === "checking" || status?.state === "downloading";
   return (
-    <SettingRow
-      title="Update channel"
-      description={statusLine(status)}
-      control={
-        <div className="flex items-center gap-2">
-          {channel === null ? null : (
-            <SegmentedControl<UpdateChannel>
-              label="Update channel"
-              options={CHANNELS}
-              value={channel}
-              onValueChange={change}
-            />
-          )}
-          <Button disabled={busy} onClick={() => void setting.check()}>
-            Check now
-          </Button>
-        </div>
-      }
+    <UpdateChannelRowView
+      channel={channel}
+      status={status}
+      onChannelChange={change}
+      onCheck={() => void setting.check()}
+      onDownload={(url) => (setting.openDownload ?? openDesktopExternal)(url)}
     />
   );
 }

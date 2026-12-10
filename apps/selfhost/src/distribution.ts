@@ -24,7 +24,8 @@ import {
   type RouteName,
   yankedKey,
 } from "../../get/src/names.ts";
-import { IMMUTABLE, parseRange, resolveRange } from "../../get/src/serve-release.ts";
+import { groupSpans, multipartBody, multipartFraming, type PartGroup } from "../../get/src/multi-range.ts";
+import { IMMUTABLE, parseMultiRange, parseRange, resolveRange } from "../../get/src/serve-release.ts";
 import type { DayRow, DownloadStats } from "../../get/src/stats.ts";
 import { GET_PAGE_CSP, renderGetPage } from "./get-page.ts";
 import { hasSuspiciousRawPath, methodNotAllowed, safeResolvePath, textResponse } from "./http-utils.ts";
@@ -185,18 +186,28 @@ function serveDiskFile(
   }
 
   const file = Bun.file(fullPath);
-  const range = parseRange(rangeHeader);
+  const ifRange = request.headers.get("If-Range");
+  const rangeAllowed = ifRange === null || ifRange === etag;
+  const range = rangeAllowed ? parseRange(rangeHeader) : null;
   if (range !== null) {
-    const ifRange = request.headers.get("If-Range");
-    if (ifRange === null || ifRange === etag) {
-      const span = resolveRange(range, stat.size);
-      if (span === null) {
-        return textResponse(416, "range not satisfiable", { "Content-Range": `bytes */${stat.size}` });
-      }
-      headers.set("Content-Length", String(span.length));
-      headers.set("Content-Range", `bytes ${span.offset}-${span.offset + span.length - 1}/${stat.size}`);
-      return new Response(file.slice(span.offset, span.offset + span.length), { status: 206, headers });
+    const span = resolveRange(range, stat.size);
+    if (span === null) {
+      return textResponse(416, "range not satisfiable", { "Content-Range": `bytes */${stat.size}` });
     }
+    headers.set("Content-Length", String(span.length));
+    headers.set("Content-Range", `bytes ${span.offset}-${span.offset + span.length - 1}/${stat.size}`);
+    return new Response(file.slice(span.offset, span.offset + span.length), { status: 206, headers });
+  }
+  const spans = rangeAllowed ? parseMultiRange(rangeHeader, stat.size) : null;
+  if (spans !== null) {
+    const groups = groupSpans(spans);
+    const boundary = crypto.randomUUID().replaceAll("-", "");
+    const framing = multipartFraming(spans, stat.size, headers.get("Content-Type") ?? "", boundary);
+    const read = async (group: PartGroup): Promise<ReadableStream<Uint8Array>> =>
+      file.slice(group.offset, group.offset + group.length).stream();
+    headers.set("Content-Type", `multipart/byteranges; boundary=${boundary}`);
+    headers.set("Content-Length", String(framing.length));
+    return new Response(multipartBody(groups, read, framing), { status: 206, headers });
   }
 
   headers.set("Content-Length", String(stat.size));
@@ -205,6 +216,7 @@ function serveDiskFile(
 
 export function createDistributionService(options: DistributionServiceOptions): DistributionService {
   const now = options.now ?? Date.now;
+  const publicOrigin = options.origin.replace(/\/+$/, "");
   const db = initDownloadsDb(options.downloadsDbPath);
 
   const upsertCount = db.query<void, [string, string, string, string, string, string, string]>(
@@ -366,7 +378,7 @@ export function createDistributionService(options: DistributionServiceOptions): 
     return textResponse(404, `no installer published for ${channel}`, extraHeaders);
   }
 
-  function serveDl(request: Request, channel: Channel, key: string): Response {
+  function serveDl(channel: Channel, key: string): Response {
     if (dlFile(key, "0.0.0") === null) return textResponse(404, "unknown download");
     const resolved = resolveChannel(channel);
     if (resolved === null) {
@@ -393,30 +405,51 @@ export function createDistributionService(options: DistributionServiceOptions): 
         },
       });
     }
-    const origin = new URL(request.url).origin;
     return new Response(null, {
       status: 302,
       headers: {
-        Location: `${origin}/v/${resolved.version}/${file}?via=dl&channel=${channel}`,
+        Location: `${publicOrigin}/v/${resolved.version}/${file}?via=dl&channel=${channel}`,
         "Cache-Control": "no-store",
         "X-Doriterm-Source": "local",
       },
     });
   }
 
+  function fallbackPrevious(channel: Channel, currentVersion: string): Resolved | null {
+    const pointer = readPointer(channel);
+    const previous = pointer?.previous;
+    if (pointer === null || previous === undefined || previous === currentVersion || keyExists(yankedKey(previous))) {
+      return null;
+    }
+    const floor =
+      pointer.minimum !== undefined && compareVersions(pointer.minimum, previous) <= 0
+        ? { minimum: pointer.minimum }
+        : {};
+    return { channel, version: previous, rollout: 100, ...floor };
+  }
+
   function serveDesktopFeed(request: Request, channel: Channel, feed: string): Response {
     const resolved = resolveChannel(channel);
     if (resolved === null) return textResponse(404, `the ${channel} channel has no release yet`);
-    const stored = readTextKey(objectKey(resolved.version, feed));
+    let active = resolved;
+    let stored = readTextKey(objectKey(active.version, feed));
+    if (stored === null) {
+      const previous = fallbackPrevious(resolved.channel, resolved.version);
+      const previousFeed = previous === null ? null : readTextKey(objectKey(previous.version, feed));
+      if (previous !== null && previousFeed !== null) {
+        active = previous;
+        stored = previousFeed;
+      }
+    }
     if (stored === null) return textResponse(404, `${resolved.version} has no ${feed}`);
-    const body = composeFeed(stored, resolved);
-    if (body === null) return textResponse(502, `${resolved.version}'s ${feed} does not describe that release`);
+    const body = composeFeed(stored, active);
+    if (body === null) return textResponse(502, `${active.version}'s ${feed} does not describe that release`);
     recordCount({
       request,
       kind: "check",
       route: "desktop-update",
       channel,
-      version: resolved.version,
+      version: active.version,
       platform: DESKTOP_FEEDS[feed] ?? "",
     });
     return new Response(request.method === "HEAD" ? null : body, {
@@ -588,7 +621,7 @@ export function createDistributionService(options: DistributionServiceOptions): 
       if (install !== null) return serveInstaller(request, install[1] === "beta" ? "beta" : "stable");
 
       const dl = DL_PATH.exec(pathname);
-      if (dl?.[2] !== undefined) return serveDl(request, dl[1] === "beta" ? "beta" : "stable", dl[2]);
+      if (dl?.[2] !== undefined) return serveDl(dl[1] === "beta" ? "beta" : "stable", dl[2]);
 
       const release = RELEASE_PATH.exec(pathname);
       if (release?.[1] !== undefined && release[2] !== undefined) {

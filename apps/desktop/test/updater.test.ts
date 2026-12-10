@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import type { UpdateStatus } from "../src/shared/update.ts";
+import { isUpdateStatus, type UpdateStatus } from "../src/shared/update.ts";
 import {
+  isAdHocMacApp,
   isBelow,
+  manualMacDownloadUrl,
   resolveUpdateOrigin,
   STALL_MS,
   UPDATE_ORIGIN,
   type Updater,
   UpdateWatch,
+  type WatchOptions,
 } from "../src/main/updater.ts";
 
 /** electron-updater's autoUpdater as far as the watch uses it: its events are fired by hand. */
@@ -54,7 +57,11 @@ function manualTimer() {
   return { start, fire, live: () => pending.filter((entry) => entry.live).map((entry) => entry.ms) };
 }
 
-function watch(version = "0.1.16", check?: () => Promise<unknown>) {
+function watch(
+  version = "0.1.16",
+  check?: () => Promise<unknown>,
+  extra?: Partial<Pick<WatchOptions, "isAdHocMac" | "arch" | "channel" | "origin">>,
+) {
   const fake = fakeUpdater(check);
   const timer = manualTimer();
   const statuses: UpdateStatus[] = [];
@@ -64,6 +71,7 @@ function watch(version = "0.1.16", check?: () => Promise<unknown>) {
   const updates = new UpdateWatch(fake.updater, {
     currentVersion: version,
     channel: "stable",
+    ...extra,
     onReady: (staged) => ready.push(staged),
     onStatus: (status) => statuses.push(status),
     log: (line) => logged.push(line),
@@ -194,6 +202,112 @@ describe("UpdateWatch", () => {
     expect(resolveUpdateOrigin("https://updates.custom.example/path")).toBe("https://updates.custom.example");
     expect(resolveUpdateOrigin("http://updates.custom.example")).toBe(UPDATE_ORIGIN);
     expect(resolveUpdateOrigin("not-a-url")).toBe(UPDATE_ORIGIN);
+  });
+
+  test("ad-hoc signed macOS enters manual state with DMG url, skips downloadUpdate, and caches signature detection", () => {
+    let checks = 0;
+    const w = watch("0.1.47", undefined, {
+      isAdHocMac: () => {
+        checks += 1;
+        return true;
+      },
+      arch: "arm64",
+    });
+    w.updates.start();
+    w.emit("update-available", { version: "0.1.48", minimumVersion: "0.1.10" });
+    expect(w.calls.downloads).toBe(0);
+    expect(w.updates.ready).toBeNull();
+    expect(w.statuses).toEqual([
+      { state: "checking" },
+      { state: "manual", version: "0.1.48", url: "https://dori.ninehills.tech/dl/mac-arm64.dmg" },
+    ]);
+    expect(w.reports).toEqual(["stable available"]);
+
+    // Re-checking or switching to beta reuses the cached ad-hoc result and updates the download URL.
+    w.updates.setChannel("beta");
+    w.emit("update-available", { version: "0.1.49-beta.1" });
+    expect(w.calls.downloads).toBe(0);
+    expect(checks).toBe(1);
+    expect(w.statuses.at(-1)).toEqual({
+      state: "manual",
+      version: "0.1.49-beta.1",
+      url: "https://dori.ninehills.tech/dl/beta/mac-arm64.dmg",
+    });
+  });
+
+  test("an error emitted after update-downloaded (ready) turns into a download failure instead of being swallowed", () => {
+    const w = watch("0.1.47");
+    w.updates.start();
+    w.emit("update-available", { version: "0.1.48" });
+    w.emit("update-downloaded", { version: "0.1.48" });
+    expect(w.updates.ready).toEqual({ version: "0.1.48" });
+    w.emit("error", new Error("Code signature at URL did not pass validation"));
+    expect(w.updates.ready).toBeNull();
+    expect(w.updates.install()).toBe(false);
+    expect(w.statuses.at(-1)).toEqual({
+      state: "failed",
+      reason: "download",
+      message: "Code signature at URL did not pass validation",
+    });
+    expect(w.reports).toEqual(["stable available", "stable downloaded", "stable failed download"]);
+    // Recovery: a subsequent check is allowed once the failed staged update is cleared.
+    w.updates.check();
+    expect(w.calls.checks).toBe(2);
+  });
+
+  test("isAdHocMacApp inspects codesign output only for packaged darwin apps", () => {
+    const seen: string[] = [];
+    const run = (output: string) => (bundlePath: string) => {
+      seen.push(bundlePath);
+      return output;
+    };
+    expect(
+      isAdHocMacApp({
+        platform: "darwin",
+        packaged: true,
+        bundlePath: "/Applications/Doriterm.app",
+        runCodesign: run("Identifier=dev.omo.doriface\nSignature=adhoc\n"),
+      }),
+    ).toBe(true);
+    expect(
+      isAdHocMacApp({
+        platform: "darwin",
+        packaged: true,
+        bundlePath: "/Applications/Doriterm.app",
+        runCodesign: run("Authority=Developer ID Application: Example Corp (TEAMID)\n"),
+      }),
+    ).toBe(false);
+    expect(
+      isAdHocMacApp({
+        platform: "linux",
+        packaged: true,
+        bundlePath: "/opt/Doriterm",
+        runCodesign: run("Signature=adhoc"),
+      }),
+    ).toBe(false);
+    expect(
+      isAdHocMacApp({
+        platform: "darwin",
+        packaged: false,
+        bundlePath: "/Applications/Doriterm.app",
+        runCodesign: run("Signature=adhoc"),
+      }),
+    ).toBe(false);
+    expect(seen).toEqual(["/Applications/Doriterm.app", "/Applications/Doriterm.app"]);
+    expect(manualMacDownloadUrl("https://dori.ninehills.tech", "stable", "x64")).toBe(
+      "https://dori.ninehills.tech/dl/mac-x64.dmg",
+    );
+    expect(manualMacDownloadUrl("https://dori.ninehills.tech", "beta", "arm64")).toBe(
+      "https://dori.ninehills.tech/dl/beta/mac-arm64.dmg",
+    );
+  });
+
+  test("isUpdateStatus validates manual status with version and url", () => {
+    expect(
+      isUpdateStatus({ state: "manual", version: "0.1.48", url: "https://dori.ninehills.tech/dl/mac-arm64.dmg" }),
+    ).toBe(true);
+    expect(isUpdateStatus({ state: "manual", version: "0.1.48" })).toBe(false);
+    expect(isUpdateStatus({ state: "manual", url: "https://dori.ninehills.tech/dl/mac-arm64.dmg" })).toBe(false);
   });
 });
 

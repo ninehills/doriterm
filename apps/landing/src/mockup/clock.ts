@@ -23,7 +23,7 @@ export interface SceneClock {
 }
 
 /**
- * One virtual clock per scene (the omo.dev DAG playback): it advances only while at least 40% of the frame is on the
+ * One virtual clock per scene: it advances only while at least 40% of the frame is on the
  * landing's screen and the tab is shown. Reduced motion never starts it and shows the
  * scene's still, the moment that says what the scene is about (its last moment unless `stillMs` names one); `?t=`
  * holds it at a given time.

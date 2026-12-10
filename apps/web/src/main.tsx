@@ -21,8 +21,10 @@ import {
   onDesktopUpdateReady,
   onDesktopPairingLink,
   onDesktopRunAction,
+  openDesktopExternal,
   setDesktopBackground,
 } from "./desktop/bridge.ts";
+import { desktopUpdateSetting } from "./desktop/update-setting.ts";
 import { bootConnection, startFailure } from "./desktop/local-host.ts";
 import { captureInstallPrompt } from "./device/install.ts";
 import { TerminalStyle } from "./ghostty/terminal-style.tsx";
@@ -152,6 +154,17 @@ function paintWindow(): void {
 
 onDesktopNavigate((path) => router.history.push(path));
 onDesktopUpdateReady((version) => updateStore.set({ apply: "restart", version, run: () => installDesktopUpdate() }));
+desktopUpdateSetting()?.onStatus((status) => {
+  if (status?.state === "manual") {
+    updateStore.set({ apply: "download", version: status.version, run: () => openDesktopExternal(status.url) });
+  } else if (
+    (status?.state === "failed" || status?.state === "current") &&
+    updateStore.pending !== null &&
+    updateStore.pending.apply !== "reload"
+  ) {
+    updateStore.set(null);
+  }
+});
 // Screens with no workspace (Settings, pairing) handle no text-size action, so the text-size keys (and the desktop
 // app's View menu) step the terminal text from here, as Settings > Appearance hints, in a browser too (#859); the window
 // itself is never zoomed (#388). The workspace and Settings take these keys themselves, so in a browser this fallback is

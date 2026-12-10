@@ -151,20 +151,20 @@ jobs:
         env:
           # The host reports the version it is built as (apps/host/src/host-types.ts), a prerelease suffix included.
           DORIFACE_BUILD_VERSION: ${{ needs.version.outputs.version }}
-          # Crash reports stay off until a user turns them on; the DSNs only let a release build send once they do.
-          VITE_SENTRY_DSN: ${{ secrets.SENTRY_DSN_APP }}
-          SENTRY_DSN_APP: ${{ secrets.SENTRY_DSN_APP }}
-          SENTRY_DSN_HOST: ${{ secrets.SENTRY_DSN_HOST }}
+          # Crash reporting to Sentry is disabled; keep DSNs empty so builds never send crash reports to Sentry.
+          VITE_SENTRY_DSN: ""
+          SENTRY_DSN_APP: ""
+          SENTRY_DSN_HOST: ""
           DORITERM_SENTRY_SOURCEMAPS: "1"
         run: |
           bun run build:web
           bun run build
           bun run build:host "${{ matrix.os }}-${{ matrix.arch }}"
-      - name: Upload the source maps to Sentry and strip them from the app
+      - name: Strip source maps from the app
         env:
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
-          SENTRY_PROJECT_APP: ${{ vars.SENTRY_PROJECT_APP }}
+          SENTRY_AUTH_TOKEN: ""
+          SENTRY_ORG: ""
+          SENTRY_PROJECT_APP: ""
           RELEASE: doriterm-app@${{ needs.version.outputs.version }}
         run: |
           bun .github/scripts/sentry-sourcemaps.ts apps/web/dist SENTRY_PROJECT_APP "$RELEASE"
@@ -355,14 +355,14 @@ jobs:
       - name: Build apps/web
         env:
           DORIFACE_BUILD_VERSION: ${{ env.VERSION }}
-          VITE_SENTRY_DSN: ${{ secrets.SENTRY_DSN_APP }}
+          VITE_SENTRY_DSN: ""
           DORITERM_SENTRY_SOURCEMAPS: "1"
         run: bun run --cwd apps/web build
-      - name: Upload the source maps to Sentry and strip them from the build
+      - name: Strip source maps from the build
         env:
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
-          SENTRY_PROJECT_APP: ${{ vars.SENTRY_PROJECT_APP }}
+          SENTRY_AUTH_TOKEN: ""
+          SENTRY_ORG: ""
+          SENTRY_PROJECT_APP: ""
         run: bun .github/scripts/sentry-sourcemaps.ts apps/web/dist SENTRY_PROJECT_APP "doriterm-app@$VERSION"
       - name: Zip the build
         working-directory: apps/web/dist

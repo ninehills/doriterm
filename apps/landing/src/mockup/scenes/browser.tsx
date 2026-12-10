@@ -5,7 +5,7 @@ import { NARROW } from "../narrow.ts";
 import { SampleSite } from "./sample-site.tsx";
 
 const LOOP_MS = 14_000;
-const ASK = "open omo.dev beside this and show me the docs";
+const ASK = "open dori.ninehills.tech beside this and show me the docs";
 const ASKED_AT = 300;
 const PER_CHAR = 55;
 const CALLS_AT = ASKED_AT + ASK.length * PER_CHAR + 500;
@@ -15,8 +15,8 @@ const CLICKS_AT = POINTS_AT + 900;
 const SCROLLS_AT = CLICKS_AT + 700;
 const SCROLL_PX = 220;
 const SCROLL_MS = 1_200;
-const HOME = "omo.dev";
-const DOCS = "omo.dev/docs";
+const HOME = "dori.ninehills.tech";
+const DOCS = "dori.ninehills.tech/docs";
 const noop = () => undefined;
 
 const STEPS: readonly (readonly [number, TerminalLine])[] = [

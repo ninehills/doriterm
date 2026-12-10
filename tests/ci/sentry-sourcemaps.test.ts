@@ -22,7 +22,7 @@ const jobs: readonly [string, string, readonly string[]][] = [
 ];
 
 for (const [file, jobName, dirs] of jobs) {
-  test(`${file} ${jobName}: source maps go to Sentry privately and are stripped before the build ships`, () => {
+  test(`${file} ${jobName}: source maps are stripped before the build ships and Sentry stays disabled`, () => {
     const job = workflow(file).jobs[jobName];
     if (job === undefined) throw new Error(`${file} has no ${jobName} job`);
     const build = job.steps.findIndex((step) => step.env?.["DORITERM_SENTRY_SOURCEMAPS"] === "1");
@@ -33,15 +33,24 @@ for (const [file, jobName, dirs] of jobs) {
     if (ships >= 0) expect(ships).toBeGreaterThan(strip);
     const stripStep = job.steps[strip];
     for (const dir of dirs) expect(stripStep?.run).toContain(`sentry-sourcemaps.ts ${dir} SENTRY_PROJECT_APP`);
-    expect(stripStep?.env?.["SENTRY_AUTH_TOKEN"]).toBe("${{ secrets.SENTRY_AUTH_TOKEN }}");
-    expect(job.steps[build]?.env?.["VITE_SENTRY_DSN"]).toBe("${{ secrets.SENTRY_DSN_APP }}");
+    expect(stripStep?.env?.["SENTRY_AUTH_TOKEN"]).toBe("");
+    expect(stripStep?.env?.["SENTRY_ORG"]).toBe("");
+    expect(stripStep?.env?.["SENTRY_PROJECT_APP"]).toBe("");
+    expect(job.steps[build]?.env?.["VITE_SENTRY_DSN"]).toBe("");
+    if (job.steps[build]?.env?.["SENTRY_DSN_APP"] !== undefined) {
+      expect(job.steps[build]?.env?.["SENTRY_DSN_APP"]).toBe("");
+    }
+    if (job.steps[build]?.env?.["SENTRY_DSN_HOST"] !== undefined) {
+      expect(job.steps[build]?.env?.["SENTRY_DSN_HOST"]).toBe("");
+    }
   });
 }
 
-test("no DSN, token or org slug is written into a tracked workflow or config", () => {
+test("no DSN, token, org slug or Sentry secret reference is written into a tracked workflow or config", () => {
   for (const file of ["deploy-web.yml", "release.yml"]) {
     const text = readFileSync(join(ROOT, ".github", "workflows", file), "utf8");
     expect(text).not.toMatch(/https:\/\/[0-9a-f]+@[\w.]*ingest[\w.]*sentry\.io/);
     expect(text).not.toMatch(/sntr[ysu]_[\w=]+/);
+    expect(text).not.toMatch(/\b(?:secrets|vars)\.SENTRY_/);
   }
 });

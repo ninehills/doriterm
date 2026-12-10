@@ -1,13 +1,18 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { desktopUpdateSetting, type DesktopUpdateStatus } from "../desktop/update-setting.ts";
-import { statusLine, UpdateChannelRow } from "./update-channel-row.tsx";
+import { statusLine, UpdateChannelRow, UpdateChannelRowView } from "./update-channel-row.tsx";
+import { UpdateRow } from "./update-row.tsx";
 
 test("each updater state has its own line, and a failed check, a stall and a too-old build are told apart", () => {
   const lines: [DesktopUpdateStatus | null, string][] = [
     [null, "Updates come from dori.ninehills.tech."],
     [{ state: "current" }, "Doriterm is up to date."],
     [{ state: "downloading", version: "0.1.17", percent: 42 }, "Downloading Doriterm 0.1.17 (42%)."],
+    [
+      { state: "manual", version: "0.1.48", url: "https://dori.ninehills.tech/dl/mac-arm64.dmg" },
+      "Doriterm 0.1.48 is available. Download the new installer to update.",
+    ],
     [{ state: "ready", version: "0.1.17" }, "Doriterm 0.1.17 is downloaded; restart to install it."],
     [
       { state: "failed", reason: "check", message: "net::ERR_NAME_NOT_RESOLVED" },
@@ -91,4 +96,50 @@ test("the status listener the row adds is removed again, so opening Settings aga
     },
   });
   expect(() => old?.onStatus(() => undefined)()).not.toThrow();
+});
+
+test("manual update status renders a Download update button and opens the DMG URL via openExternal", () => {
+  const opened: string[] = [];
+  const statuses: (DesktopUpdateStatus | null)[] = [];
+  const manualUrl = "https://dori.ninehills.tech/dl/mac-arm64.dmg";
+  const setting = desktopUpdateSetting({
+    doriface: {
+      updateChannel: async () => "stable",
+      setUpdateChannel: async () => true,
+      checkForUpdates: async () => undefined,
+      openExternal: async (url: string) => {
+        opened.push(url);
+        return true;
+      },
+      onUpdateStatus: (listener: (status: unknown) => void) => {
+        listener({ state: "manual", version: "0.1.48", url: manualUrl });
+        listener({ state: "manual", version: "0.1.48" });
+        return () => undefined;
+      },
+    },
+  });
+  if (setting === null) throw new Error("a full bridge offers the setting");
+  setting.onStatus((status) => statuses.push(status))();
+  expect(statuses).toEqual([{ state: "manual", version: "0.1.48", url: manualUrl }, null]);
+  setting.openDownload?.(manualUrl);
+  expect(opened).toEqual([manualUrl]);
+
+  const rowHtml = renderToStaticMarkup(
+    <UpdateChannelRowView
+      channel="stable"
+      status={{ state: "manual", version: "0.1.48", url: manualUrl }}
+      onChannelChange={() => undefined}
+      onCheck={() => undefined}
+      onDownload={() => undefined}
+    />,
+  );
+  expect(rowHtml).toContain("Doriterm 0.1.48 is available. Download the new installer to update.");
+  expect(rowHtml).toContain("Download update");
+  expect(rowHtml).toContain("Check now");
+
+  const bannerHtml = renderToStaticMarkup(
+    <UpdateRow update={{ apply: "download", version: "0.1.48", run: () => undefined }} />,
+  );
+  expect(bannerHtml).toContain("Doriterm 0.1.48 is available");
+  expect(bannerHtml).toContain("Download update");
 });

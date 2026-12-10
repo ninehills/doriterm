@@ -3,6 +3,7 @@ import {
   STAT_FN,
   statLine,
   type Edit,
+  type IdleOrWorking,
   type JsonObject,
   type MachineExecParams,
   type MachineView,
@@ -61,6 +62,9 @@ const MATCH_LIMIT = 200;
 const OUTPUT_BUDGET = 32 * 1024;
 const MAX_EXEC_TIMEOUT_SEC = 600;
 const DEFAULT_EXEC_TIMEOUT_SEC = 60;
+const DEFAULT_WAIT_TIMEOUT_SEC = 180;
+const TEMPLATE_LAUNCH_TIMEOUT_MS = 70_000;
+const TEMPLATE_READY_BUFFER_SEC = 65;
 
 const FILE_SCRIPTS = {
   stat: `${STAT_FN}; [ -e "$1" ] || [ -L "$1" ] || exit 3; st "$1"`,
@@ -81,8 +85,22 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
     annotations: READ_ONLY,
   },
   {
+    name: "list_templates",
+    description:
+      "List available agent role templates (~/.config/herdr-core/templates) on a specific machine or across online cluster machines. Check before launching an agent with run_terminal.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        machine: { type: "string", description: "Optional machine name or hostId." },
+      },
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+  },
+  {
     name: "list_terminals",
-    description: "List terminals across the cluster or on a specific machine.",
+    description:
+      "List live (or all) terminals across the cluster or on a specific machine. Includes the user's other active work; only touch terminals you started or the user specified.",
     inputSchema: {
       type: "object",
       properties: {
@@ -95,8 +113,24 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
     annotations: READ_ONLY,
   },
   {
+    name: "get_terminal",
+    description:
+      "Inspect one terminal's observed state, OSC 7501 status, template, foreground process/cwd, and first_message delivery outcome.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        terminal: { type: "string", description: "Terminal address, name, or machine/address." },
+        machine: { type: "string", description: "Optional machine name or hostId." },
+      },
+      required: ["terminal"],
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+  },
+  {
     name: "read_terminal",
-    description: "Read the screen and recent scrollback text from a terminal.",
+    description:
+      "Read the visible screen (lines: 0) plus recent scrollback history from a terminal. While status is working, blocked, or error, history reads return only the visible screen without scrolling.",
     inputSchema: {
       type: "object",
       properties: {
@@ -111,18 +145,40 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   },
   {
     name: "run_terminal",
-    description: "Start a command in a new persistent terminal on a cluster machine.",
+    description:
+      "Start a persistent terminal on a cluster machine. For agents, prefer list_templates + argv: [templateOrAgent, task] interactively (never one-shot -p print mode; Codex must pass --no-daemon; always check first_message.sent). Omit both argv and command to start the machine's default shell.",
     inputSchema: {
       type: "object",
       properties: {
-        command: { type: "string", description: "Shell command line to run." },
+        argv: {
+          type: "array",
+          minItems: 1,
+          items: { type: "string" },
+          description:
+            "Program and arguments, or [templateName, task] to launch an interactive agent/template. Mutually exclusive with command.",
+        },
+        command: {
+          type: "string",
+          description: "Shell command line to run (mutually exclusive with argv).",
+        },
         machine: { type: "string", description: "Optional machine name or hostId." },
         cwd: { type: "string", description: "Working directory." },
         name: { type: "string", description: "Optional unique terminal name." },
         labels: { type: "object", additionalProperties: { type: "string" } },
         outliveParent: { type: "boolean", description: "Keep running after parent exits (default true)." },
+        wait: {
+          type: "boolean",
+          description: "Wait until the program stops working or exits and return its output.",
+        },
+        timeoutSeconds: {
+          type: "integer",
+          minimum: 1,
+          maximum: MAX_EXEC_TIMEOUT_SEC,
+          description: "Wait timeout in seconds when wait is true.",
+        },
+        rm: { type: "boolean", description: "Remove the terminal right after it exits." },
+        keep: { type: "boolean", description: "Replace a lost program with a recovery shell in place." },
       },
-      required: ["command"],
       additionalProperties: false,
     },
     annotations: DESTRUCTIVE,
@@ -145,7 +201,8 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   },
   {
     name: "send_terminal",
-    description: "Send text, named keys, or an interrupt signal to a live terminal.",
+    description:
+      "Send text (with optional wait: true to await turn completion and if: 'idle'|'working'), named keys (e.g. trust/menu dialogs), or interrupt: true to a live terminal. On blocked status, call read_terminal and ask the user first—never use force: true to bypass a permission decision.",
     inputSchema: {
       type: "object",
       properties: {
@@ -154,6 +211,22 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
         text: { type: "string", description: "Text pasted and submitted with Enter." },
         keys: { type: "array", items: { type: "string" }, description: "Named keys such as enter, esc, ctrl+c." },
         interrupt: { type: "boolean", description: "Send the stop key (esc or ctrl+c)." },
+        wait: { type: "boolean", description: "With text: wait until the turn started by this send finishes." },
+        timeoutSeconds: {
+          type: "integer",
+          minimum: 1,
+          maximum: MAX_EXEC_TIMEOUT_SEC,
+          description: "With text and wait: true, seconds before check-in.",
+        },
+        force: {
+          type: "boolean",
+          description: "With text: send even if blocked (only after asking the user; never bypass permission prompts).",
+        },
+        if: {
+          type: "string",
+          enum: ["idle", "working"],
+          description: "With text: only send if the terminal status matches this state.",
+        },
       },
       required: ["terminal"],
       additionalProperties: false,
@@ -162,12 +235,17 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   },
   {
     name: "wait_terminal",
-    description: "Wait until a terminal stops working, blocks, exits, or reaches timeoutSeconds.",
+    description:
+      "Wait until a terminal stops working, blocks, exits, matches output, or reaches timeoutSeconds. Never use sleep/polling loops; for plain programs (builds, servers), pass output to match readiness text printed after wait starts.",
     inputSchema: {
       type: "object",
       properties: {
         terminal: { type: "string", description: "Terminal address, name, or machine/address." },
         machine: { type: "string", description: "Optional machine name or hostId." },
+        output: {
+          type: "string",
+          description: "For plain programs: return when output printed after wait starts contains this text.",
+        },
         timeoutSeconds: { type: "integer", minimum: 1, maximum: MAX_EXEC_TIMEOUT_SEC },
       },
       required: ["terminal"],
@@ -177,7 +255,8 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   },
   {
     name: "manage_terminal",
-    description: "Kill, remove, label, or toggle keep-alive recovery on a terminal.",
+    description:
+      "Kill, remove, label, or toggle keep-alive recovery on a terminal. Clean up terminals you started with kill then rm once work is accepted; do not disturb the user's other terminals.",
     inputSchema: {
       type: "object",
       properties: {
@@ -368,6 +447,30 @@ function optInt(args: Readonly<Record<string, unknown>>, key: string, min: numbe
   return val;
 }
 
+function optBool(args: Readonly<Record<string, unknown>>, key: string): boolean | undefined {
+  const val = args[key];
+  if (val === undefined) return undefined;
+  if (typeof val !== "boolean") throw new ToolRefusedError(`${key} must be a boolean`);
+  return val;
+}
+
+function optStringArray(args: Readonly<Record<string, unknown>>, key: string): readonly string[] | undefined {
+  const val = args[key];
+  if (val === undefined) return undefined;
+  if (!Array.isArray(val) || val.length === 0 || !val.every((item): item is string => typeof item === "string")) {
+    throw new ToolRefusedError(`${key} must be a non-empty array of strings`);
+  }
+  if (val[0] === "") throw new ToolRefusedError(`${key}[0] must be a non-empty string`);
+  return val;
+}
+
+function optIdleOrWorking(args: Readonly<Record<string, unknown>>, key: string): IdleOrWorking | undefined {
+  const val = args[key];
+  if (val === undefined) return undefined;
+  if (val !== "idle" && val !== "working") throw new ToolRefusedError(`${key} must be 'idle' or 'working'`);
+  return val;
+}
+
 function optStringMap(args: Readonly<Record<string, unknown>>, key: string): Record<string, string> | undefined {
   const val = args[key];
   if (val === undefined) return undefined;
@@ -411,6 +514,10 @@ function summarizeCall(toolName: string, args: Readonly<Record<string, unknown>>
     if (typeof val === "string" && val !== "") {
       parts.push(`${key}=${val.slice(0, 80)}`);
     }
+  }
+  const argv = args["argv"];
+  if (Array.isArray(argv) && typeof argv[0] === "string" && argv[0] !== "") {
+    parts.push(`argv0=${argv[0].slice(0, 80)}`);
   }
   return parts.join(" ").slice(0, 200);
 }
@@ -486,6 +593,34 @@ export async function executeMcpTool(params: {
         // Return mesh members even if no host answers machine.list.
       }
       return { meshId: ctx.device.mesh_id, machines: [...meshEntries, ...extras] };
+    }
+
+    if (name === "list_templates") {
+      const machine = optString(args, "machine");
+      if (machine !== undefined) {
+        const outcome = await pool.call(ctx, "templates.list", {}, { machine, signal });
+        targetHostId = outcome.targetHostId;
+        return {
+          machine: outcome.targetHostName,
+          hostId: outcome.targetHostId,
+          templates: outcome.result.templates,
+        };
+      }
+      const onlineHosts = ctx.machines.filter((m) => config.checkOnlineHost?.(m.hostId) !== false);
+      const targets = onlineHosts.length > 0 ? onlineHosts : ctx.machines;
+      const results = await Promise.all(
+        targets.map(async (host) => {
+          try {
+            const result = await pool.callOnHost(ctx, host, "templates.list", {}, { signal });
+            return { machine: host.name, hostId: host.hostId, templates: result.templates };
+          } catch {
+            return undefined;
+          }
+        }),
+      );
+      const machines = results.filter((entry): entry is NonNullable<typeof entry> => entry !== undefined);
+      if (machines[0] !== undefined) targetHostId = machines[0].hostId;
+      return { machines };
     }
 
     if (name === "list_terminals") {
@@ -581,6 +716,19 @@ export async function executeMcpTool(params: {
       return { terminals: combined };
     }
 
+    if (name === "get_terminal") {
+      const rawTerminal = reqString(args, "terminal");
+      const target = resolveTerminalTarget(ctx, rawTerminal, optString(args, "machine"));
+      const outcome = await pool.call(
+        ctx,
+        "terminal.get",
+        { terminal: target.terminal },
+        { machine: target.machine, signal },
+      );
+      targetHostId = outcome.targetHostId;
+      return { machine: outcome.targetHostName, hostId: outcome.targetHostId, ...outcome.result };
+    }
+
     if (name === "read_terminal") {
       const rawTerminal = reqString(args, "terminal");
       const target = resolveTerminalTarget(ctx, rawTerminal, optString(args, "machine"));
@@ -596,23 +744,51 @@ export async function executeMcpTool(params: {
     }
 
     if (name === "run_terminal") {
-      const command = reqString(args, "command");
+      const argv = optStringArray(args, "argv");
+      const rawCommand = args["command"];
+      if (rawCommand !== undefined && (typeof rawCommand !== "string" || rawCommand === "")) {
+        throw new ToolRefusedError("command must be a non-empty string");
+      }
+      const command = rawCommand;
+      if (argv !== undefined && command !== undefined) {
+        throw new ToolRefusedError("run_terminal accepts either argv or command, not both");
+      }
       const machine = optString(args, "machine");
       const cwd = optString(args, "cwd");
       const termName = optString(args, "name");
       const labels = optStringMap(args, "labels");
       const outliveParent = args["outliveParent"] === undefined ? true : Boolean(args["outliveParent"]);
+      const wait = optBool(args, "wait");
+      const rm = optBool(args, "rm");
+      const keep = optBool(args, "keep");
+      const requestedTimeout = optInt(args, "timeoutSeconds", 1, MAX_EXEC_TIMEOUT_SEC);
+      const waitTimeout =
+        wait === true
+          ? Math.min(requestedTimeout ?? Math.min(DEFAULT_WAIT_TIMEOUT_SEC, maxTimeoutSec), maxTimeoutSec)
+          : undefined;
+      // Template launches allow up to 60s for agent readiness before optional wait starts.
+      const timeoutMs =
+        waitTimeout !== undefined
+          ? (waitTimeout + (argv !== undefined ? TEMPLATE_READY_BUFFER_SEC : 5)) * 1000
+          : argv !== undefined
+            ? TEMPLATE_LAUNCH_TIMEOUT_MS
+            : undefined;
       const outcome = await pool.call(
         ctx,
         "terminal.run",
         {
-          line: command,
+          ...(argv === undefined ? {} : { argv }),
+          ...(command === undefined ? {} : { line: command }),
           ...(cwd === undefined ? {} : { cwd }),
           ...(termName === undefined ? {} : { name: termName }),
           ...(labels === undefined ? {} : { labels }),
+          ...(wait === undefined ? {} : { wait }),
+          ...(waitTimeout === undefined ? {} : { timeout: waitTimeout }),
+          ...(rm === undefined ? {} : { rm }),
+          ...(keep === undefined ? {} : { keep }),
           outlive_parent: outliveParent,
         },
-        { machine, signal },
+        { machine, signal, ...(timeoutMs === undefined ? {} : { timeoutMs }) },
       );
       targetHostId = outcome.targetHostId;
       return { machine: outcome.targetHostName, hostId: outcome.targetHostId, ...outcome.result };
@@ -651,6 +827,10 @@ export async function executeMcpTool(params: {
     if (name === "send_terminal") {
       const rawTerminal = reqString(args, "terminal");
       const target = resolveTerminalTarget(ctx, rawTerminal, optString(args, "machine"));
+      const force = optBool(args, "force");
+      const wait = optBool(args, "wait");
+      const ifStatus = optIdleOrWorking(args, "if");
+      const requestedTimeout = optInt(args, "timeoutSeconds", 1, MAX_EXEC_TIMEOUT_SEC);
       if (args["interrupt"] === true) {
         const outcome = await pool.call(
           ctx,
@@ -676,11 +856,26 @@ export async function executeMcpTool(params: {
         return outcome.result;
       }
       if (typeof args["text"] === "string") {
+        const waitTimeout =
+          wait === true
+            ? Math.min(requestedTimeout ?? Math.min(DEFAULT_WAIT_TIMEOUT_SEC, maxTimeoutSec), maxTimeoutSec)
+            : undefined;
         const outcome = await pool.call(
           ctx,
           "terminal.send",
-          { terminal: target.terminal, text: args["text"] },
-          { machine: target.machine, signal },
+          {
+            terminal: target.terminal,
+            text: args["text"],
+            ...(force === undefined ? {} : { force }),
+            ...(ifStatus === undefined ? {} : { if: ifStatus }),
+            ...(wait === undefined ? {} : { wait }),
+            ...(waitTimeout === undefined ? {} : { timeout: waitTimeout }),
+          },
+          {
+            machine: target.machine,
+            signal,
+            ...(waitTimeout === undefined ? {} : { timeoutMs: (waitTimeout + 5) * 1000 }),
+          },
         );
         targetHostId = outcome.targetHostId;
         return outcome.result;
@@ -691,12 +886,13 @@ export async function executeMcpTool(params: {
     if (name === "wait_terminal") {
       const rawTerminal = reqString(args, "terminal");
       const target = resolveTerminalTarget(ctx, rawTerminal, optString(args, "machine"));
+      const output = optString(args, "output");
       const requested = optInt(args, "timeoutSeconds", 1, MAX_EXEC_TIMEOUT_SEC) ?? Math.min(60, maxTimeoutSec);
       const timeout = Math.min(requested, maxTimeoutSec);
       const outcome = await pool.call(
         ctx,
         "terminal.wait",
-        { terminal: target.terminal, timeout },
+        { terminal: target.terminal, ...(output === undefined ? {} : { output }), timeout },
         { machine: target.machine, signal, timeoutMs: (timeout + 5) * 1000 },
       );
       targetHostId = outcome.targetHostId;

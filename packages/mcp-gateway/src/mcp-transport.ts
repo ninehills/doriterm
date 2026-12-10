@@ -10,6 +10,14 @@ import {
   readJsonBody,
   unauthorizedMcpResponse,
 } from "./http.ts";
+import {
+  MCP_SERVER_INSTRUCTIONS,
+  MCP_SKILL_MANUAL_MD,
+  MCP_SKILL_PROMPTS,
+  MCP_SKILL_PROMPT_NAME,
+  MCP_SKILL_RESOURCES,
+  MCP_SKILL_RESOURCE_URI,
+} from "./mcp-guide.ts";
 import { executeMcpTool, MCP_TOOL_DEFINITIONS } from "./mcp-tools.ts";
 import type { McpStore } from "./store.ts";
 
@@ -170,7 +178,12 @@ export function createMcpTransport(
       return jsonResponse(
         rpcOk(id, {
           protocolVersion: session.protocolVersion,
-          capabilities: { tools: { listChanged: false } },
+          capabilities: {
+            tools: { listChanged: false },
+            resources: { subscribe: false, listChanged: false },
+            prompts: { listChanged: false },
+          },
+          instructions: MCP_SERVER_INSTRUCTIONS,
           serverInfo: {
             name: "doriface-mcp-gateway",
             title: "Doriterm",
@@ -191,6 +204,49 @@ export function createMcpTransport(
     if (method === "ping") {
       wipeContext(ctx);
       return jsonResponse(rpcOk(id, {}), 200, sessionHeaders(session));
+    }
+
+    if (method === "resources/list") {
+      wipeContext(ctx);
+      return jsonResponse(rpcOk(id, { resources: MCP_SKILL_RESOURCES }), 200, sessionHeaders(session));
+    }
+
+    if (method === "resources/read") {
+      const params = isRecord(msg["params"]) ? msg["params"] : {};
+      const uri = typeof params["uri"] === "string" ? params["uri"] : "";
+      wipeContext(ctx);
+      if (uri !== MCP_SKILL_RESOURCE_URI) {
+        return jsonResponse(rpcError(id, -32602, `Resource not found: ${uri}`), 200, sessionHeaders(session));
+      }
+      return jsonResponse(
+        rpcOk(id, {
+          contents: [{ uri: MCP_SKILL_RESOURCE_URI, mimeType: "text/markdown", text: MCP_SKILL_MANUAL_MD }],
+        }),
+        200,
+        sessionHeaders(session),
+      );
+    }
+
+    if (method === "prompts/list") {
+      wipeContext(ctx);
+      return jsonResponse(rpcOk(id, { prompts: MCP_SKILL_PROMPTS }), 200, sessionHeaders(session));
+    }
+
+    if (method === "prompts/get") {
+      const params = isRecord(msg["params"]) ? msg["params"] : {};
+      const name = typeof params["name"] === "string" ? params["name"] : "";
+      wipeContext(ctx);
+      if (name !== MCP_SKILL_PROMPT_NAME) {
+        return jsonResponse(rpcError(id, -32602, `Prompt not found: ${name}`), 200, sessionHeaders(session));
+      }
+      return jsonResponse(
+        rpcOk(id, {
+          description: MCP_SKILL_PROMPTS[0]?.description ?? "Doriterm hc manual",
+          messages: [{ role: "user", content: { type: "text", text: MCP_SKILL_MANUAL_MD } }],
+        }),
+        200,
+        sessionHeaders(session),
+      );
     }
 
     if (method === "tools/list") {

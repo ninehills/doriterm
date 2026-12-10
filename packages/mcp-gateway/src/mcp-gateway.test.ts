@@ -24,7 +24,17 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createMcpGateway, meshLineHostId, parseMcpGatewayConfig, touchesState, type McpGateway } from "./index.ts";
+import {
+  createMcpGateway,
+  MCP_SERVER_INSTRUCTIONS,
+  MCP_SKILL_MANUAL_MD,
+  MCP_SKILL_PROMPT_NAME,
+  MCP_SKILL_RESOURCE_URI,
+  meshLineHostId,
+  parseMcpGatewayConfig,
+  touchesState,
+  type McpGateway,
+} from "./index.ts";
 import { mintToken, unwrapDeviceKeys, wrapDeviceKeys } from "./envelope.ts";
 
 setDefaultTimeout(30_000);
@@ -78,16 +88,61 @@ function bridgeLinks(a: ByteLink, b: ByteLink): void {
   b.onClose((err) => a.close(err ? CloseCode.UnknownDevice : 1000, err?.message));
 }
 
+function installEchoAgentTemplate(rootDir: string, configHome: string, name = "echo-agent"): void {
+  const scriptPath = join(rootDir, `${name}.sh`);
+  writeFileSync(
+    scriptPath,
+    [
+      "#!/bin/sh",
+      "printf '\\033]7501;state=idle\\007'",
+      "while IFS= read -r line; do",
+      '  case "$line" in',
+      "    *BLOCK*)",
+      "      printf '\\033]7501;state=working\\007'",
+      "      printf '\\033]7501;state=blocked:kind=permission\\007'",
+      "      printf 'BLOCKED_NOW\\n'",
+      "      ;;",
+      "    *)",
+      "      printf '\\033]7501;state=working\\007'",
+      "      printf 'ECHO:%s\\n' \"$line\"",
+      "      printf '\\033]7501;state=idle\\007'",
+      "      ;;",
+      "  esac",
+      "done",
+      "",
+    ].join("\n"),
+  );
+  chmodSync(scriptPath, 0o755);
+  const templatesDir = join(configHome, "herdr-core", "templates");
+  mkdirSync(templatesDir, { recursive: true });
+  writeFileSync(
+    join(templatesDir, `${name}.md`),
+    [
+      "---",
+      `name: ${name}`,
+      "description: Echoes input lines with OSC 7501 status transitions",
+      `command: ${scriptPath}`,
+      "---",
+      "You are an echo agent for integration tests.",
+      "",
+    ].join("\n"),
+  );
+}
+
 async function startTestCluster(options?: { readonly sseKeepaliveMs?: number }): Promise<TestCluster> {
   const rootDir = mkdtempSync(join(tmpdir(), "dori-mcp-gw-"));
   const dbPath = join(rootDir, "mcp.sqlite");
   const workDir = join(rootDir, "work");
+  mkdirSync(workDir, { recursive: true });
+  const hcConfigHome = join(rootDir, "hc-config");
+  installEchoAgentTemplate(rootDir, hcConfigHome);
   const hcSocket = join(rootDir, "hc.sock");
   const hcSessionName = `mcp-gw-${crypto.randomUUID().slice(0, 8)}`;
   const hcEnv: Record<string, string | undefined> = {
     ...process.env,
     HC_SESSION: hcSessionName,
     HC_SOCKET: hcSocket,
+    XDG_CONFIG_HOME: hcConfigHome,
     XDG_STATE_HOME: join(rootDir, "hc-state"),
     XDG_RUNTIME_DIR: join(rootDir, "hc-run"),
   };
@@ -752,6 +807,12 @@ describe("MCP Gateway full E2E integration (zero mock, real Noise + Mesh + hc)",
     expect(initRes.headers.get("mcp-protocol-version")).toBe("2025-11-25");
     const initRpc = (await initRes.json()) as {
       readonly result: {
+        readonly capabilities: {
+          readonly tools: { readonly listChanged: boolean };
+          readonly resources: { readonly subscribe: boolean; readonly listChanged: boolean };
+          readonly prompts: { readonly listChanged: boolean };
+        };
+        readonly instructions: string;
         readonly serverInfo: {
           readonly name: string;
           readonly title: string;
@@ -764,6 +825,16 @@ describe("MCP Gateway full E2E integration (zero mock, real Noise + Mesh + hc)",
         };
       };
     };
+    expect(initRpc.result.capabilities).toEqual({
+      tools: { listChanged: false },
+      resources: { subscribe: false, listChanged: false },
+      prompts: { listChanged: false },
+    });
+    expect(initRpc.result.instructions).toBe(MCP_SERVER_INSTRUCTIONS);
+    expect(initRpc.result.instructions).toContain("list_templates");
+    expect(initRpc.result.instructions).toContain("--no-daemon");
+    expect(initRpc.result.instructions).toContain("blocked");
+    expect(initRpc.result.instructions).toContain(MCP_SKILL_RESOURCE_URI);
     expect(initRpc.result.serverInfo.name).toBe("doriface-mcp-gateway");
     expect(initRpc.result.serverInfo.title).toBe("Doriterm");
     expect(initRpc.result.serverInfo.websiteUrl).toBe(cluster.origin);
@@ -785,6 +856,77 @@ describe("MCP Gateway full E2E integration (zero mock, real Noise + Mesh + hc)",
     expect(notifRes.status).toBe(202);
     expect(await notifRes.text()).toBe("");
 
+    const postMcpRpc = async (body: Record<string, unknown>) => {
+      const res = await fetch(`${cluster.url}/mcp`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+          "Mcp-Session-Id": sessionId,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", ...body }),
+      });
+      expect(res.status).toBe(200);
+      return (await res.json()) as Record<string, unknown>;
+    };
+
+    // Resources & Prompts exposure (Layer 2 & Layer 3 skill delivery)
+    const resourcesList = (await postMcpRpc({ id: 201, method: "resources/list" })) as {
+      readonly result: { readonly resources: ReadonlyArray<{ readonly uri: string; readonly mimeType: string }> };
+    };
+    expect(resourcesList.result.resources).toHaveLength(1);
+    expect(resourcesList.result.resources[0]?.uri).toBe(MCP_SKILL_RESOURCE_URI);
+    expect(resourcesList.result.resources[0]?.mimeType).toBe("text/markdown");
+
+    const resourceRead = (await postMcpRpc({
+      id: 202,
+      method: "resources/read",
+      params: { uri: MCP_SKILL_RESOURCE_URI },
+    })) as {
+      readonly result: {
+        readonly contents: ReadonlyArray<{ readonly uri: string; readonly mimeType: string; readonly text: string }>;
+      };
+    };
+    expect(resourceRead.result.contents).toEqual([
+      { uri: MCP_SKILL_RESOURCE_URI, mimeType: "text/markdown", text: MCP_SKILL_MANUAL_MD },
+    ]);
+
+    const unknownResource = (await postMcpRpc({
+      id: 203,
+      method: "resources/read",
+      params: { uri: "doriterm://skill/missing.md" },
+    })) as { readonly error: { readonly code: number; readonly message: string } };
+    expect(unknownResource.error.code).toBe(-32602);
+
+    const promptsList = (await postMcpRpc({ id: 204, method: "prompts/list" })) as {
+      readonly result: { readonly prompts: ReadonlyArray<{ readonly name: string }> };
+    };
+    expect(promptsList.result.prompts).toHaveLength(1);
+    expect(promptsList.result.prompts[0]?.name).toBe(MCP_SKILL_PROMPT_NAME);
+
+    const promptGet = (await postMcpRpc({
+      id: 205,
+      method: "prompts/get",
+      params: { name: MCP_SKILL_PROMPT_NAME },
+    })) as {
+      readonly result: {
+        readonly description: string;
+        readonly messages: ReadonlyArray<{
+          readonly role: string;
+          readonly content: { readonly type: string; readonly text: string };
+        }>;
+      };
+    };
+    expect(promptGet.result.description.length).toBeGreaterThan(0);
+    expect(promptGet.result.messages).toEqual([{ role: "user", content: { type: "text", text: MCP_SKILL_MANUAL_MD } }]);
+
+    const unknownPrompt = (await postMcpRpc({
+      id: 206,
+      method: "prompts/get",
+      params: { name: "nonexistent" },
+    })) as { readonly error: { readonly code: number; readonly message: string } };
+    expect(unknownPrompt.error.code).toBe(-32602);
+
     const listRes = await fetch(`${cluster.url}/mcp`, {
       method: "POST",
       headers: {
@@ -799,14 +941,21 @@ describe("MCP Gateway full E2E integration (zero mock, real Noise + Mesh + hc)",
       readonly result: {
         readonly tools: ReadonlyArray<{
           readonly name: string;
+          readonly inputSchema: {
+            readonly properties?: Readonly<Record<string, unknown>>;
+            readonly required?: readonly string[];
+          };
           readonly annotations: { readonly readOnlyHint: boolean };
         }>;
       };
     };
     const toolNames = listRpc.result.tools.map((t) => t.name);
+    expect(toolNames).toHaveLength(14);
     expect(toolNames).toEqual([
       "list_machines",
+      "list_templates",
       "list_terminals",
+      "get_terminal",
       "read_terminal",
       "run_terminal",
       "exec_command",
@@ -819,7 +968,20 @@ describe("MCP Gateway full E2E integration (zero mock, real Noise + Mesh + hc)",
       "search_files",
     ]);
     expect(listRpc.result.tools.find((t) => t.name === "list_machines")?.annotations.readOnlyHint).toBe(true);
+    expect(listRpc.result.tools.find((t) => t.name === "list_templates")?.annotations.readOnlyHint).toBe(true);
+    expect(listRpc.result.tools.find((t) => t.name === "get_terminal")?.annotations.readOnlyHint).toBe(true);
     expect(listRpc.result.tools.find((t) => t.name === "exec_command")?.annotations.readOnlyHint).toBe(false);
+    const runToolDef = listRpc.result.tools.find((t) => t.name === "run_terminal");
+    expect(runToolDef?.inputSchema.required).toBeUndefined();
+    expect(Object.keys(runToolDef?.inputSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(["argv", "command", "wait", "timeoutSeconds", "rm", "keep"]),
+    );
+    const sendToolDef = listRpc.result.tools.find((t) => t.name === "send_terminal");
+    expect(Object.keys(sendToolDef?.inputSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(["wait", "timeoutSeconds", "force", "if"]),
+    );
+    const waitToolDef = listRpc.result.tools.find((t) => t.name === "wait_terminal");
+    expect(Object.keys(waitToolDef?.inputSchema.properties ?? {})).toContain("output");
 
     const callTool = async (id: number, name: string, args: Record<string, unknown>) => {
       const res = await fetch(`${cluster.url}/mcp`, {
@@ -911,6 +1073,194 @@ describe("MCP Gateway full E2E integration (zero mock, real Noise + Mesh + hc)",
     auditDb.close();
     expect(denyCount).toBeGreaterThanOrEqual(1);
     expect(allowCount).toBeGreaterThanOrEqual(5);
+  });
+
+  test("Case A2 (hc --skill tools): real templates, argv launch, get_terminal, wait_terminal(output), and send_terminal(if/wait/force)", async () => {
+    const callTool = async (id: number, name: string, args: Record<string, unknown>) => {
+      const res = await fetch(`${cluster.url}/mcp`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${chatgptAccessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }),
+      });
+      expect(res.status).toBe(200);
+      const rpc = (await res.json()) as {
+        readonly result: {
+          readonly content: ReadonlyArray<{ readonly text: string }>;
+          readonly isError: boolean;
+        };
+      };
+      return {
+        isError: rpc.result.isError,
+        data: JSON.parse(rpc.result.content[0]?.text ?? "{}") as Record<string, unknown>,
+      };
+    };
+
+    // 1. list_templates (single machine & cluster aggregate)
+    const singleTemplates = await callTool(301, "list_templates", { machine: cluster.hostName });
+    expect(singleTemplates.isError).toBe(false);
+    expect(singleTemplates.data["machine"]).toBe(cluster.hostName);
+    expect(singleTemplates.data["hostId"]).toBe(cluster.hostIdentity.hostId);
+    const singleList = singleTemplates.data["templates"] as ReadonlyArray<{ readonly name: string }>;
+    expect(singleList.some((t) => t.name === "echo-agent")).toBe(true);
+
+    const clusterTemplates = await callTool(302, "list_templates", {});
+    expect(clusterTemplates.isError).toBe(false);
+    const templateMachines = clusterTemplates.data["machines"] as ReadonlyArray<{
+      readonly machine: string;
+      readonly hostId: string;
+      readonly templates: ReadonlyArray<{ readonly name: string }>;
+    }>;
+    expect(templateMachines).toHaveLength(1);
+    expect(templateMachines[0]?.machine).toBe(cluster.hostName);
+    expect(templateMachines[0]?.templates.some((t) => t.name === "echo-agent")).toBe(true);
+
+    // 2. run_terminal validation: mutually exclusive argv & command, empty argv, non-string argv
+    const bothArgs = await callTool(303, "run_terminal", { argv: ["echo", "hi"], command: "echo hi" });
+    expect(bothArgs.isError).toBe(true);
+    expect(bothArgs.data["error"]).toBe("refused");
+
+    const emptyArgv = await callTool(304, "run_terminal", { argv: [] });
+    expect(emptyArgv.isError).toBe(true);
+    expect(emptyArgv.data["error"]).toBe("refused");
+
+    const badArgv = await callTool(305, "run_terminal", { argv: ["echo", 123] });
+    expect(badArgv.isError).toBe(true);
+    expect(badArgv.data["error"]).toBe("refused");
+
+    // 3. run_terminal with argv launches real template & delivers first_message; get_terminal inspects details
+    const templateRun = await callTool(306, "run_terminal", {
+      argv: ["echo-agent", "first-task"],
+      name: "echo-worker",
+      cwd: cluster.workDir,
+    });
+    expect(templateRun.isError).toBe(false);
+    expect(templateRun.data["template"]).toBe("echo-agent");
+    expect((templateRun.data["first_message"] as { readonly sent?: boolean } | undefined)?.sent).toBe(true);
+    const workerAddr = String(templateRun.data["address"]);
+
+    // Wait for first turn to settle so status returns to idle
+    const firstTurnWait = await callTool(307, "wait_terminal", { terminal: workerAddr, timeoutSeconds: 10 });
+    expect(firstTurnWait.isError).toBe(false);
+
+    const inspected = await callTool(308, "get_terminal", { terminal: workerAddr });
+    expect(inspected.isError).toBe(false);
+    expect(inspected.data["machine"]).toBe(cluster.hostName);
+    expect(inspected.data["hostId"]).toBe(cluster.hostIdentity.hostId);
+    expect(inspected.data["state"]).toBe("live");
+    expect(inspected.data["template"]).toBe("echo-agent");
+    expect(inspected.data["foreground"]).toBeDefined();
+
+    // 4. send_terminal: invalid `if` refused; valid `if: "idle"` + `wait: true` succeeds; `blocked` refuses without force and accepts force: true
+    const invalidIf = await callTool(309, "send_terminal", {
+      terminal: workerAddr,
+      text: "bad-if",
+      if: "blocked",
+    });
+    expect(invalidIf.isError).toBe(true);
+    expect(invalidIf.data["error"]).toBe("refused");
+
+    const followUp = await callTool(310, "send_terminal", {
+      terminal: workerAddr,
+      text: "second-turn",
+      if: "idle",
+      wait: true,
+      timeoutSeconds: 10,
+    });
+    expect(followUp.isError).toBe(false);
+    expect((followUp.data["wait"] as { readonly ended?: boolean } | undefined)?.ended).toBe(true);
+
+    const triggerBlock = await callTool(311, "send_terminal", {
+      terminal: workerAddr,
+      text: "BLOCK",
+      wait: true,
+      timeoutSeconds: 10,
+    });
+    expect(triggerBlock.isError).toBe(false);
+    expect((triggerBlock.data["wait"] as { readonly status?: string } | undefined)?.status).toBe("blocked");
+
+    const blockedSend = await callTool(312, "send_terminal", {
+      terminal: workerAddr,
+      text: "unforced-reply",
+    });
+    expect(blockedSend.isError).toBe(true);
+    expect(blockedSend.data["error"]).toBe("blocked");
+
+    const forcedSend = await callTool(313, "send_terminal", {
+      terminal: workerAddr,
+      text: "approved-reply",
+      force: true,
+      wait: true,
+      timeoutSeconds: 10,
+    });
+    expect(forcedSend.isError).toBe(false);
+    expect((forcedSend.data["wait"] as { readonly ended?: boolean } | undefined)?.ended).toBe(true);
+
+    // 5. wait_terminal with `output` matches readiness text printed after wait starts (zero sleep via SSE keepalive gate)
+    const gateFile = join(cluster.workDir, "wait-output-gate.flag");
+    const serverRun = await callTool(314, "run_terminal", {
+      argv: ["sh", "-c", 'while [ ! -f "$1" ]; do :; done; printf "SERVER_READY_OK\\n"; exec cat', "sh", gateFile],
+      name: "output-wait-worker",
+      cwd: cluster.workDir,
+    });
+    expect(serverRun.isError).toBe(false);
+    const serverAddr = String(serverRun.data["address"]);
+
+    const waitSseRes = await fetch(`${cluster.url}/mcp`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${chatgptAccessToken}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 315,
+        method: "tools/call",
+        params: {
+          name: "wait_terminal",
+          arguments: { terminal: serverAddr, output: "SERVER_READY_OK", timeoutSeconds: 10 },
+        },
+      }),
+    });
+    expect(waitSseRes.status).toBe(200);
+    const waitReader = waitSseRes.body?.getReader();
+    expect(waitReader).toBeDefined();
+    let gateOpened = false;
+    let sseBuf = "";
+    const readWaitStream = async (): Promise<void> => {
+      if (waitReader === undefined) return;
+      const { done, value } = await waitReader.read();
+      if (done) return;
+      sseBuf += new TextDecoder().decode(value);
+      if (!gateOpened && sseBuf.includes(": keepalive\n\n")) {
+        gateOpened = true;
+        writeFileSync(gateFile, "go");
+      }
+      return readWaitStream();
+    };
+    await readWaitStream();
+    expect(gateOpened).toBe(true);
+    const dataLine = sseBuf
+      .split("\n")
+      .find((line) => line.startsWith("data: "))
+      ?.slice("data: ".length);
+    expect(dataLine).toBeDefined();
+    const waitRpc = JSON.parse(dataLine ?? "{}") as {
+      readonly result: { readonly isError: boolean; readonly content: ReadonlyArray<{ readonly text: string }> };
+    };
+    expect(waitRpc.result.isError).toBe(false);
+    const waitPayload = JSON.parse(waitRpc.result.content[0]?.text ?? "{}") as Record<string, unknown>;
+    expect(waitPayload["ended"]).toBe(true);
+    expect(waitPayload["reason"]).toBe("output");
+
+    // Cleanup terminals started in this test
+    expect((await callTool(316, "manage_terminal", { action: "kill", terminal: workerAddr })).isError).toBe(false);
+    expect((await callTool(317, "manage_terminal", { action: "rm", terminal: workerAddr })).isError).toBe(false);
+    expect((await callTool(318, "manage_terminal", { action: "kill", terminal: serverAddr })).isError).toBe(false);
+    expect((await callTool(319, "manage_terminal", { action: "rm", terminal: serverAddr })).isError).toBe(false);
   });
 
   test("Case B (Claude.ai): 8-char code join + scope claudeai + confidential client + refresh rotation & replay revocation + GET 405 + SSE keepalive + DELETE", async () => {
@@ -1250,19 +1600,22 @@ describe("MCP Gateway full E2E integration (zero mock, real Noise + Mesh + hc)",
     const makeHcEnv = (tag: string, extra?: Record<string, string>) => {
       const sessionName = `mcp-dedup-${tag}-${crypto.randomUUID().slice(0, 8)}`;
       const socket = join(rootDir, `${tag}.sock`);
+      const configHome = join(rootDir, `${tag}-config`);
       const env: Record<string, string | undefined> = {
         ...process.env,
         HC_SESSION: sessionName,
         HC_SOCKET: socket,
+        XDG_CONFIG_HOME: configHome,
         XDG_STATE_HOME: join(rootDir, `${tag}-state`),
         XDG_RUNTIME_DIR: join(rootDir, `${tag}-run`),
         ...extra,
       };
-      return { sessionName, socket, env };
+      return { sessionName, socket, configHome, env };
     };
 
     const los02Hc = makeHcEnv("los02");
     const sshBoxHc = makeHcEnv("sshbox");
+    installEchoAgentTemplate(rootDir, los02Hc.configHome, "los02-echo");
 
     const execHcScript = (target: ReturnType<typeof makeHcEnv>): string => {
       const vars = [
@@ -1286,6 +1639,7 @@ describe("MCP Gateway full E2E integration (zero mock, real Noise + Mesh + hc)",
       HC_SSH: sshShim,
       PATH: `${binDir}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
     });
+    installEchoAgentTemplate(rootDir, macHc.configHome, "mac-echo");
 
     const macIdentity = generateHostIdentity();
     const los02Identity = generateHostIdentity();
@@ -1731,6 +2085,18 @@ describe("MCP Gateway full E2E integration (zero mock, real Noise + Mesh + hc)",
       }>;
       expect(macTerminals.some((t) => t.name === "mac-only-term")).toBe(true);
       expect(macTerminals.some((t) => t.address.startsWith(`${aliasName}/`))).toBe(false);
+
+      // 3. list_templates across multi-host mesh aggregates both mac and los02 templates concurrently.
+      const multiTemplates = await callTool(6, "list_templates", {});
+      expect(multiTemplates.isError).toBe(false);
+      const multiMachines = multiTemplates.data["machines"] as ReadonlyArray<{
+        readonly machine: string;
+        readonly templates: ReadonlyArray<{ readonly name: string }>;
+      }>;
+      expect(multiMachines.find((m) => m.machine === "mac")?.templates.some((t) => t.name === "mac-echo")).toBe(true);
+      expect(multiMachines.find((m) => m.machine === "los02")?.templates.some((t) => t.name === "los02-echo")).toBe(
+        true,
+      );
     } finally {
       gateway?.close();
       for (const proc of hostProcesses) proc.close();

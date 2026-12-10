@@ -1,4 +1,4 @@
-import { IconButton, Input, NumberStepper, SegmentedControl, Switch, cn } from "@doriface/ui";
+import { IconButton, Input, NumberStepper, SegmentedControl, Switch, cn, useT } from "@doriface/ui";
 import { Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { KeyDef } from "../ghostty/schema.ts";
@@ -12,12 +12,6 @@ export interface KeyControlProps {
   readonly onCommit: (values: readonly string[]) => void;
   readonly onInvalid: (reason: string | null) => void;
 }
-
-const OPTIONAL_BOOL = [
-  { value: "", label: "Programs" },
-  { value: "true", label: "On" },
-  { value: "false", label: "Off" },
-] as const;
 
 /** One text value, committed on blur or Enter after the key's own check. */
 function TextValue({
@@ -90,7 +84,6 @@ function TextValue({
   );
 }
 
-/** Repeatable keys: one field per line of the config, plus one to add the next. */
 /** Each entry reports its own error; the row shows the first one still invalid. */
 function useEntryErrors(
   onInvalid: (reason: string | null) => void,
@@ -104,6 +97,7 @@ function useEntryErrors(
 }
 
 function ListValue({ def, values, disabled, onCommit, onInvalid }: KeyControlProps) {
+  const tr = useT();
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
   // Set only when Enter committed the new field and closed it: focus goes back to Add instead of the page body.
@@ -129,7 +123,12 @@ function ListValue({ def, values, disabled, onCommit, onInvalid }: KeyControlPro
             onCommit={(next) => set(index, next)}
             onInvalid={errorFor(`entry-${index}`)}
           />
-          <IconButton label={`Remove ${value}`} icon={<X />} disabled={disabled} onClick={() => set(index, "")} />
+          <IconButton
+            label={tr("Remove {name}", { name: value })}
+            icon={<X />}
+            disabled={disabled}
+            onClick={() => set(index, "")}
+          />
         </li>
       ))}
       <li className="flex items-center gap-1">
@@ -152,7 +151,7 @@ function ListValue({ def, values, disabled, onCommit, onInvalid }: KeyControlPro
         ) : (
           <IconButton
             ref={addButton}
-            label={`Add ${def.key}`}
+            label={tr("Add {name}", { name: def.key })}
             icon={<Plus />}
             disabled={disabled}
             onClick={() => setAdding(true)}
@@ -176,16 +175,23 @@ const PLACEHOLDER: Readonly<Record<string, string>> = {
 
 /** The control for a key, chosen by the key's kind. */
 export function KeyControl(props: KeyControlProps) {
+  const tr = useT();
   const { def, values, disabled, onCommit, onInvalid } = props;
   const value = values.at(-1) ?? "";
   const kind = def.kind;
+  const optionalBool = [
+    { value: "", label: tr("Programs") },
+    { value: "true", label: tr("On") },
+    { value: "false", label: tr("Off") },
+  ] as const;
+
   if (def.repeatable) return <ListValue {...props} />;
   // Ghostty's true and clipboard modes share the browser clipboard: one toggle preserves both imported values.
   if (kind.type === "bool" || def.key === "copy-on-select") {
     return (
       <span className="flex">
         <Switch
-          aria-label={def.label ?? def.key}
+          aria-label={def.label === undefined ? def.key : tr(def.label)}
           disabled={disabled}
           checked={value === "true" || value === "clipboard"}
           onCheckedChange={(checked) => onCommit([checked ? "true" : "false"])}
@@ -199,7 +205,7 @@ export function KeyControl(props: KeyControlProps) {
         <SegmentedControl
           label={def.key}
           disabled={disabled}
-          options={OPTIONAL_BOOL}
+          options={optionalBool}
           value={value}
           onValueChange={(next) => onCommit([next])}
         />
@@ -209,7 +215,7 @@ export function KeyControl(props: KeyControlProps) {
         <SegmentedControl
           label={def.key}
           disabled={disabled}
-          options={kind.values.map((entry) => ({ value: entry, label: entry.replace("_", " ") }))}
+          options={kind.values.map((entry) => ({ value: entry, label: tr(entry.replace("_", " ")) }))}
           value={value}
           onValueChange={(next) => onCommit([next])}
         />
@@ -217,7 +223,7 @@ export function KeyControl(props: KeyControlProps) {
     case "number":
       return (
         <NumberStepper
-          label={def.label ?? def.key}
+          label={def.label === undefined ? def.key : tr(def.label)}
           disabled={disabled}
           min={kind.min}
           max={kind.max}

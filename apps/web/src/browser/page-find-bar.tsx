@@ -1,4 +1,4 @@
-import { FindBar } from "@doriface/ui";
+import { FindBar, useT } from "@doriface/ui";
 import type { Ref } from "react";
 import type { PageFind } from "./use-browser-keys.ts";
 
@@ -19,11 +19,12 @@ export function PageFindBar({
   readonly onStep: (forward: boolean) => void;
   readonly onClose: () => void;
 }) {
+  const t = useT();
   const { found } = find;
   return (
     <FindBar
       inputRef={inputRef}
-      scope="page"
+      scope={t("page")}
       query={find.query}
       onQueryChange={onQueryChange}
       result={

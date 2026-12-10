@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SETTLE_MS, type Shown, showAndAnswer, type Wait } from "../src/main/notice-answer.ts";
+import { noticeText } from "../src/main/notice-text.ts";
 
 type Listener = (event: unknown, error: string) => void;
 
@@ -53,5 +54,16 @@ describe("what showing a notification comes to", () => {
     expect(await answering).toEqual({ accepted: true });
     listeners?.get("failed")?.(undefined, "too late");
     expect(await answering).toEqual({ accepted: true });
+  });
+
+  test("test notification text follows the active desktop locale", () => {
+    expect(noticeText({ kind: "test", terminal: null })).toEqual({
+      title: "Doriterm",
+      body: "Notifications on this computer work.",
+    });
+    expect(noticeText({ kind: "test", terminal: null }, "zh-CN")).toEqual({
+      title: "Doriterm",
+      body: "此电脑上的通知功能正常。",
+    });
   });
 });

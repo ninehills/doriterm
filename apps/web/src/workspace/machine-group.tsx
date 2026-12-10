@@ -1,4 +1,4 @@
-import { ContextMenu, MenuItem, MenuSeparator, cn, skipMenuHandler } from "@doriface/ui";
+import { ContextMenu, MenuItem, MenuSeparator, cn, skipMenuHandler, useT } from "@doriface/ui";
 import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
 import {
   type FocusEvent,
@@ -147,6 +147,7 @@ interface GroupMenuProps {
 }
 
 function GroupMenu({ handle, reorder, button, keymap, remove }: GroupMenuProps) {
+  const t = useT();
   const keys = reorderKeys(currentPlatform(), keymap);
   return (
     <ContextMenu trigger={handle} open={reorder.menuOpen} onOpenChange={reorder.onMenuOpen} finalFocus={button}>
@@ -156,7 +157,7 @@ function GroupMenu({ handle, reorder, button, keymap, remove }: GroupMenuProps) 
         {...(keys.up === undefined ? {} : { keys: keys.up })}
         onClick={() => reorder.onMove(reorder.index - 1)}
       >
-        Move up
+        {t("Move up")}
       </MenuItem>
       <MenuItem
         icon={<ArrowDown />}
@@ -164,7 +165,7 @@ function GroupMenu({ handle, reorder, button, keymap, remove }: GroupMenuProps) 
         {...(keys.down === undefined ? {} : { keys: keys.down })}
         onClick={() => reorder.onMove(reorder.index + 1)}
       >
-        Move down
+        {t("Move down")}
       </MenuItem>
       {remove === undefined ? null : (
         <>

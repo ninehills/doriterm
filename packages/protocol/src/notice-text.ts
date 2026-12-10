@@ -35,22 +35,42 @@ export const MAX_NOTICE_TITLE = 64;
 /** iOS shows about four lines of a body and Android's expanded text about as much; past this the platforms cut it. */
 export const MAX_NOTICE_BODY = 240;
 
+export type NoticeLocale = "en" | "zh-CN";
+
 /** The sentence a device shows when it knows nothing about the notice: no host to ask, or one that named nothing. */
-const SENTENCE: Readonly<Record<NoticeKind, string>> = {
-  input: "An agent is waiting for your input.",
-  permission: "An agent is asking for permission.",
-  done: "An agent finished its turn.",
-  error: "An agent stopped with an error.",
-  test: "Notifications from this host work.",
+const SENTENCE: Readonly<Record<NoticeLocale, Readonly<Record<NoticeKind, string>>>> = {
+  en: {
+    input: "An agent is waiting for your input.",
+    permission: "An agent is asking for permission.",
+    done: "An agent finished its turn.",
+    error: "An agent stopped with an error.",
+    test: "Notifications from this host work.",
+  },
+  "zh-CN": {
+    input: "有代理正在等待你的输入。",
+    permission: "有代理正在请求权限。",
+    done: "有代理已完成本轮任务。",
+    error: "有代理因错误而停止。",
+    test: "来自此主机的通知工作正常。",
+  },
 };
 
 /** What happened, after where it happened. */
-const PHRASE: Readonly<Record<NoticeKind, string>> = {
-  input: "Waiting for your input",
-  permission: "Asking for permission",
-  done: "Finished its turn",
-  error: "Stopped with an error",
-  test: "Notifications work",
+const PHRASE: Readonly<Record<NoticeLocale, Readonly<Record<NoticeKind, string>>>> = {
+  en: {
+    input: "Waiting for your input",
+    permission: "Asking for permission",
+    done: "Finished its turn",
+    error: "Stopped with an error",
+    test: "Notifications work",
+  },
+  "zh-CN": {
+    input: "等待你的输入",
+    permission: "请求权限",
+    done: "已完成本轮任务",
+    error: "因错误而停止",
+    test: "通知工作正常",
+  },
 };
 
 /** Control characters and the marks that reorder text on screen: an agent's text must not draw a different line. */
@@ -137,14 +157,15 @@ export interface NoticeText {
  * A notification's title and body: `agent@machine`, then where it runs and what happened, then what it asks, quoted.
  * With nothing named it is the app's name and the fixed sentence, as a device that cannot reach its host shows it.
  */
-export function noticeText(kind: NoticeKind, context?: NoticeContext): NoticeText {
+export function noticeText(kind: NoticeKind, context?: NoticeContext, locale: NoticeLocale = "en"): NoticeText {
   const known = context === undefined ? undefined : cleaned(context);
-  if (known === undefined) return { title: "Doriterm", body: SENTENCE[kind] };
+  if (known === undefined) return { title: "Doriterm", body: SENTENCE[locale][kind] };
   const who = [known.agent, known.machine].filter((part) => part !== undefined).join("@");
   const where = [known.space, known.terminal, known.session].filter(
     (part, index, parts): part is string => part !== undefined && parts.indexOf(part) === index,
   );
-  const line = where.length === 0 ? PHRASE[kind] : `${where.join(" · ")} — ${PHRASE[kind]}`;
+  const phrase = PHRASE[locale][kind];
+  const line = where.length === 0 ? phrase : `${where.join(" · ")} — ${phrase}`;
   const first = clipText(line, MAX_NOTICE_BODY);
   const room = MAX_NOTICE_BODY - [...first].length - 3;
   const ask = known.ask === undefined || room < 2 ? undefined : `“${clipText(known.ask, room)}”`;

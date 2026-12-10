@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import type { Terminal } from "@doriface/protocol";
-import { CommandPalette } from "@doriface/ui";
+import { CommandPalette, useT } from "@doriface/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef } from "react";
 import { resolveKeymap } from "../keys/keymap.ts";
@@ -41,10 +41,6 @@ export interface PaletteProps {
   readonly onClose: () => void;
 }
 
-/** The palette over the dimmed workspace, near the top; Escape or the backdrop closes it. */
-/** A file matching what was typed is listed first but never runs on a bare Enter ahead of a command. */
-const QUIET_GROUPS: readonly string[] = ["Files"];
-
 export function Palette({
   mode = "all",
   terminals: listed,
@@ -59,6 +55,7 @@ export function Palette({
   onOpenTerminal,
   onClose,
 }: PaletteProps) {
+  const t = useT();
   const terminals = useShown(listed);
   useEffect(() => trackFeatureUsed("command_palette"), []);
   const active = useOverlayActive(onClose);
@@ -66,9 +63,10 @@ export function Palette({
   const navigate = useNavigate();
   const overrides = useOverrides();
   const files = useSpaceFiles(connection, fileRoot);
-  const fileRows = useMemo(() => filesGroup(fileRoot, files), [fileRoot, files]);
+  const fileRows = useMemo(() => filesGroup(fileRoot, files), [fileRoot, files, t]);
   const changes = useSpaceChanges(connection, fileRoot, mode === "changes");
-  const changeRows = useMemo(() => changesGroup(changes), [changes]);
+  const changeRows = useMemo(() => changesGroup(changes), [changes, t]);
+  const quietGroups = useMemo(() => [t("Files")], [t]);
   const commands = useMemo(() => {
     if (mode === "files") return fileRows;
     if (mode === "changes") return changeRows;
@@ -84,7 +82,7 @@ export function Palette({
       spaceOf: spaceNameOf(spaces),
       jumps: jumpCommands(spaces),
     });
-  }, [mode, terminals, host, fileRows, changeRows, route, actions, spaces, overrides]);
+  }, [mode, terminals, host, fileRows, changeRows, route, actions, spaces, overrides, t]);
   const frame = useRef<HTMLDivElement>(null);
   useOverlayFocus(frame, '[role="combobox"]');
   const run = (id: string): void => {
@@ -114,7 +112,7 @@ export function Palette({
       <div
         role="dialog"
         aria-modal
-        aria-label="Command palette"
+        aria-label={t("Command palette")}
         ref={frame}
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
@@ -125,8 +123,10 @@ export function Palette({
       >
         <CommandPalette
           commands={commands}
-          quietGroups={mode === "all" ? QUIET_GROUPS : []}
-          {...(mode === "all" ? {} : { placeholder: mode === "files" ? "Open a file" : "Open a changed file's diff" })}
+          quietGroups={mode === "all" ? quietGroups : []}
+          {...(mode === "all"
+            ? {}
+            : { placeholder: mode === "files" ? t("Open a file") : t("Open a changed file's diff") })}
           onRun={run}
           onCancel={onClose}
         />

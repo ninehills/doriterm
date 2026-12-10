@@ -1,4 +1,4 @@
-import { Button, TechnicalDetails, cn } from "@doriface/ui";
+import { Button, TechnicalDetails, cn, useT } from "@doriface/ui";
 import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -86,19 +86,20 @@ export function HubHeader({
   readonly onPair: () => void;
   readonly onAdd: () => void;
 }) {
+  const t = useT();
   return (
     <header className="flex flex-col gap-4 @xl/hub:flex-row @xl/hub:items-end @xl/hub:justify-between">
       <div className="flex min-w-0 flex-col gap-1">
-        {heading ? <h1 className="text-2xl font-semibold text-foreground">Devices</h1> : null}
+        {heading ? <h1 className="text-2xl font-semibold text-foreground">{t("Devices")}</h1> : null}
         <p className="text-prose text-muted-foreground [text-wrap:pretty]">
-          Machines whose terminals this window can show, and phones paired to it.
+          {t("Machines whose terminals this window can show, and phones paired to it.")}
         </p>
       </div>
       <div className="flex shrink-0 flex-wrap gap-2">
-        <Button onClick={onPair}>Pair a phone</Button>
+        <Button onClick={onPair}>{t("Pair a phone")}</Button>
         <Button variant="primary" onClick={onAdd}>
           <Plus aria-hidden />
-          Add machine
+          {t("Add machine")}
         </Button>
       </div>
     </header>

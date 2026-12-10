@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ExtraKeysBar, KeyboardButton } from "./extra-keys-bar.tsx";
 import { DEFAULT_EXTRA_KEYS } from "./extra-keys-defaults.tsx";
+import { createDomHarness, createEvent } from "./scroll-area-test-harness.ts";
 
 /** The bar's own chrome, which is not a key of the person's row. */
 const CHROME = new Set([
@@ -79,22 +82,43 @@ describe("the input card's toggle (#3359)", () => {
 });
 
 /** The pointers whose pointerdown on the keyboard button start a press, as `onPressStart` hears them. */
-function pressStarts(...pointers: readonly { button: number; isPrimary: boolean; pointerId: number }[]) {
+async function pressStarts(...pointers: readonly { button: number; isPrimary: boolean; pointerId: number }[]) {
+  const h = createDomHarness();
+  const root = createRoot(h.container as unknown as Element);
   const started: string[] = [];
-  const element = KeyboardButton({ onPressStart: (_button, pointerId) => void started.push(`press:${pointerId}`) });
-  for (const pointer of pointers) element.props.onPointerDown({ ...pointer, currentTarget: {} });
-  return started;
+  try {
+    await act(async () =>
+      root.render(<KeyboardButton onPressStart={(_button, pointerId) => void started.push(`press:${pointerId}`)} />),
+    );
+    const button = h.container.children[0];
+    await act(async () => {
+      for (const pointer of pointers) {
+        const event = createEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          button: pointer.button,
+          pointerId: pointer.pointerId,
+        });
+        Object.assign(event, { isPrimary: pointer.isPrimary });
+        button?.dispatchEvent(event);
+      }
+    });
+    return started;
+  } finally {
+    await act(async () => root.unmount());
+    h.teardown();
+  }
 }
 
 describe("the keyboard button's press start (#2048)", () => {
-  test("a primary press starts one, with its pointer", () => {
-    expect(pressStarts({ button: 0, isPrimary: true, pointerId: 7 })).toEqual(["press:7"]);
+  test("a primary press starts one, with its pointer", async () => {
+    expect(await pressStarts({ button: 0, isPrimary: true, pointerId: 7 })).toEqual(["press:7"]);
   });
 
   // A secondary press ends in contextmenu or auxclick, never in the click that would end what its start let go.
-  test("a secondary press (a trackpad right-click) and a second finger start none", () => {
+  test("a secondary press (a trackpad right-click) and a second finger start none", async () => {
     expect(
-      pressStarts({ button: 2, isPrimary: true, pointerId: 1 }, { button: 0, isPrimary: false, pointerId: 2 }),
+      await pressStarts({ button: 2, isPrimary: true, pointerId: 1 }, { button: 0, isPrimary: false, pointerId: 2 }),
     ).toEqual([]);
   });
 });

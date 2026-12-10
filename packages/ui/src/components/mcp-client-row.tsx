@@ -1,5 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
+import { useT } from "../i18n.ts";
 import { Button } from "./button.tsx";
 
 export interface McpClientRowProps {
@@ -14,6 +15,7 @@ export interface McpClientRowProps {
  * destructive ghost Disconnect action, and optional native disclosure for details.
  */
 export function McpClientRow({ name, connected, onDisconnect, details }: McpClientRowProps) {
+  const t = useT();
   return (
     <div className="flex flex-col gap-2 border-b border-border py-3.5 last:border-b-0">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
@@ -29,10 +31,10 @@ export function McpClientRow({ name, connected, onDisconnect, details }: McpClie
             variant="ghost"
             size="sm"
             onClick={onDisconnect}
-            aria-label={`Disconnect ${name}`}
+            aria-label={t("Disconnect {name}", { name })}
             className="text-destructive hover:text-destructive"
           >
-            Disconnect
+            {t("Disconnect")}
           </Button>
         </div>
       </div>
@@ -43,7 +45,7 @@ export function McpClientRow({ name, connected, onDisconnect, details }: McpClie
               aria-hidden
               className="size-3.5 shrink-0 transition-transform duration-(--duration-micro) group-open:rotate-90"
             />
-            Details
+            {t("Details")}
           </summary>
           <div className="mt-2 rounded-md border border-border bg-raised p-3 text-xs text-muted-foreground">
             {details}

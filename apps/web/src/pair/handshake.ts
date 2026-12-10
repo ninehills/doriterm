@@ -1,6 +1,7 @@
 import { HcConnection } from "@doriface/client";
 import { base64urlEncode, closeCodeOf, type PairingSecret, secureLink } from "@doriface/crypto";
 import { CloseCode, connectRelayClient } from "@doriface/relay-client";
+import { t } from "@doriface/ui";
 import type { OpenConnection } from "../connection/connect.ts";
 import { BROWSER_DEPS, deviceKeyFor, type RelayDeps } from "../connection/relay-deps.ts";
 import { resolveRelayTraffic } from "../connection/relay-traffic.ts";
@@ -45,7 +46,9 @@ export function pairingFailureReason(
 ): string | undefined {
   const reason = closeCode === undefined ? undefined : REASONS[mode][closeCode];
   if (reason === undefined) return undefined;
-  return mode === "link" && closeCode === CloseCode.UnknownDevice ? reason + usedInSafariHint(installedOnIos) : reason;
+  return mode === "link" && closeCode === CloseCode.UnknownDevice
+    ? t(reason) + usedInSafariHint(installedOnIos)
+    : t(reason);
 }
 
 function pairingOption(secret: OfferSecret, name: string): PairingSecret {
@@ -84,7 +87,7 @@ export async function pairWithHost(
     const code = error instanceof Error ? closeCodeOf(error) : undefined;
     trackPairingFailed(secret.mode, code, Date.now() - startedAt);
     const reason = pairingFailureReason(secret.mode, code);
-    throw new PairingFailedError(reason ?? UNREACHABLE, { cause: error });
+    throw new PairingFailedError(reason ?? t(UNREACHABLE), { cause: error });
   });
   const staticKey = await deviceKeyFor(link, deps);
   try {

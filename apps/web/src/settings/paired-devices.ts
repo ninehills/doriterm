@@ -1,3 +1,4 @@
+import { getLocale, t } from "@doriface/ui";
 import type { DesktopDevicesAnswer } from "../desktop/device-bridge.ts";
 import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
 
@@ -23,6 +24,8 @@ export function pairedDevicesView(answer: DesktopDevicesAnswer | null, supported
 /** The one-line summary a row carries: the short id a member reads on the other device, and when it paired. */
 export function deviceSummary(device: DesktopPairedDevice): string {
   const at = new Date(device.pairedAt);
-  const when = Number.isNaN(at.getTime()) ? "" : ` · paired ${at.toLocaleDateString()}`;
+  const when = Number.isNaN(at.getTime())
+    ? ""
+    : ` · ${t("paired {date}", { date: at.toLocaleDateString(getLocale() === "zh-CN" ? "zh-CN" : undefined) })}`;
   return `${device.id}${when}`;
 }

@@ -1,4 +1,5 @@
 import { moveSpace as movedIn } from "@doriface/protocol/layout";
+import { t } from "@doriface/ui";
 import { useCallback, useRef } from "react";
 import { spacePlace } from "./space-place.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
@@ -10,9 +11,9 @@ import type { MachineLayout } from "./use-layout-docs.ts";
  */
 export async function moveSpace(layouts: readonly MachineLayout[], id: string, to: number): Promise<void> {
   const place = spacePlace(layouts, id);
-  if (place === undefined) throw new Error("This space is no longer in the layout.");
+  if (place === undefined) throw new Error(t("This space is no longer in the layout."));
   const { readOnly } = place.layout;
-  if (readOnly !== null) throw new Error(`The layout cannot take changes now: ${readOnly}`);
+  if (readOnly !== null) throw new Error(t("The layout cannot take changes now: {reason}", { reason: readOnly }));
   await place.layout.edit((doc) => (doc === null ? null : movedIn(doc, place.space, to)));
 }
 

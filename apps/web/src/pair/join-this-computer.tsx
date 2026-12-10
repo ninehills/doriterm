@@ -1,5 +1,5 @@
 import { buildPairingDeepLink } from "@doriface/crypto";
-import { Button, Notice } from "@doriface/ui";
+import { Button, Notice, useT } from "@doriface/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { connectionStore } from "../connection/store.ts";
@@ -25,6 +25,7 @@ export function JoinThisComputer({
   readonly offer: PairingOffer;
   readonly join: (link: string) => Promise<MeshJoinAnswer>;
 }) {
+  const t = useT();
   const [phase, setPhase] = useState<Phase>({ step: "ready" });
   const navigate = useNavigate();
   if (offer.secret.mode !== "link") return null;
@@ -50,41 +51,43 @@ export function JoinThisComputer({
   if (phase.step === "done" && problem === null)
     return (
       <Notice
-        title="This computer joined the mesh"
+        title={t("This computer joined the mesh")}
         actions={
           bridge === null ? undefined : (
             <Button onClick={() => void startThisComputer(bridge, connectionStore).then(() => navigate({ to: "/" }))}>
-              Open its terminals
+              {t("Open its terminals")}
             </Button>
           )
         }
       >
-        Its terminals show on every device in the mesh. Doriterm keeps running in the background so they stay reachable
-        after this window closes.
+        {t(
+          "Its terminals show on every device in the mesh. Doriterm keeps running in the background so they stay reachable after this window closes.",
+        )}
       </Notice>
     );
   return (
     <section aria-labelledby="join-this-computer" className="flex flex-col gap-3 rounded-lg border border-border p-4">
       <h2 id="join-this-computer" className="font-semibold text-foreground">
-        Add this computer to the mesh
+        {t("Add this computer to the mesh")}
       </h2>
       <p className="max-w-measure text-prose text-muted-foreground">
-        Its terminals become reachable from every machine and device in the mesh. Join only on an invite from a computer
-        you own.
+        {t(
+          "Its terminals become reachable from every machine and device in the mesh. Join only on an invite from a computer you own.",
+        )}
       </p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-        <dt className="text-muted-foreground">Inviting host</dt>
+        <dt className="text-muted-foreground">{t("Inviting host")}</dt>
         <dd className="font-mono break-all">{offer.hostId}</dd>
-        <dt className="text-muted-foreground">Host key</dt>
+        <dt className="text-muted-foreground">{t("Host key")}</dt>
         <dd className="font-mono break-all">{offer.fingerprint}</dd>
       </dl>
       {problem === null ? null : (
-        <Notice tone="error" title="Not joined">
-          {problem}
+        <Notice tone="error" title={t("Not joined")}>
+          {t(problem)}
         </Notice>
       )}
       <Button variant="primary" loading={phase.step === "joining"} onClick={start}>
-        Join this computer
+        {t("Join this computer")}
       </Button>
     </section>
   );

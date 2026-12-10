@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentFold } from "./agent-fold.tsx";
 import { AGENT_TREE_DISCLOSURE_PX, AGENT_TREE_GUIDE_PX, agentRowLead } from "./agent-tree-guides.tsx";
+import { createDomHarness, createEvent } from "./scroll-area-test-harness.ts";
 
 const noop = (): void => {};
 
@@ -88,7 +91,7 @@ describe("AgentFold accessible names and state", () => {
     expect(twoBlocked).toContain('aria-label="Needs you"');
   });
 
-  test("disabled state sets aria-disabled, uses muted tone, says so in a label of its own, and ignores clicks", () => {
+  test("disabled state sets aria-disabled, uses muted tone, says so in a label of its own, and ignores clicks", async () => {
     const markup = renderToStaticMarkup(
       <AgentFold name="deploy" folded={false} disabled count={2} blocked={0} urgency="working" onToggle={noop} />,
     );
@@ -102,31 +105,43 @@ describe("AgentFold accessible names and state", () => {
     expect(readAttr(markup, "title")).toBe(readAttr(markup, "aria-label"));
     expect(readAttr(markup, "class")?.split(" ")).toContain("text-disabled-glyph");
 
+    const h = createDomHarness();
+    const root = createRoot(h.container as unknown as Element);
     let toggles = 0;
     const onToggle = (): void => {
       toggles += 1;
     };
-    const enabledProps = AgentFold({
-      name: "deploy",
-      folded: false,
-      count: 2,
-      blocked: 0,
-      urgency: "working",
-      onToggle,
-    }).props as { readonly onClick?: () => void };
-    enabledProps.onClick?.();
-    expect(toggles).toBe(1);
+    try {
+      await act(async () =>
+        root.render(
+          <AgentFold name="deploy" folded={false} count={2} blocked={0} urgency="working" onToggle={onToggle} />,
+        ),
+      );
+      await act(async () => {
+        h.container.children[0]?.dispatchEvent(createEvent("click", { bubbles: true, cancelable: true }));
+      });
+      expect(toggles).toBe(1);
 
-    const disabledProps = AgentFold({
-      name: "deploy",
-      folded: false,
-      disabled: true,
-      count: 2,
-      blocked: 0,
-      urgency: "working",
-      onToggle,
-    }).props as { readonly onClick?: () => void };
-    disabledProps.onClick?.();
-    expect(toggles).toBe(1);
+      await act(async () =>
+        root.render(
+          <AgentFold
+            name="deploy"
+            folded={false}
+            disabled
+            count={2}
+            blocked={0}
+            urgency="working"
+            onToggle={onToggle}
+          />,
+        ),
+      );
+      await act(async () => {
+        h.container.children[0]?.dispatchEvent(createEvent("click", { bubbles: true, cancelable: true }));
+      });
+      expect(toggles).toBe(1);
+    } finally {
+      await act(async () => root.unmount());
+      h.teardown();
+    }
   });
 });

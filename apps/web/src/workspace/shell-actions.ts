@@ -1,3 +1,5 @@
+import { t } from "@doriface/ui";
+
 export type Shell = "desktop" | "phone";
 
 /** An app action the palette lists; `unavailable` says why it cannot run right now. */
@@ -90,7 +92,7 @@ function canMove(id: string, { keys, active }: Strip): boolean {
 function unavailable(id: string, inView: boolean, readOnly: string | null): string | undefined {
   if (id === "space.rename" || id === "tab.rename" || id === "tab.new") return readOnly ?? undefined;
   if (!id.startsWith("pane.split:")) return undefined;
-  return inView ? (readOnly ?? undefined) : "No terminal to split";
+  return inView ? (readOnly ?? undefined) : t("No terminal to split");
 }
 
 /**

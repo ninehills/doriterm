@@ -1,4 +1,4 @@
-import { cn, IconButton, Menu, MenuItem } from "@doriface/ui";
+import { cn, IconButton, Menu, MenuItem, useT } from "@doriface/ui";
 import { ChevronRight, Home } from "lucide-react";
 import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type BreadcrumbSegment, foldBreadcrumbs, type FoldedBreadcrumbs, pathSegments } from "./files-path.ts";
@@ -35,6 +35,7 @@ export interface FilesPathBarProps {
  * that fold whole middle ancestors left-to-right into one clickable ellipsis menu without ever folding the current folder.
  */
 export function FilesPathBar({ folder, homes, onHome, onNavigate, leading }: FilesPathBarProps) {
+  const t = useT();
   const segments = useMemo(() => pathSegments(folder, homes), [folder, homes]);
   const navRef = useRef<HTMLElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
@@ -92,14 +93,14 @@ export function FilesPathBar({ folder, homes, onHome, onNavigate, leading }: Fil
     >
       {leading}
       <IconButton
-        label="Home folder"
+        label={t("Home folder")}
         icon={<Home aria-hidden className="size-3.5" />}
         onClick={onHome}
         className="size-7 shrink-0 text-muted-foreground coarse:size-11"
       />
       <nav
         ref={navRef}
-        aria-label="Path"
+        aria-label={t("Path")}
         data-slot="files-breadcrumbs"
         data-scroll-edges={edges.left ? (edges.right ? "both" : "left") : edges.right ? "right" : "none"}
         style={{
@@ -160,7 +161,7 @@ export function FilesPathBar({ folder, homes, onHome, onNavigate, leading }: Fil
                   <button
                     type="button"
                     data-slot="files-breadcrumbs-ellipsis"
-                    aria-label="Show parent folders"
+                    aria-label={t("Show parent folders")}
                     className={SEGMENT_BUTTON}
                   >
                     …

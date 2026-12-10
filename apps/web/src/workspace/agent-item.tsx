@@ -7,6 +7,7 @@ import {
   MenuItem,
   MenuSeparator,
   RowWithActions,
+  useT,
   type Agent,
   type AgentStatus,
 } from "@doriface/ui";
@@ -18,20 +19,21 @@ import { usePin } from "./use-pin.ts";
 
 /** What can be done with an agent: its "..." menu and its right-click menu hold the same items. */
 export function AgentMenuItems({ agent }: { readonly agent: Agent }) {
+  const t = useT();
   const pin = usePin();
   const ask = useAskSession();
   const pinned = agent.pinned === true;
   return (
     <>
       <MenuItem icon={pinned ? <PinOff /> : <Pin />} onClick={() => pin(agent.id, !pinned)}>
-        {pinned ? "Unpin" : "Pin to top"}
+        {pinned ? t("Unpin") : t("Pin to top")}
       </MenuItem>
       <MenuItem icon={<Pencil />} onClick={() => ask({ kind: "rename", address: agent.id })}>
-        Rename…
+        {t("Rename…")}
       </MenuItem>
       <MenuSeparator />
       <MenuItem icon={<Power />} destructive onClick={() => ask({ kind: "end", address: agent.id })}>
-        End session…
+        {t("End session…")}
       </MenuItem>
     </>
   );
@@ -42,12 +44,13 @@ export function AgentMenuItems({ agent }: { readonly agent: Agent }) {
  * draws More alone: Pin is its menu's first item, and the row keeps its age and machine (#950, after #798/#808).
  */
 export function AgentActions({ agent }: { readonly agent: Agent }) {
+  const t = useT();
   const pin = usePin();
   const pinned = agent.pinned === true;
   return (
     <>
       <IconButton
-        label={pinned ? `Unpin ${agent.name}` : `Pin ${agent.name} to the top`}
+        label={pinned ? t("Unpin {name}", { name: agent.name }) : t("Pin {name} to the top", { name: agent.name })}
         // One pin shape at the resting pin's 14 px: Unpin draws that same pin filled, since PinOff's slashed body is drawn
         // smaller inside the same box and would shrink under the pointer (#1562). Only Unpin stands in for that pin; an
         // unpinned row's Pin to top keeps the actions' own size, the same as More beside it (#1555).
@@ -57,7 +60,9 @@ export function AgentActions({ agent }: { readonly agent: Agent }) {
       />
       <Menu
         align="end"
-        trigger={<IconButton label={`More for ${agent.name}`} icon={<Ellipsis />} className="size-6" />}
+        trigger={
+          <IconButton label={t("More for {name}", { name: agent.name })} icon={<Ellipsis />} className="size-6" />
+        }
       >
         <AgentMenuItems agent={agent} />
       </Menu>

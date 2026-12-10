@@ -1,4 +1,4 @@
-import { Button, SettingRow, TechnicalDetails } from "@doriface/ui";
+import { Button, SettingRow, TechnicalDetails, useT } from "@doriface/ui";
 import { Monitor, Server } from "lucide-react";
 import type { MemberEntry } from "../connection/mesh-connections.ts";
 import { formatAge } from "../workspace/model.ts";
@@ -20,20 +20,21 @@ export function MeshDevice({
   readonly online: number;
   readonly onLeave: () => void;
 }) {
+  const tr = useT();
   return (
     <SettingRow
       title={name}
       description={
         <>
-          <span className="block">{installed ? "Home-screen app" : "Browser"}</span>
-          <span className="block">{`Member of ${mesh} · ${online} machines online`}</span>
+          <span className="block">{installed ? tr("Home-screen app") : tr("Browser")}</span>
+          <span className="block">{tr("Member of {mesh} · {count} machines online", { mesh, count: online })}</span>
           <details className="mt-1">
-            <summary className="cursor-pointer">Details</summary>
+            <summary className="cursor-pointer">{tr("Details")}</summary>
             <span className="font-mono [overflow-wrap:anywhere]">{fingerprint}</span>
           </details>
         </>
       }
-      control={<Button onClick={onLeave}>Leave this mesh</Button>}
+      control={<Button onClick={onLeave}>{tr("Leave this mesh")}</Button>}
     />
   );
 }
@@ -48,22 +49,22 @@ export function sortedMachines(entries: readonly MemberEntry[]): readonly Member
   );
 }
 
-function stateOf(entry: MemberEntry): string {
+function stateOf(entry: MemberEntry, tr: ReturnType<typeof useT>): string {
   switch (entry.state.phase) {
     case "open":
-      return "Online";
+      return tr("Online");
     case "connecting":
-      return "Connecting";
+      return tr("Connecting");
     case "failed":
-      return entry.state.settling === true ? "Settling" : "Offline";
+      return entry.state.settling === true ? tr("Settling") : tr("Offline");
     case "host-failed":
     case "unconfigured":
-      return "Offline";
+      return tr("Offline");
   }
 }
 
-function transportOf(entry: MemberEntry): string {
-  if (entry.state.phase !== "open") return "Relay";
+function transportOf(entry: MemberEntry, tr: ReturnType<typeof useT>): string {
+  if (entry.state.phase !== "open") return tr("Relay");
   const label = transportShortLabel(entry.state.path, entry.state.directKind);
   return formatTransportWithRtt(label, entry.state.path === "direct" ? entry.state.directRttMs : undefined);
 }
@@ -80,10 +81,11 @@ export function MeshMachineList({
   readonly retry: (hostId: string) => void;
   readonly openMember?: (hostId: string) => void;
 }) {
+  const tr = useT();
   // A browser in one mesh says so once, on its device row; in several, every machine names the mesh it is in (#2861).
   const meshes = new Set(entries.flatMap((entry) => entry.target.meshId ?? []));
   return (
-    <ul aria-label="Machines" className="flex flex-col divide-y divide-border">
+    <ul aria-label={tr("Machines")} className="flex flex-col divide-y divide-border">
       {sortedMachines(entries).map((entry) => (
         <AgentSkill
           key={entry.target.hostId}
@@ -106,13 +108,17 @@ export function MeshMachineList({
                 }
                 description={
                   <>
-                    {ownComputer === entry.target.hostId ? <span className="block">This machine</span> : null}
+                    {ownComputer === entry.target.hostId ? <span className="block">{tr("This machine")}</span> : null}
                     {meshes.size > 1 && entry.target.meshId !== undefined ? (
-                      <span className="block [overflow-wrap:anywhere]">{`Mesh ${entry.target.meshId}`}</span>
+                      <span className="block [overflow-wrap:anywhere]">
+                        {tr("Mesh {mesh}", { mesh: entry.target.meshId })}
+                      </span>
                     ) : null}
-                    <span>{`${stateOf(entry)} · ${transportOf(entry)}`}</span>
+                    <span>{`${stateOf(entry, tr)} · ${transportOf(entry, tr)}`}</span>
                     {entry.state.phase !== "open" && entry.lastSeen !== undefined ? (
-                      <span className="block">{`Last seen ${formatAge(entry.lastSeen, Date.now())} ago`}</span>
+                      <span className="block">
+                        {tr("Last seen {age} ago", { age: formatAge(entry.lastSeen, Date.now()) })}
+                      </span>
                     ) : null}
                     {entry.state.phase === "host-failed" ? (
                       <>
@@ -131,11 +137,11 @@ export function MeshMachineList({
                     <span className="flex flex-wrap justify-end gap-2">
                       {skill.action}
                       {openMember === undefined ? null : (
-                        <Button onClick={() => openMember(entry.target.hostId)}>Open</Button>
+                        <Button onClick={() => openMember(entry.target.hostId)}>{tr("Open")}</Button>
                       )}
                     </span>
                   ) : entry.state.phase === "failed" ? (
-                    <Button onClick={() => retry(entry.target.hostId)}>Try now</Button>
+                    <Button onClick={() => retry(entry.target.hostId)}>{tr("Try now")}</Button>
                   ) : null
                 }
               />

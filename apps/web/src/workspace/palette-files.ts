@@ -1,4 +1,4 @@
-import type { Command } from "@doriface/ui";
+import { t, type Command } from "@doriface/ui";
 
 /** The contract's interim cap: at most this many files of one space are listed. */
 export const FILE_CAP = 5000;
@@ -32,10 +32,10 @@ export function parseListing(stdoutBase64: string): readonly string[] {
 
 const needsCore = (): Command => ({
   id: NEEDS_CORE_ROW,
-  label: "Find files in this space",
-  group: "Files",
+  label: t("Find files in this space"),
+  group: t("Files"),
   disabled: true,
-  hint: "Needs a newer core",
+  hint: t("Needs a newer core"),
 });
 
 /**
@@ -44,8 +44,9 @@ const needsCore = (): Command => ({
  */
 export function filesGroup(root: FileRoot | null, files: readonly string[] | null): readonly Command[] {
   if (root === null || files === null) return [needsCore()];
+  const group = t("Files");
   const where = root.machine === undefined ? root.space : `${root.space} \u00b7 ${root.machine}`;
-  return files.map((path) => ({ id: `${FILE}${path}`, label: path, group: "Files", hint: where }));
+  return files.map((path) => ({ id: `${FILE}${path}`, label: path, group, hint: where }));
 }
 
 /** The file a Files row opens, relative to its root; null for any other row. */

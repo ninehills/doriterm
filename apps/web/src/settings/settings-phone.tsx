@@ -1,4 +1,4 @@
-import { Button, cn } from "@doriface/ui";
+import { Button, cn, useT } from "@doriface/ui";
 import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { LinkRow, SettingsCard, captionClass, sectionStackClass } from "./settings-layout.tsx";
@@ -26,6 +26,7 @@ export function PhoneHeader({
   readonly onClose: () => void;
   readonly search?: ReactNode;
 }) {
+  const tr = useT();
   return (
     <div
       {...titlebar}
@@ -42,17 +43,17 @@ export function PhoneHeader({
         ) : (
           <Button variant="ghost" onClick={onBack} className="gap-0.5 pr-2 pl-0 font-normal text-foreground">
             <ChevronLeft aria-hidden />
-            Settings
+            {tr("Settings")}
           </Button>
         )}
         <Button
           variant="secondary"
-          aria-label="Done, close settings"
+          aria-label={tr("Done, close settings")}
           aria-keyshortcuts="Escape"
           onClick={onClose}
           className="rounded-full px-4 font-semibold text-foreground"
         >
-          Done
+          {tr("Done")}
         </Button>
       </div>
       <SettingsTitle>{title}</SettingsTitle>
@@ -69,16 +70,17 @@ export function PhoneSections({
   readonly shown: readonly SettingsSection[];
   readonly onOpen: (id: SectionId) => void;
 }) {
+  const tr = useT();
   return (
     <div data-settings-list className={cn(sectionStackClass, "md:hidden")}>
       {groupSections(shown).map(({ group, entries }) => (
         <section key={group} className="flex flex-col">
-          <h2 className={captionClass}>{group}</h2>
+          <h2 className={captionClass}>{tr(group)}</h2>
           <SettingsCard>
             {entries.map((entry) => (
               <LinkRow
                 key={entry.id}
-                title={entry.label}
+                title={tr(entry.label)}
                 icon={entry.icon}
                 tile={entry.tile}
                 onClick={() => onOpen(entry.id)}

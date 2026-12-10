@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import { NOTICE_EVENTS, type NoticeEvent, type PushPrefs, type Terminal } from "@doriface/protocol";
-import { Button, Notice, SettingRow, Switch } from "@doriface/ui";
+import { Button, Notice, SettingRow, Switch, useT } from "@doriface/ui";
 import { useEffect, useSyncExternalStore } from "react";
 import { useConnection } from "../connection/store.ts";
 import { type DesktopNotices, desktopNotices } from "../push/desktop-notices.ts";
@@ -42,41 +42,50 @@ type NoticeSettings = Pick<DesktopNotices, "subscribe" | "view" | "load" | "turn
 const settings: NoticeSettings = desktopNotices ?? pushSettings;
 const desktop = desktopNotices !== null;
 
-const REMEDY =
-  "Allow Doriterm in your system's notification settings (on macOS: System Settings > Notifications > Doriterm), then check again.";
-
 /** The agents in a wanted state as the feed last told, kept live: the trigger announces changes, never a state already held. */
-function waitingText(view: PushView): string {
+function waitingText(view: PushView, tr: ReturnType<typeof useT>): string {
   if (view.waiting === null) return "";
-  if (view.waiting === 0) return " No agent is waiting right now; you hear about changes from now on.";
-  const agents = view.waiting === 1 ? "1 agent is" : `${view.waiting} agents are`;
-  return ` ${agents} already waiting and will not be announced again; you hear about changes from now on.`;
+  if (view.waiting === 0) return ` ${tr("No agent is waiting right now; you hear about changes from now on.")}`;
+  return view.waiting === 1
+    ? ` ${tr("1 agent is already waiting and will not be announced again; you hear about changes from now on.")}`
+    : ` ${tr("{count} agents are already waiting and will not be announced again; you hear about changes from now on.", { count: view.waiting })}`;
 }
 
-function desktopStatusText(view: PushView): string {
-  if (view.permission === "denied")
-    return `Blocked by this computer: it does not show Doriterm's notifications. ${REMEDY}`;
+function desktopStatusText(view: PushView, tr: ReturnType<typeof useT>): string {
+  if (view.permission === "denied") {
+    return tr(
+      "Blocked by this computer: it does not show Doriterm's notifications. Allow Doriterm in your system's notification settings (on macOS: System Settings > Notifications > Doriterm), then check again.",
+    );
+  }
   if (!view.on) {
     return view.permission === "default"
-      ? "Hear when an agent asks for input or permission, finishes, or stops with an error, while Doriterm runs. This computer asks whether to allow them when the first one is shown."
-      : "Hear when an agent asks for input or permission, finishes, or stops with an error, while Doriterm runs.";
+      ? tr(
+          "Hear when an agent asks for input or permission, finishes, or stops with an error, while Doriterm runs. This computer asks whether to allow them when the first one is shown.",
+        )
+      : tr("Hear when an agent asks for input or permission, finishes, or stops with an error, while Doriterm runs.");
   }
   const shown =
     view.permission === "granted"
-      ? "On. This computer allows Doriterm's notifications; you hear about agents while Doriterm runs, even with its window in the background."
+      ? tr(
+          "On. This computer allows Doriterm's notifications; you hear about agents while Doriterm runs, even with its window in the background.",
+        )
       : view.permission === "default"
-        ? "On. This computer asks whether to allow Doriterm's notifications when the first one is shown."
-        : `On. This computer decides whether Doriterm's notifications appear. If none do, ${REMEDY.charAt(0).toLowerCase()}${REMEDY.slice(1)}`;
-  return shown + waitingText(view);
+        ? tr("On. This computer asks whether to allow Doriterm's notifications when the first one is shown.")
+        : tr(
+            "On. This computer decides whether Doriterm's notifications appear. If none do, allow Doriterm in your system's notification settings (on macOS: System Settings > Notifications > Doriterm), then check again.",
+          );
+  return shown + waitingText(view, tr);
 }
 
-function statusText(view: PushView): string {
-  if (desktop) return desktopStatusText(view);
-  if (view.on) return "On. You hear about agents even with Doriterm closed.";
+function statusText(view: PushView, tr: ReturnType<typeof useT>): string {
+  if (desktop) return desktopStatusText(view, tr);
+  if (view.on) return tr("On. You hear about agents even with Doriterm closed.");
   if (view.permission === "denied") {
-    return "Blocked for this site. Allow notifications in this browser's site settings, then come back here.";
+    return tr("Blocked for this site. Allow notifications in this browser's site settings, then come back here.");
   }
-  return "Hear when an agent asks for input or permission, finishes, or stops with an error, even with Doriterm closed.";
+  return tr(
+    "Hear when an agent asks for input or permission, finishes, or stops with an error, even with Doriterm closed.",
+  );
 }
 
 function MachineMutes({
@@ -88,6 +97,7 @@ function MachineMutes({
   readonly prefs: PushPrefs;
   readonly disabled: boolean;
 }) {
+  const tr = useT();
   const { views } = useMachines(connection, NO_TERMINALS);
   const machines = [
     { id: idOfMachine(undefined), name: connection.hello.core.name },
@@ -98,7 +108,7 @@ function MachineMutes({
     void settings.setPrefs({ ...prefs, muted });
   };
   return (
-    <ul aria-label="Machines" className="flex flex-col">
+    <ul aria-label={tr("Machines")} className="flex flex-col">
       {machines.map((machine) => (
         <li key={machine.id}>
           <SettingRow
@@ -110,7 +120,7 @@ function MachineMutes({
             }
             control={
               <Switch
-                aria-label={`Notifications from ${machine.name}`}
+                aria-label={tr("Notifications from {name}", { name: machine.name })}
                 data-push-machine={machine.id}
                 disabled={disabled}
                 checked={!prefs.muted.includes(machine.id)}
@@ -126,6 +136,7 @@ function MachineMutes({
 
 /** Settings > Notifications: the permission is asked for only from Turn on. */
 export function NotificationsSection() {
+  const tr = useT();
   const view = useSyncExternalStore(settings.subscribe, () => settings.view);
   const state = useConnection();
   useEffect(() => {
@@ -135,8 +146,8 @@ export function NotificationsSection() {
     const reason = UNSUPPORTED[view.support];
     return (
       <div data-push-state={view.support}>
-        <Notice tone="info" title={reason.title}>
-          {reason.body}
+        <Notice tone="info" title={tr(reason.title)}>
+          {tr(reason.body)}
         </Notice>
       </div>
     );
@@ -150,8 +161,9 @@ export function NotificationsSection() {
     <div className={sectionStackClass} data-push-state={blocked ? "blocked" : view.on ? "on" : "off"}>
       <div className="flex flex-col">
         <SettingRow
-          title="Notifications on this device"
-          description={statusText(view)}
+          id="setting-notifications-toggle"
+          title={tr("Notifications on this device")}
+          description={statusText(view, tr)}
           control={
             <div className="flex gap-2">
               {controls.actions.map((action) =>
@@ -162,7 +174,7 @@ export function NotificationsSection() {
                     disabled={view.busy !== null}
                     onClick={() => void settings.load()}
                   >
-                    Check again
+                    {tr("Check again")}
                   </Button>
                 ) : action === "turn-off" ? (
                   <Button
@@ -171,7 +183,7 @@ export function NotificationsSection() {
                     disabled={view.busy !== null}
                     onClick={() => void settings.turnOff()}
                   >
-                    Turn off
+                    {tr("Turn off")}
                   </Button>
                 ) : (
                   <Button
@@ -181,7 +193,7 @@ export function NotificationsSection() {
                     disabled={controls.turnOnDisabled}
                     onClick={() => void settings.turnOn()}
                   >
-                    Turn on
+                    {tr("Turn on")}
                   </Button>
                 ),
               )}
@@ -189,41 +201,45 @@ export function NotificationsSection() {
           }
         />
         <SettingRow
-          title="Send a test notification"
+          id="setting-notifications-test"
+          title={tr("Send a test notification")}
           description={
             view.tested
-              ? "Sent. It should appear in a moment."
+              ? tr("Sent. It should appear in a moment.")
               : desktop
-                ? "Runs the checks an agent's notification passes, whichever machine it runs on, then shows one."
-                : "Checks that this device gets them."
+                ? tr("Runs the checks an agent's notification passes, whichever machine it runs on, then shows one.")
+                : tr("Checks that this device gets them.")
           }
           control={
             <Button disabled={off} loading={controls.running === "test"} onClick={() => void settings.test()}>
-              Send test
+              {tr("Send test")}
             </Button>
           }
         />
       </div>
       {view.error === null ? null : (
-        <Notice tone="error" title="Notifications">
+        <Notice tone="error" title={tr("Notifications")}>
           {view.error}
         </Notice>
       )}
       {view.retry === null ? null : (
-        <Notice tone="warning" title="Following the agents again">
-          {`Could not follow the agents: ${view.retry.reason}. Trying again in ${Math.ceil(view.retry.inMs / 1000)} s.`}
+        <Notice tone="warning" title={tr("Following the agents again")}>
+          {tr("Could not follow the agents: {reason}. Trying again in {seconds} s.", {
+            reason: view.retry.reason,
+            seconds: Math.ceil(view.retry.inMs / 1000),
+          })}
         </Notice>
       )}
-      <Subgroup id="push-events" title="Notify me when">
+      <Subgroup id="push-events" title={tr("Notify me when")}>
         {NOTICE_EVENTS.map((event) => (
           <SettingRow
             key={event}
             inline
-            title={EVENT_ROWS[event].title}
-            description={EVENT_ROWS[event].description}
+            title={tr(EVENT_ROWS[event].title)}
+            description={tr(EVENT_ROWS[event].description)}
             control={
               <Switch
-                aria-label={EVENT_ROWS[event].title}
+                aria-label={tr(EVENT_ROWS[event].title)}
                 data-push-event={event}
                 disabled={off}
                 checked={view.prefs.events[event]}
@@ -234,14 +250,16 @@ export function NotificationsSection() {
         ))}
       </Subgroup>
       {state.phase === "open" ? (
-        <Subgroup id="push-machines" title="From these machines">
+        <Subgroup id="push-machines" title={tr("From these machines")}>
           <MachineMutes connection={state.connection} prefs={view.prefs} disabled={off} />
         </Subgroup>
       ) : null}
       <p className="text-prose text-pretty text-muted-foreground">
         {desktop
-          ? "A notification carries no command or output. Clicking one opens the session it is about."
-          : "A notification carries no command or output. When you open one, your host tells this device which session it is about over the encrypted connection."}
+          ? tr("A notification carries no command or output. Clicking one opens the session it is about.")
+          : tr(
+              "A notification carries no command or output. When you open one, your host tells this device which session it is about over the encrypted connection.",
+            )}
       </p>
     </div>
   );

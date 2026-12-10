@@ -1,4 +1,4 @@
-import { Button } from "@doriface/ui";
+import { Button, useT } from "@doriface/ui";
 import { useState } from "react";
 import {
   readTimings,
@@ -34,12 +34,13 @@ export function timingsReport(log: TimingLog): string {
 
 /** The /perf page's timings of what this device waited for, by build (interaction-timings.ts). */
 export function InteractionTimingsPanel({ className }: { readonly className: string }) {
+  const t = useT();
   const [log, setLog] = useState(() => readTimings());
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
   return (
-    <section role="group" aria-label="Timings on this device" className={className}>
+    <section role="group" aria-label={t("Timings on this device")} className={className}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-sm font-medium">Timings on this device</h2>
+        <h2 className="text-sm font-medium">{t("Timings on this device")}</h2>
         <div className="flex gap-2">
           <Button
             variant="secondary"
@@ -51,7 +52,7 @@ export function InteractionTimingsPanel({ className }: { readonly className: str
               )
             }
           >
-            {copied === "copied" ? "Copied" : copied === "failed" ? "Copy failed" : "Copy timings"}
+            {copied === "copied" ? t("Copied") : copied === "failed" ? t("Copy failed") : t("Copy timings")}
           </Button>
           <Button
             variant="secondary"
@@ -61,18 +62,18 @@ export function InteractionTimingsPanel({ className }: { readonly className: str
               setLog(readTimings());
             }}
           >
-            Reset
+            {t("Reset")}
           </Button>
         </div>
       </div>
       {log.builds.length === 0 ? (
-        <p className="text-xs text-muted-foreground">Nothing timed yet: use the app, then come back.</p>
+        <p className="text-xs text-muted-foreground">{t("Nothing timed yet: use the app, then come back.")}</p>
       ) : (
         log.builds.map(({ build, samples }) => (
           <div
             key={build}
             role="status"
-            aria-label={`Timings for ${build}`}
+            aria-label={t("Timings for {build}", { build })}
             className="flex flex-col gap-1 font-mono text-xs"
           >
             <span className="text-muted-foreground">{build}</span>
@@ -80,7 +81,10 @@ export function InteractionTimingsPanel({ className }: { readonly className: str
               const { n, p50, p90, max } = summarize(samples[kind]);
               return (
                 <span key={kind}>
-                  {LABEL[kind]}: {n === 0 ? "none yet" : `median ${p50} ms, 90% ${p90} ms, worst ${max} ms (${n})`}
+                  {t(LABEL[kind])}:{" "}
+                  {n === 0
+                    ? t("none yet")
+                    : t("median {p50} ms, 90% {p90} ms, worst {max} ms ({n})", { p50, p90, max, n })}
                 </span>
               );
             })}

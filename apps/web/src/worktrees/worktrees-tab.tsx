@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import { LOCAL_MACHINE } from "@doriface/protocol/panels";
-import { Badge, Button, cn, Dialog, EmptyState, IconButton, Input, Spinner } from "@doriface/ui";
+import { Badge, Button, cn, Dialog, EmptyState, IconButton, Input, Spinner, useT } from "@doriface/ui";
 import { FolderX, GitBranch, GitFork, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { InspectorContext, InspectorTabSpec } from "../inspector/inspector-registry.ts";
@@ -16,7 +16,7 @@ interface ListProps {
   readonly on: string | null;
 }
 
-const nameOf = (row: WorktreeRow): string => row.tree.branch ?? "detached";
+const nameOf = (row: WorktreeRow, t: ReturnType<typeof useT>): string => row.tree.branch ?? t("detached");
 
 function Row({
   row,
@@ -27,12 +27,17 @@ function Row({
   readonly onOpen: () => void;
   readonly onRemove: () => void;
 }) {
+  const t = useT();
+  const name = nameOf(row, t);
   const state = stateWords(row.state);
+  const label = [name, row.path, row.space === null ? null : t("open"), state === "" ? null : state]
+    .filter((part): part is string => part !== null)
+    .join(", ");
   return (
     <li className="group flex items-center gap-1 rounded-md pr-1 hover:bg-hover">
       <button
         type="button"
-        aria-label={`${nameOf(row)}, ${row.path}${row.space === null ? "" : ", open"}${state === "" ? "" : `, ${state}`}`}
+        aria-label={label}
         aria-current={row.space === null ? undefined : "true"}
         onClick={onOpen}
         className={cn(
@@ -42,9 +47,9 @@ function Row({
       >
         <span className="flex min-w-0 items-center gap-2 text-sm text-foreground">
           <GitBranch aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 truncate">{nameOf(row)}</span>
-          {row.tree.main ? <Badge>main</Badge> : null}
-          {row.space === null ? null : <Badge tone="done">Open</Badge>}
+          <span className="min-w-0 truncate">{name}</span>
+          {row.tree.main ? <Badge>{t("main")}</Badge> : null}
+          {row.space === null ? null : <Badge tone="done">{t("Open")}</Badge>}
         </span>
         <span className="flex min-w-0 items-center gap-2 pl-6 text-xs text-muted-foreground">
           <span className="min-w-0 flex-1 truncate [direction:rtl] text-left">
@@ -59,7 +64,7 @@ function Row({
         <IconButton
           size="sm"
           variant="ghost"
-          label={`Remove ${nameOf(row)}`}
+          label={t("Remove {name}", { name })}
           icon={<Trash2 aria-hidden />}
           onClick={onRemove}
         />
@@ -69,12 +74,13 @@ function Row({
 }
 
 function NewWorktree({ onCreate }: { readonly onCreate: (branch: string) => Promise<string | null> }) {
+  const t = useT();
   const [branch, setBranch] = useState("");
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   return (
     <form
-      aria-label="New worktree"
+      aria-label={t("New worktree")}
       className="flex flex-col gap-2 border-t border-border p-2"
       onSubmit={async (event) => {
         event.preventDefault();
@@ -90,19 +96,19 @@ function NewWorktree({ onCreate }: { readonly onCreate: (branch: string) => Prom
     >
       <div className="flex gap-2">
         <Input
-          aria-label="Branch for a new worktree"
-          placeholder="New or existing branch"
+          aria-label={t("Branch for a new worktree")}
+          placeholder={t("New or existing branch")}
           value={branch}
           invalid={refusal !== null}
           onValueChange={setBranch}
         />
         <Button type="submit" loading={busy} disabled={branch.trim() === ""}>
-          Create
+          {t("Create")}
         </Button>
       </div>
       {refusal === null ? null : (
         <p role="alert" className="text-xs text-destructive">
-          Could not create it: {refusal}
+          {t("Could not create it: {reason}", { reason: refusal })}
         </p>
       )}
     </form>
@@ -114,6 +120,7 @@ function RemoveDialog(props: {
   readonly onClose: () => void;
   readonly onRemove: (row: WorktreeRow) => Promise<string | null>;
 }) {
+  const t = useT();
   const { row, onClose, onRemove } = props;
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -124,12 +131,12 @@ function RemoveDialog(props: {
       onOpenChange={(open) => {
         if (!open && !busy) onClose();
       }}
-      title={`Remove worktree ${row === null ? "" : nameOf(row)}?`}
-      description={row === null ? undefined : `Deletes ${row.path}. The branch and its commits stay.`}
+      title={t("Remove worktree {name}?", { name: row === null ? "" : nameOf(row, t) })}
+      description={row === null ? undefined : t("Deletes {path}. The branch and its commits stay.", { path: row.path })}
       actions={
         <>
           <Button variant="ghost" disabled={busy} onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button
             variant="destructive"
@@ -143,14 +150,14 @@ function RemoveDialog(props: {
               if (reason === null) onClose();
             }}
           >
-            Remove
+            {t("Remove")}
           </Button>
         </>
       }
     >
       {refusal === null ? undefined : (
         <p role="alert" className="text-sm text-destructive">
-          Git refused: {refusal}
+          {t("Git refused: {reason}", { reason: refusal })}
         </p>
       )}
     </Dialog>
@@ -158,6 +165,7 @@ function RemoveDialog(props: {
 }
 
 function WorktreesList({ connection, folder, on }: ListProps) {
+  const t = useT();
   const { shown, states, reread } = useWorktrees(connection, folder, on);
   const { spaces, select } = useSpaceSelection();
   const machines = useMachinesContext();
@@ -169,7 +177,7 @@ function WorktreesList({ connection, folder, on }: ListProps) {
   if (shown === "reading") {
     return (
       <p role="status" className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
-        <Spinner /> Reading worktrees…
+        <Spinner /> {t("Reading worktrees…")}
       </p>
     );
   }
@@ -177,9 +185,11 @@ function WorktreesList({ connection, folder, on }: ListProps) {
     return (
       <EmptyState
         icon={<GitFork aria-hidden />}
-        title="No worktrees here"
-        description={`Worktrees lists the checkouts of this folder's git repository: ${shown.reason}.`}
-        actions={<Button onClick={reread}>Retry</Button>}
+        title={t("No worktrees here")}
+        description={t("Worktrees lists the checkouts of this folder's git repository: {reason}.", {
+          reason: shown.reason,
+        })}
+        actions={<Button onClick={reread}>{t("Retry")}</Button>}
       />
     );
   }
@@ -188,10 +198,10 @@ function WorktreesList({ connection, folder, on }: ListProps) {
   return (
     <div data-slot="worktrees" className="flex min-h-0 flex-1 flex-col">
       <p className="flex items-center justify-between px-3 pt-2 pb-1 text-sm text-muted-foreground">
-        <span>Checkouts</span>
+        <span>{t("Checkouts")}</span>
         <span className="tabular-nums">{rows.length}</span>
       </p>
-      <ul aria-label="Worktrees" className="flex flex-col px-1.5 pb-2">
+      <ul aria-label={t("Worktrees")} className="flex flex-col px-1.5 pb-2">
         {rows.map((row) => (
           <Row
             key={row.tree.folder}
@@ -225,12 +235,15 @@ function WorktreesList({ connection, folder, on }: ListProps) {
 }
 
 function WorktreesTabBody({ context }: { readonly context: InspectorContext }) {
+  const t = useT();
   if (context.folder === null) {
     return (
       <EmptyState
         icon={<FolderX aria-hidden />}
-        title="Folder not known yet"
-        description="Worktrees lists the checkouts of the focused terminal's repository once its machine reports its folder."
+        title={t("Folder not known yet")}
+        description={t(
+          "Worktrees lists the checkouts of the focused terminal's repository once its machine reports its folder.",
+        )}
       />
     );
   }

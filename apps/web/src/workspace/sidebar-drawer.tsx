@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { currentWidthTier } from "../layout/width-tier.ts";
-import { MOTION } from "@doriface/ui";
+import { MOTION, useT } from "@doriface/ui";
 import { useLeaveMotion } from "./leave-motion.ts";
 import { Sidebar, type SidebarProps } from "./sidebar.tsx";
 
@@ -17,6 +17,7 @@ const closedInPlace = (): boolean => currentWidthTier() === "medium";
  * in, and leaves the same way back on the exit curve.
  */
 export function SidebarDrawer({ onClose, ...sidebar }: DrawerProps) {
+  const t = useT();
   const scrim = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   // The scrim's picture first, so the panel's paints over it.
@@ -31,7 +32,7 @@ export function SidebarDrawer({ onClose, ...sidebar }: DrawerProps) {
       <button
         ref={scrim}
         type="button"
-        aria-label="Close sidebar"
+        aria-label={t("Close sidebar")}
         className={`${ARRIVES} absolute inset-0 z-30 bg-black/30 [--arrive-from:none]`}
         onClick={onClose}
       />

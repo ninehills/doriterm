@@ -1,4 +1,5 @@
 import { HcRpcError } from "@doriface/protocol";
+import { t } from "@doriface/ui";
 
 /** Why a terminal could not be attached, in plain words: hc's message names its dialer and its error class. */
 export function openFailure(address: string, cause: unknown): string {
@@ -9,7 +10,7 @@ export function openFailure(address: string, cause: unknown): string {
     machine !== undefined &&
     /unavailable|unreachable/.test(`${cause.kind} ${cause.message}`)
   ) {
-    return `${machine} can't be reached right now, so this terminal can't open.`;
+    return t("{machine} can't be reached right now, so this terminal can't open.", { machine });
   }
-  return "The connection to this terminal failed before it opened.";
+  return t("The connection to this terminal failed before it opened.");
 }

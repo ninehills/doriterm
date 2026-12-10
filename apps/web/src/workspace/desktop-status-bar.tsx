@@ -1,7 +1,7 @@
 import { terminalSpaceName } from "@doriface/protocol";
 import { DEVICES_MOD } from "@doriface/protocol/layout";
 import type { HcConnection } from "@doriface/client";
-import { Button, Kbd, StatusBar, StatusBarItem } from "@doriface/ui";
+import { Button, Kbd, StatusBar, StatusBarItem, useT } from "@doriface/ui";
 import { Keyboard, KeyboardOff, Monitor } from "lucide-react";
 import { useActionKeys } from "../keys/use-action-keys.ts";
 import { desktopBridge } from "../desktop/bridge.ts";
@@ -73,6 +73,7 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
     onPalette,
     tablet,
   } = props;
+  const t = useT();
   const paletteKeys = useActionKeys("app.palette");
   const blocked = live.filter((terminal) => agentStatus(terminal) === "blocked").length;
   const next = nextNeedingYou(terminals, focusedAddress);
@@ -116,7 +117,7 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
             <StatusBarItem>{`${terminalSpaceName(focusedTerminal)} · ${machineOf(focusedTerminal.address) ?? focusedMachine}`}</StatusBarItem>
           )}
           <span data-status-machine className={tablet === undefined ? "flex min-w-0" : "hidden"}>
-            <span className="sr-only">Machine: </span>
+            <span className="sr-only">{t("Machine:")} </span>
             <StatusBarItem icon={<Monitor aria-hidden />}>
               {reachable !== null
                 ? reachable
@@ -132,7 +133,7 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
               <span aria-hidden data-status-place-separator="" className="shrink-0">
                 ›
               </span>
-              <span className="sr-only">Space: </span>
+              <span className="sr-only">{t("Space:")} </span>
               <StatusBarItem>{terminalSpaceName(focusedTerminal)}</StatusBarItem>
             </span>
           )}
@@ -141,8 +142,12 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
             <span data-terminal-count={live.length} className="flex shrink-0 items-center gap-1">
               <StatusBarItem>
                 {tablet === undefined
-                  ? `${live.length} ${live.length === 1 ? "terminal" : "terminals"}`
-                  : `${tablet.panes} ${tablet.panes === 1 ? "pane" : "panes"}`}
+                  ? live.length === 1
+                    ? t("1 terminal")
+                    : t("{count} terminals", { count: live.length })
+                  : tablet.panes === 1
+                    ? t("1 pane")
+                    : t("{count} panes", { count: tablet.panes })}
               </StatusBarItem>
               {/* Beside the words, not inside their ellipsis box: the button's hit area would widen it (#1448). */}
               {next === null ? null : (
@@ -151,11 +156,11 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
                   <Button
                     variant="ghost"
                     size="sm"
-                    title="Open the next terminal that needs you"
+                    title={t("Open the next terminal that needs you")}
                     onClick={() => onOpen(next)}
                     className="h-5 px-1 text-xs text-status-blocked-text hover:text-status-blocked-text"
                   >
-                    {blocked} needs you
+                    {t("{count} needs you", { count: blocked })}
                   </Button>
                 </>
               )}
@@ -184,13 +189,13 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
             variant="ghost"
             size="sm"
             aria-pressed={tablet.keybarShown}
-            aria-label={tablet.keybarShown ? "Hide key bar" : "Show key bar"}
+            aria-label={tablet.keybarShown ? t("Hide key bar") : t("Show key bar")}
             title={
               tablet.keybarShown
-                ? "Hide touch key bar"
+                ? t("Hide touch key bar")
                 : tablet.externalKeyboard
-                  ? "External keyboard detected — show touch key bar"
-                  : "Show touch key bar"
+                  ? t("External keyboard detected — show touch key bar")
+                  : t("Show touch key bar")
             }
             onClick={tablet.onToggleKeybar}
             className="h-5 shrink-0 gap-1 px-1.5 text-xs whitespace-nowrap text-muted-foreground"
@@ -200,7 +205,7 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
             ) : (
               <Keyboard aria-hidden className="size-3.5" />
             )}
-            <span>Key bar</span>
+            <span>{t("Key bar")}</span>
           </Button>
         ) : (
           <Button
@@ -210,7 +215,7 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
             className="h-5 gap-1.5 px-1 text-xs text-muted-foreground"
           >
             {paletteKeys === undefined ? null : <Kbd keys={paletteKeys} />}
-            Commands
+            {t("Commands")}
           </Button>
         )
       }

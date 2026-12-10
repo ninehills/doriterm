@@ -1,4 +1,4 @@
-import { Input } from "@doriface/ui";
+import { Input, useT } from "@doriface/ui";
 import { Search } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
@@ -52,6 +52,7 @@ export function DevicesMap({
   readonly stored: (id: string) => DesktopPairedDevice | null;
   readonly actions: DetailActions;
 }) {
+  const t = useT();
   const frame = useRef<HTMLDivElement>(null);
   const width = useWidth(frame);
   const mode: MapMode = width > 0 && width < COMPACT_BELOW ? "compact" : "wide";
@@ -112,8 +113,8 @@ export function DevicesMap({
           <Search aria-hidden className="pointer-events-none absolute left-2.5 size-4 text-muted-foreground" />
           <Input
             type="search"
-            aria-label="Find a machine"
-            placeholder="Find a machine"
+            aria-label={t("Find a machine")}
+            placeholder={t("Find a machine")}
             value={query}
             onChange={(event) => setQuery(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -126,13 +127,13 @@ export function DevicesMap({
       </div>
       <div className="dmap-body">
         <div className="flex min-w-0 flex-col">
-          <div ref={frame} className="dmap" data-mode={mode} role="group" aria-label="Devices map">
+          <div ref={frame} className="dmap" data-mode={mode} role="group" aria-label={t("Devices map")}>
             {layout === null ? null : (
               <div className="dmap-layer" style={{ width: layout.width, height: layout.height }}>
                 <MapLinks layout={layout} states={states} />
                 <HubNode
                   center={layout.center}
-                  line={`${reachable} of ${machines.length} machines reachable`}
+                  line={t("{reachable} of {total} machines reachable", { reachable, total: machines.length })}
                   selected={chosen === SELF}
                   onSelect={() => select(SELF)}
                 />
@@ -144,9 +145,9 @@ export function DevicesMap({
                   const device = deviceOf.get(node.id);
                   const word =
                     machine !== undefined
-                      ? STATE_LABEL[machine.state]
+                      ? t(STATE_LABEL[machine.state])
                       : device !== undefined
-                        ? DEVICE_STATE_LABEL[device.state]
+                        ? t(DEVICE_STATE_LABEL[device.state])
                         : "";
                   const detail = machine?.detail ?? device?.subline ?? "";
                   const attention = item.tone === "connecting" || item.tone === "login" || item.tone === "unreachable";

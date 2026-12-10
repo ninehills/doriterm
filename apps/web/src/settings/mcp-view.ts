@@ -1,3 +1,4 @@
+import { t } from "@doriface/ui";
 import type { DesktopMcpAnswer, DesktopMcpClient } from "../desktop/mcp-bridge.ts";
 
 /** What Settings > MCP clients shows for this computer. */
@@ -14,9 +15,11 @@ export function mcpView(answer: DesktopMcpAnswer | null): McpView {
 }
 
 /** A client's name on its row and in the dialogs; a mesh client has no device name on this computer. */
-export const clientName = (client: DesktopMcpClient): string => client.name ?? "A mesh client";
+export const clientName = (client: DesktopMcpClient): string => client.name ?? t("A mesh client");
 
 /** What turning MCP off says it closes; a switch with nothing connected is turned off without asking. */
 export function turnOffLine(count: number): string {
-  return `${count} ${count === 1 ? "session closes" : "sessions close"}. Paired devices stay paired.`;
+  return count === 1
+    ? t("1 session closes. Paired devices stay paired.")
+    : t("{count} sessions close. Paired devices stay paired.", { count });
 }

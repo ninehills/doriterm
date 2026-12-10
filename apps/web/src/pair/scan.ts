@@ -1,3 +1,4 @@
+import { t } from "@doriface/ui";
 import { parsePairingFragment, type PairingParse } from "./fragment.ts";
 
 /**
@@ -18,7 +19,7 @@ export class ScanError extends Error {
 /** What a decoded code means: only a pairing link is accepted, and only through the spec's own parser. */
 export function offerFromScan(text: string): PairingParse {
   const hash = text.indexOf("#");
-  if (hash === -1) return { ok: false, reason: "That code is not an invite link: it carries no invite." };
+  if (hash === -1) return { ok: false, reason: t("That code is not an invite link: it carries no invite.") };
   return parsePairingFragment(text.slice(hash));
 }
 
@@ -56,7 +57,7 @@ export interface CodeSource {
 export async function openCamera(): Promise<ScanHandles> {
   const media = navigator.mediaDevices;
   if (media === undefined || typeof media.getUserMedia !== "function") {
-    throw new Error("This browser has no camera access. Open the invite link instead.");
+    throw new Error(t("This browser has no camera access. Open the invite link instead."));
   }
   const stream = await media.getUserMedia({ video: { facingMode: "environment" }, audio: false });
   return { stream, stop: () => stream.getTracks().forEach((track) => track.stop()) };
@@ -90,7 +91,7 @@ async function decodeVideo(video: HTMLVideoElement, decode: DecodeQr): Promise<s
 
 async function barcodeDetectorSource(): Promise<CodeSource> {
   const Detector: unknown = Reflect.get(globalThis, "BarcodeDetector");
-  if (typeof Detector !== "function") throw new ScanError("unsupported", UNSUPPORTED);
+  if (typeof Detector !== "function") throw new ScanError("unsupported", t(UNSUPPORTED));
   const detector: unknown = Reflect.construct(Detector, [{ formats: ["qr_code"] }]);
   const detect: unknown = Reflect.get(Object(detector), "detect");
   return {
@@ -113,7 +114,7 @@ async function jsqrSource(): Promise<CodeSource> {
     const { default: jsQR } = await import("jsqr");
     decode = jsQR;
   } catch {
-    throw new ScanError("unsupported", UNSUPPORTED);
+    throw new ScanError("unsupported", t(UNSUPPORTED));
   }
   return { detect: async (video) => decodeVideo(video, decode) };
 }
@@ -152,7 +153,7 @@ export async function pollForCode(read: () => Promise<string | undefined>, optio
       reject(new ScanError(failure, reason));
     };
     const tick = async (): Promise<void> => {
-      if (options.signal?.aborted === true) return stopBecause("stopped", "The scan was stopped.");
+      if (options.signal?.aborted === true) return stopBecause("stopped", t("The scan was stopped."));
       let text: string | undefined;
       try {
         text = await read();
@@ -164,7 +165,7 @@ export async function pollForCode(read: () => Promise<string | undefined>, optio
         return resolve(text);
       }
       if (Date.now() > deadline) {
-        return stopBecause("timeout", "No QR code was read. Move closer, or open the invite link instead.");
+        return stopBecause("timeout", t("No QR code was read. Move closer, or open the invite link instead."));
       }
       timer = setTimeout(() => void tick(), everyMs);
     };
@@ -191,7 +192,7 @@ export async function startScan(options: StartScanOptions): Promise<string> {
   const element = options.video;
   if (options.signal.aborted || element === null) {
     handles.stop();
-    throw new ScanError("stopped", "The scan was stopped.");
+    throw new ScanError("stopped", t("The scan was stopped."));
   }
   element.srcObject = handles.stream;
   try {

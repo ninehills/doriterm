@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import type { ChangesFile } from "@doriface/protocol/panels";
-import type { Command } from "@doriface/ui";
+import { t, type Command } from "@doriface/ui";
 import { useEffect, useState } from "react";
 import { readChanges } from "../changes/read-changes.ts";
 import type { FileRoot } from "./palette-files.ts";
@@ -32,19 +32,20 @@ export function useSpaceChanges(
 
 /** The Changes group: one row per changed file, saying how it changed; one disabled row when there is nothing to show. */
 export function changesGroup(files: readonly ChangesFile[] | null): readonly Command[] {
+  const group = t("Changes");
   if (files === null || files.length === 0)
     return [
       {
         id: `${CHANGE}none`,
-        label: files === null ? "Reading the space's changes…" : "No changed files in this space",
-        group: "Changes",
+        label: files === null ? t("Reading the space's changes…") : t("No changed files in this space"),
+        group,
         disabled: true,
       },
     ];
   return files.map((file) => ({
     id: `${CHANGE}${file.path}`,
     label: file.path,
-    group: "Changes",
+    group,
     hint: `+${file.added} −${file.removed}`,
   }));
 }

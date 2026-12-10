@@ -1,5 +1,5 @@
 import { expect, mock, test } from "bun:test";
-import type { DorifaceBridge } from "../src/shared/bridge.ts";
+import { Channel, type DorifaceBridge } from "../src/shared/bridge.ts";
 
 /** Electron's ipcRenderer as far as onUpdateStatus uses it, counting the listeners it holds. */
 const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
@@ -12,7 +12,7 @@ const ipcRenderer = {
     listeners.get(channel)?.delete(listener);
     return ipcRenderer;
   },
-  invoke: (): Promise<unknown> => Promise.resolve(null),
+  invoke: (..._args: unknown[]): Promise<unknown> => Promise.resolve(null),
 };
 const held = (): number => [...listeners.values()].reduce((sum, set) => sum + set.size, 0);
 let exposed: DorifaceBridge | undefined;
@@ -48,4 +48,20 @@ test("each onUpdateStatus answers the function that removes its ipc listener aga
   expect(held()).toBe(before + 2);
   for (const stop of stops) stop();
   expect(held()).toBe(before);
+});
+
+test("setLocale invokes the main process locale channel", () => {
+  if (exposed === undefined) throw new Error("the preload exposes its bridge");
+  const calls: unknown[][] = [];
+  ipcRenderer.invoke = (...args: unknown[]) => {
+    calls.push(args);
+    return Promise.resolve(true);
+  };
+  exposed.setLocale("zh-CN");
+  exposed.setLocale("en");
+  ipcRenderer.invoke = () => Promise.resolve(null);
+  expect(calls).toEqual([
+    [Channel.setLocale, "zh-CN"],
+    [Channel.setLocale, "en"],
+  ]);
 });

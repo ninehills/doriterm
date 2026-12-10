@@ -1,4 +1,4 @@
-import { Button, EmptyState, Notice } from "@doriface/ui";
+import { Button, EmptyState, Notice, useT } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { PlugZap } from "lucide-react";
 import { hostFailure } from "../connection/host-failure.ts";
@@ -50,6 +50,7 @@ function HostStartFailed({ failure }: { readonly failure: HostStartFailure }) {
 
 /** The workspace once connected (and while it reconnects); otherwise what is happening and the next step. */
 export function WorkspaceRoute() {
+  const t = useT();
   const booted = useBootSettled();
   const state = useConnection();
   const online = useOnline();
@@ -58,14 +59,15 @@ export function WorkspaceRoute() {
   const underSettings = useContext(ActionsPaused);
   // Until start-up has read what this device is joined to, `unconfigured` means not loaded yet: neither the workspace
   // nor Join a mesh is known to be right, so neither is drawn (#3022).
-  if (!booted) return <QuietBusy label="Starting Doriterm" text="Starting Doriterm…" className="h-dvh bg-background" />;
+  if (!booted)
+    return <QuietBusy label={t("Starting Doriterm")} text={t("Starting Doriterm…")} className="h-dvh bg-background" />;
   if (membershipFailure !== undefined)
     return (
       <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-4 p-6">
-        <Notice title="Could not read this browser's membership" tone="error">
+        <Notice title={t("Could not read this browser's membership")} tone="error">
           {membershipFailure}
         </Notice>
-        <Button onClick={() => void restoreMembership()}>Try again</Button>
+        <Button onClick={() => void restoreMembership()}>{t("Try again")}</Button>
       </main>
     );
   if (mesh.phase === "removed" && state.phase !== "open") return <RemovedMembership />;
@@ -89,7 +91,11 @@ export function WorkspaceRoute() {
     return (
       <Suspense
         fallback={
-          <QuietBusy label="Loading the workspace" text="Loading the workspace…" className="h-dvh bg-background" />
+          <QuietBusy
+            label={t("Loading the workspace")}
+            text={t("Loading the workspace…")}
+            className="h-dvh bg-background"
+          />
         }
       >
         <Workspace connection={shown} />
@@ -116,7 +122,7 @@ export function WorkspaceRoute() {
     );
   const settings = (
     <Button render={<Link to="/settings" />} variant="secondary">
-      Open settings
+      {t("Open settings")}
     </Button>
   );
   return (
@@ -124,8 +130,8 @@ export function WorkspaceRoute() {
       <main className="grid min-h-dvh place-items-center p-6">
         <div className="flex w-full max-w-md flex-col gap-4">
           {offline ? (
-            <Notice tone="warning" title="You are offline">
-              The app works offline, but reaching your host needs a network.
+            <Notice tone="warning" title={t("You are offline")}>
+              {t("The app works offline, but reaching your host needs a network.")}
             </Notice>
           ) : null}
           {state.phase === "connecting" ? (
@@ -133,11 +139,14 @@ export function WorkspaceRoute() {
           ) : state.phase === "failed" ? (
             <EmptyState
               icon={<PlugZap aria-hidden className="size-5" />}
-              title="Cannot reach your host"
+              title={t("Cannot reach your host")}
               description={
                 state.retryInMs === null
                   ? hostFailure(state.error)
-                  : `${hostFailure(state.error)} Trying again in ${Math.round(state.retryInMs / 1000)} s.`
+                  : t("{reason} Trying again in {seconds} s.", {
+                      reason: hostFailure(state.error),
+                      seconds: Math.round(state.retryInMs / 1000),
+                    })
               }
               actions={
                 state.retryInMs === null ? (
@@ -151,7 +160,7 @@ export function WorkspaceRoute() {
                         connectionStore.start();
                       }}
                     >
-                      Try now
+                      {t("Try now")}
                     </Button>
                     {settings}
                   </>

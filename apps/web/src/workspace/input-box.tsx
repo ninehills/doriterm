@@ -1,6 +1,6 @@
 import { CornerDownLeft } from "lucide-react";
 import { type CSSProperties, type ReactNode, type Ref, useLayoutEffect, useRef, useState } from "react";
-import { Button, cn } from "@doriface/ui";
+import { Button, cn, useT } from "@doriface/ui";
 
 export interface InputBoxProps {
   /** Writes the text and presses Return: one line for the program, as the field shows it. */
@@ -32,6 +32,7 @@ const MAX_HEIGHT_PX = 5 * 22 + 22;
  * the input card over the keys row, which its toggle opens (#2778): one slim line with the mic and Send inline.
  */
 export function InputBox({ onSend, draftKey, fieldRef, accessory, className, style }: InputBoxProps) {
+  const t = useT();
   const [text, setTextState] = useState(() => drafts.get(draftKey) ?? "");
   const [focused, setFocused] = useState(false);
   const field = useRef<HTMLTextAreaElement | null>(null);
@@ -96,7 +97,7 @@ export function InputBox({ onSend, draftKey, fieldRef, accessory, className, sty
           autoCapitalize="off"
           spellCheck={false}
           value={text}
-          aria-label="Type into the terminal"
+          aria-label={t("Type into the terminal")}
           onChange={(event) => setText(event.target.value)}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
@@ -108,7 +109,7 @@ export function InputBox({ onSend, draftKey, fieldRef, accessory, className, sty
           }}
           // 11 px above and below the 22 px line make the idle field exactly 44 pt and one line, so no scrollbar shows (#2670).
           className="h-11 min-w-0 flex-1 resize-none bg-transparent py-[11px] pl-3.5 font-mono text-base leading-[1.375rem] wrap-break-word whitespace-pre-wrap text-foreground outline-none placeholder:text-muted-foreground"
-          placeholder="Type"
+          placeholder={t("Type")}
         />
         {/* As Send: a press here keeps the field's focus, so the keyboard stays up and the card does not move under the
             finger before the press ends (the mic's tap was lost to that move). Inline, the mic takes the small size. */}
@@ -121,7 +122,7 @@ export function InputBox({ onSend, draftKey, fieldRef, accessory, className, sty
           <Button
             type="button"
             variant="primary"
-            aria-label="Send"
+            aria-label={t("Send")}
             // A press that moved focus to this button would put the phone's keyboard down mid-sentence.
             onMouseDown={(event) => event.preventDefault()}
             onClick={send}

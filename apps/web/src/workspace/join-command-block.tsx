@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
-import { Button, Notice, SegmentedControl, Spinner } from "@doriface/ui";
-import { useEffect, useRef, useState } from "react";
+import { Button, Notice, SegmentedControl, Spinner, t, useT } from "@doriface/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { hostLabel, WEB_ORIGINS } from "../config/origin.ts";
 import { useJoinOffer } from "./join-command.ts";
 import type { MachineEntry } from "./machines.ts";
@@ -52,14 +52,17 @@ const SYSTEMS = [
 export function joinShown(system: JoinSystem, offer: { readonly command: string; readonly link: string }) {
   return system === "windows"
     ? {
-        label: "Join invite",
+        label: t("Join invite"),
         text: offer.link,
-        where: `On the Windows PC, install Doriterm from ${hostLabel(WEB_ORIGINS.getOrigin)}, then open this invite there (or paste it into Connect a device) and choose Join this computer:`,
+        where: t(
+          "On the Windows PC, install Doriterm from {host}, then open this invite there (or paste it into Connect a device) and choose Join this computer:",
+          { host: hostLabel(WEB_ORIGINS.getOrigin) },
+        ),
       }
     : {
-        label: "Join command",
+        label: t("Join command"),
         text: offer.command,
-        where: "On the machine to add, run this. It joins without asking:",
+        where: t("On the machine to add, run this. It joins without asking:"),
       };
 }
 
@@ -76,6 +79,7 @@ export function JoinCommandBlock({
   readonly open: boolean;
   readonly machines?: readonly MachineEntry[];
 }) {
+  const tr = useT();
   const offer = useJoinOffer(connection, open);
   const watching = open && (offer.phase === "ready" || offer.phase === "joined");
   const added = useArrival(
@@ -88,18 +92,19 @@ export function JoinCommandBlock({
   const copy = (text: string): void => {
     void navigator.clipboard.writeText(text).then(() => setCopied(true));
   };
+  const systems = useMemo(() => SYSTEMS.map((entry) => ({ value: entry.value, label: tr(entry.label) })), [tr]);
   const shown = offer.phase === "ready" ? joinShown(system, offer) : null;
   return (
     <div className="flex flex-col gap-4">
       {offer.phase === "asking" ? (
         <p className="flex items-center gap-2 text-prose text-muted-foreground">
-          <Spinner /> Asking this host for a join command…
+          <Spinner /> {tr("Asking this host for a join command…")}
         </p>
       ) : shown !== null ? (
         <div className="flex flex-col gap-2">
           <SegmentedControl
-            label="The computer to add runs"
-            options={SYSTEMS}
+            label={tr("The computer to add runs")}
+            options={systems}
             value={system}
             onValueChange={(next) => {
               setSystem(next);
@@ -112,33 +117,33 @@ export function JoinCommandBlock({
           </code>
           <div className="flex items-center gap-3">
             <Button variant="primary" onClick={() => copy(shown.text)}>
-              {copied ? "Copied" : "Copy"}
+              {copied ? tr("Copied") : tr("Copy")}
             </Button>
-            <span className="text-prose text-muted-foreground">It works once, for 10 minutes.</span>
+            <span className="text-prose text-muted-foreground">{tr("It works once, for 10 minutes.")}</span>
           </div>
           <p role="status" className="flex items-center gap-2 text-prose text-muted-foreground">
-            <Spinner /> Waiting for the machine to join…
+            <Spinner /> {tr("Waiting for the machine to join…")}
           </p>
         </div>
       ) : offer.phase === "joined" ? (
         added === undefined ? (
-          <Notice title={`${offer.name} joined this host's mesh`}>
-            Its terminals show here once its host connects.
+          <Notice title={tr("{name} joined this host's mesh", { name: offer.name })}>
+            {tr("Its terminals show here once its host connects.")}
           </Notice>
         ) : (
-          <Notice title={`Added ${added.name}`}>Its terminals show here.</Notice>
+          <Notice title={tr("Added {name}", { name: added.name })}>{tr("Its terminals show here.")}</Notice>
         )
       ) : offer.phase === "expired" ? (
-        <Notice tone="warning" title="The command expired">
-          Close this dialog and open it again for a new one.
+        <Notice tone="warning" title={tr("The command expired")}>
+          {tr("Close this dialog and open it again for a new one.")}
         </Notice>
       ) : offer.phase === "failed" ? (
-        <Notice tone="warning" title="No join command">
+        <Notice tone="warning" title={tr("No join command")}>
           {offer.reason}
         </Notice>
       ) : null}
       <details className="text-sm">
-        <summary className="cursor-pointer text-muted-foreground">Advanced: pair and add by hand</summary>
+        <summary className="cursor-pointer text-muted-foreground">{tr("Advanced: pair and add by hand")}</summary>
         <ol className="mt-3 flex flex-col gap-4">
           {STEPS.map((step, index) => (
             <li key={step.command} className="flex flex-col gap-1.5">
@@ -146,7 +151,7 @@ export function JoinCommandBlock({
                 <span data-numeric className="mr-1.5 text-muted-foreground">
                   {index + 1}.
                 </span>
-                {step.where}
+                {tr(step.where)}
               </p>
               <code className={codeClass}>{step.command}</code>
             </li>

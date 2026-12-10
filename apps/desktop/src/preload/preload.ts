@@ -151,6 +151,9 @@ const bridge: DorifaceBridge = {
     const shown: unknown = await ipcRenderer.invoke(Channel.setMenuKeys, keys);
     return shown === true;
   },
+  setLocale(locale) {
+    void ipcRenderer.invoke(Channel.setLocale, locale).catch(() => undefined);
+  },
   async chooseHc() {
     const chosen: unknown = await ipcRenderer.invoke(Channel.chooseHc);
     return typeof chosen === "string" ? chosen : null;

@@ -1,4 +1,4 @@
-import { Button, SettingRow } from "@doriface/ui";
+import { Button, SettingRow, useT } from "@doriface/ui";
 import { useEffect, useState } from "react";
 import { loadBrowserIdentity } from "../mesh/identity.ts";
 import { DEFAULT_SLOT, slotKeys } from "../mesh/identity-slots.ts";
@@ -8,6 +8,7 @@ import { enrollRestore, removeRestore } from "./enrollment.ts";
 import { browserPasskey, rawCardForEnrollment } from "./passkey.ts";
 
 export function RestoreSetting() {
+  const tr = useT();
   const mesh = useBrowserMembership();
   const slot = inViewSlot();
   // The status read for one slot: another slot in view starts again from "unsupported", never from this one's state.
@@ -54,7 +55,7 @@ export function RestoreSetting() {
     const storage = slotKeys(deviceStore, slot);
     try {
       const retained = await membershipBundle(slot)?.read();
-      if (retained === undefined) throw new Error("This browser has no current mesh membership.");
+      if (retained === undefined) throw new Error(tr("This browser has no current mesh membership."));
       const target = { relayUrl: retained.relayUrl, meshId: mesh.mesh, holders: mesh.machines.slice(0, 8) };
       const identity = await loadBrowserIdentity(storage);
       if (status === "on") {
@@ -67,7 +68,7 @@ export function RestoreSetting() {
           await storage.get("device-key"),
           await storage.get("mesh-sign-key"),
         );
-        if (raw === undefined) throw new Error("This browser cannot enroll its current keys.");
+        if (raw === undefined) throw new Error(tr("This browser cannot enroll its current keys."));
         try {
           await enrollRestore(passkey, target, identity, raw);
           await deviceStore.put(flag, true);
@@ -77,7 +78,7 @@ export function RestoreSetting() {
         }
       }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Passkey restore could not be changed.");
+      setMessage(error instanceof Error ? error.message : tr("Passkey restore could not be changed."));
     } finally {
       setBusy(false);
     }
@@ -85,15 +86,15 @@ export function RestoreSetting() {
   return (
     <>
       <SettingRow
-        title="Passkey restore"
+        title={tr("Passkey restore")}
         description={
           status === "on"
-            ? "On. This app can ask to rejoin the mesh if its storage is cleared."
-            : "Off. Set it up so this app can ask to rejoin the mesh if its storage is cleared."
+            ? tr("On. This app can ask to rejoin the mesh if its storage is cleared.")
+            : tr("Off. Set it up so this app can ask to rejoin the mesh if its storage is cleared.")
         }
         control={
           <Button disabled={busy} variant="secondary" onClick={() => void run()}>
-            {status === "on" ? "Remove restore key" : "Set up passkey restore"}
+            {status === "on" ? tr("Remove restore key") : tr("Set up passkey restore")}
           </Button>
         }
       />

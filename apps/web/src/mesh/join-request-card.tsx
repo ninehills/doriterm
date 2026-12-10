@@ -1,5 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import { Button, IconButton, cn } from "@doriface/ui";
+import { Button, IconButton, cn, t, useT } from "@doriface/ui";
 import { Bot, Monitor, Smartphone, X } from "lucide-react";
 import { useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -20,9 +20,9 @@ const GRANTS: Readonly<Record<JoinRequest["join"]["kind"], string>> = {
     "Approve only if the agent shows the same code. It can read and type into your terminals, run commands and write files on this computer.",
 };
 const TITLES: Readonly<Record<JoinRequest["join"]["kind"], (name: string) => string>> = {
-  client: (name) => `${name} wants to join`,
-  machine: (name) => `${name} wants to join`,
-  agent: (name) => `The agent ${name} wants to connect`,
+  client: (name) => t("{name} wants to join", { name }),
+  machine: (name) => t("{name} wants to join", { name }),
+  agent: (name) => t("The agent {name} wants to connect", { name }),
 };
 const ICONS = { client: Smartphone, machine: Monitor, agent: Bot } as const;
 
@@ -67,13 +67,22 @@ interface CardProps {
 }
 
 function Card({ request, holder, now, more, compact, onAnswer, onLater }: CardProps) {
+  const translate = useT();
   const { join } = request;
   const { busy, failure, send } = useJoinAnswer((verdict) => onAnswer(request, verdict));
   const state = pendingAnswer(join, now, request.answered);
   const shownFailure = failure ?? refusalText(join, holder, request.answered);
   const Icon = ICONS[join.kind];
   const keepFocus = useFocusReturn();
-  const source = `Invite from ${holder} · ends in ${formatAge(0, Date.parse(join.expiresAt) - now)}${more > 0 ? ` · ${more} more in Settings` : ""}`;
+  const remaining = formatAge(0, Date.parse(join.expiresAt) - now);
+  const source =
+    more > 0
+      ? translate("Invite from {holder} · ends in {remaining} · {more} more in Settings", {
+          holder,
+          remaining,
+          more,
+        })
+      : translate("Invite from {holder} · ends in {remaining}", { holder, remaining });
   const buttons =
     state === "open" ? (
       <div className={cn("flex gap-2", compact && "flex-col-reverse")} data-mesh-answer="open">
@@ -84,7 +93,7 @@ function Card({ request, holder, now, more, compact, onAnswer, onLater }: CardPr
           disabled={busy !== undefined}
           onClick={() => send("deny")}
         >
-          Deny
+          {translate("Deny")}
         </Button>
         <Button
           size={compact ? "lg" : "md"}
@@ -94,7 +103,7 @@ function Card({ request, holder, now, more, compact, onAnswer, onLater }: CardPr
           disabled={busy !== undefined || join.code === undefined}
           onClick={() => send("approve")}
         >
-          Approve
+          {translate("Approve")}
         </Button>
       </div>
     ) : null;
@@ -122,16 +131,18 @@ function Card({ request, holder, now, more, compact, onAnswer, onLater }: CardPr
         <h2 id="join-request-title" className="min-w-0 flex-1 truncate text-lg font-semibold">
           {TITLES[join.kind](join.name)}
         </h2>
-        <IconButton label="Not now" icon={<X />} onClick={onLater} />
+        <IconButton label={translate("Not now")} icon={<X />} onClick={onLater} />
       </header>
       {join.code === undefined ? (
-        <p className="text-prose text-muted-foreground">Update the inviting machine to compare a join code.</p>
+        <p className="text-prose text-muted-foreground">
+          {translate("Update the inviting machine to compare a join code.")}
+        </p>
       ) : (
-        <p aria-label="Join code" className="font-mono text-2xl tabular-nums">
+        <p aria-label={translate("Join code")} className="font-mono text-2xl tabular-nums">
           {join.code}
         </p>
       )}
-      <p className="max-w-measure text-prose text-muted-foreground">{GRANTS[join.kind]}</p>
+      <p className="max-w-measure text-prose text-muted-foreground">{translate(GRANTS[join.kind])}</p>
       {shownFailure === undefined ? null : <p className="text-prose text-status-blocked-text">{shownFailure}</p>}
       {settled}
       {compact ? (
@@ -155,6 +166,7 @@ function Card({ request, holder, now, more, compact, onAnswer, onLater }: CardPr
  * stays in Settings > Machines until its offer ends.
  */
 export function JoinRequestCard({ connection }: { readonly connection: HcConnection }) {
+  useT();
   const { read, answer } = useMesh(connection);
   const now = useNow();
   const compact = useWidthTier() === "compact";

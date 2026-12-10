@@ -1,5 +1,6 @@
 import type { JsonObject } from "@doriface/protocol";
 import { panesOf, tabsOf } from "@doriface/protocol/layout";
+import { t } from "@doriface/ui";
 
 const HALVES = {
   row: ["left half", "right half"],
@@ -15,11 +16,13 @@ export function placeWords(doc: JsonObject, local: string): string | undefined {
     if (index === -1) continue;
     // An unnamed tab is the number the strip shows for it: its place among its space's tabs.
     const number = tabs.filter((each) => each.space === tab.space).indexOf(tab) + 1;
-    const name = ` ${tab.name === "" ? number : tab.name}`;
+    const name = tab.name === "" ? String(number) : tab.name;
+    if (panes.length === 1) return t("was in tab {name}", { name });
     const type = tab.root["type"];
     const halves = panes.length === 2 && (type === "row" || type === "column") ? HALVES[type] : undefined;
-    const where = panes.length === 1 ? "" : `, ${halves?.[index] ?? `pane ${index + 1} of ${panes.length}`}`;
-    return `was in tab${name}${where}`;
+    const half = halves?.[index];
+    const part = half !== undefined ? t(half) : t("pane {index} of {count}", { index: index + 1, count: panes.length });
+    return t("was in tab {name}, {part}", { name, part });
   }
   return undefined;
 }

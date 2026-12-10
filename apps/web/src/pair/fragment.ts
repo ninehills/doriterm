@@ -1,3 +1,4 @@
+import { t } from "@doriface/ui";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 
@@ -73,7 +74,7 @@ export const linkTarget = (hash: string): PairingTarget => (paramsOf(hash).get("
 /** Parses `#h=&k=&s=&p=&r=` and checks that hostId belongs to the signing key it came with. */
 export function parsePairingFragment(hash: string): PairingParse {
   const params = paramsOf(hash);
-  if (!params.has("p") && params.has("c")) return { ok: false, reason: OLDER_HOST };
+  if (!params.has("p") && params.has("c")) return { ok: false, reason: t(OLDER_HOST) };
   const hostId = params.get("h") ?? "";
   const noiseStaticPub = fromBase64Url(params.get("k") ?? "");
   const signPub = fromBase64Url(params.get("s") ?? "");
@@ -81,9 +82,9 @@ export function parsePairingFragment(hash: string): PairingParse {
   const linkSecret = link.length === 43 ? fromBase64Url(link) : null;
   const relayUrl = params.get("r") ?? "";
   const target = linkTarget(hash);
-  if (noiseStaticPub === null || signPub === null) return { ok: false, reason: "The host's keys are missing." };
-  if (linkSecret?.byteLength !== 32) return { ok: false, reason: CHANGED_IN_TRANSIT };
-  if (!/^wss?:\/\//.test(relayUrl)) return { ok: false, reason: "The relay address is not a WebSocket URL." };
+  if (noiseStaticPub === null || signPub === null) return { ok: false, reason: t("The host's keys are missing.") };
+  if (linkSecret?.byteLength !== 32) return { ok: false, reason: t(CHANGED_IN_TRANSIT) };
+  if (!/^wss?:\/\//.test(relayUrl)) return { ok: false, reason: t("The relay address is not a WebSocket URL.") };
   return offerFrom({ hostId, noiseStaticPub, signPub }, { mode: "link", linkSecret }, { relayUrl, target });
 }
 
@@ -102,9 +103,9 @@ export interface OfferPlacement {
 export function offerFrom(keys: HostKeys, secret: OfferSecret, placement: OfferPlacement): PairingParse {
   const { relayUrl, target } = placement;
   if (keys.noiseStaticPub.byteLength !== 32 || keys.signPub.byteLength !== 32) {
-    return { ok: false, reason: "The host's keys are malformed." };
+    return { ok: false, reason: t("The host's keys are malformed.") };
   }
   if (hostIdOf(keys.signPub) !== keys.hostId)
-    return { ok: false, reason: "The host ID does not match its signing key." };
+    return { ok: false, reason: t("The host ID does not match its signing key.") };
   return { ok: true, offer: { ...keys, secret, relayUrl, target, fingerprint: fingerprintOf(keys.noiseStaticPub) } };
 }

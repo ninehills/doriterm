@@ -1,11 +1,14 @@
 import type { HcConnection } from "@doriface/client";
 import { formatBytes, type MeshRelayUsage, relayUsageKindWord } from "@doriface/protocol";
-import { Notice, SettingRow } from "@doriface/ui";
+import { Notice, SettingRow, useT } from "@doriface/ui";
 import { useConnection } from "../connection/store.ts";
 import { type RelayUsageState as UsageState, useRelayUsage } from "../mesh/use-relay-usage.ts";
 
-const both = (count: { readonly received: number; readonly sent: number }): string =>
-  `${formatBytes(count.received)} received · ${formatBytes(count.sent)} sent`;
+const both = (count: { readonly received: number; readonly sent: number }, tr: ReturnType<typeof useT>): string =>
+  tr("{received} received · {sent} sent", {
+    received: formatBytes(count.received),
+    sent: formatBytes(count.sent),
+  });
 
 const sumOf = (counts: readonly { readonly received: number; readonly sent: number }[]) => ({
   received: counts.reduce((total, count) => total + count.received, 0),
@@ -19,16 +22,17 @@ const Detail = ({ children }: { readonly children: string }) => (
 );
 
 export function RelayUsageRows({ usage }: { readonly usage: MeshRelayUsage }) {
-  if (usage.days.length === 0) return <Detail>Nothing has passed through the relay yet.</Detail>;
+  const tr = useT();
+  if (usage.days.length === 0) return <Detail>{tr("Nothing has passed through the relay yet.")}</Detail>;
   const days = sumOf(usage.days);
   return (
-    <ul aria-label="Relay usage" className="flex flex-col divide-y divide-border">
+    <ul aria-label={tr("Relay usage")} className="flex flex-col divide-y divide-border">
       <li>
         <SettingRow
           className="border-b-0"
           control={null}
-          title="Last 24 hours"
-          description={both(sumOf(usage.quarters))}
+          title={tr("Last 24 hours")}
+          description={both(sumOf(usage.quarters), tr)}
         />
       </li>
       {usage.recent.map((row) => (
@@ -36,8 +40,8 @@ export function RelayUsageRows({ usage }: { readonly usage: MeshRelayUsage }) {
           <SettingRow
             className="border-b-0"
             control={null}
-            title={`${row.name ?? "Unknown device"} · ${relayUsageKindWord(row.kind)}`}
-            description={`${both(row)} · ${relayHost(row.relay)}`}
+            title={`${row.name ?? tr("Unknown device")} · ${tr(relayUsageKindWord(row.kind))}`}
+            description={`${both(row, tr)} · ${relayHost(row.relay)}`}
           />
         </li>
       ))}
@@ -45,8 +49,8 @@ export function RelayUsageRows({ usage }: { readonly usage: MeshRelayUsage }) {
         <SettingRow
           className="border-b-0"
           control={null}
-          title={`Last ${usage.days.length} ${usage.days.length === 1 ? "day" : "days"}`}
-          description={both(days)}
+          title={usage.days.length === 1 ? tr("Last 1 day") : tr("Last {count} days", { count: usage.days.length })}
+          description={both(days, tr)}
         />
       </li>
     </ul>
@@ -55,15 +59,18 @@ export function RelayUsageRows({ usage }: { readonly usage: MeshRelayUsage }) {
 
 /** One of the host's count states: the numbers, or a line saying why there are none. */
 export function RelayUsageState({ state }: { readonly state: UsageState }) {
+  const tr = useT();
   switch (state.kind) {
     case "counted":
       return <RelayUsageRows usage={state.usage} />;
     case "loading":
-      return <Detail>Reading this host's count…</Detail>;
+      return <Detail>{tr("Reading this host's count…")}</Detail>;
     case "no-uplink":
-      return <Detail>This host keeps no relay uplink, so nothing passes through a relay.</Detail>;
+      return <Detail>{tr("This host keeps no relay uplink, so nothing passes through a relay.")}</Detail>;
     case "older-host":
-      return <Detail>This host does not count its relay traffic yet. Update it to see the numbers here.</Detail>;
+      return (
+        <Detail>{tr("This host does not count its relay traffic yet. Update it to see the numbers here.")}</Detail>
+      );
   }
 }
 
@@ -76,18 +83,21 @@ function HostRelayUsage({ connection }: { readonly connection: HcConnection }) {
  * sent nowhere else.
  */
 export function RelayUsageSection() {
+  const tr = useT();
   const state = useConnection();
   if (state.phase !== "open")
     return (
-      <Notice tone="info" title="Not connected">
-        Connect to your host to see what it passed through the relay.
+      <Notice tone="info" title={tr("Not connected")}>
+        {tr("Connect to your host to see what it passed through the relay.")}
       </Notice>
     );
   return (
     <>
       <p className="py-3 text-(length:--settings-row-detail) leading-5 text-pretty text-muted-foreground">
-        The encrypted bytes {state.connection.hello.core.name} passed through the relay, counted on that computer. It
-        adds up lengths only, never reads what they carry, and sends the numbers nowhere.
+        {tr(
+          "The encrypted bytes {host} passed through the relay, counted on that computer. It adds up lengths only, never reads what they carry, and sends the numbers nowhere.",
+          { host: state.connection.hello.core.name },
+        )}
       </p>
       <HostRelayUsage connection={state.connection} />
     </>

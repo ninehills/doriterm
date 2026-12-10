@@ -1,3 +1,4 @@
+import { useT } from "@doriface/ui";
 import type { MouseEvent } from "react";
 import { terminalInput } from "./focus-targets.ts";
 
@@ -11,13 +12,14 @@ function jump(event: MouseEvent<HTMLAnchorElement>, go: () => void): void {
 
 /** The first Tab stops on the page: jump past the sidebar into the terminal, or to the sidebar lists. */
 export function SkipLinks({ onSidebar }: { readonly onSidebar: () => void }) {
+  const t = useT();
   return (
     <>
       <a href="#terminal" className={LINK} onClick={(event) => jump(event, () => terminalInput()?.focus())}>
-        Skip to terminal
+        {t("Skip to terminal")}
       </a>
       <a href="#sidebar" className={LINK} onClick={(event) => jump(event, onSidebar)}>
-        Skip to sidebar
+        {t("Skip to sidebar")}
       </a>
     </>
   );

@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useId, type KeyboardEvent, type Ref } from "react";
+import { t, useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import { IconButton } from "./icon-button.tsx";
 import { fieldLabelClass } from "./input.tsx";
@@ -25,8 +26,8 @@ export const FIND_CURRENT_CLASS = "rounded-[2px] bg-status-working/65 outline ou
 
 const resultText = (result: FindBarProps["result"]): string => {
   if (result === null) return "";
-  if (result.total === 0) return "No matches";
-  return `${(result.current ?? 0) + 1} of ${result.total}`;
+  if (result.total === 0) return t("No matches");
+  return t("{current} of {total}", { current: (result.current ?? 0) + 1, total: result.total });
 };
 
 /**
@@ -41,9 +42,10 @@ export function FindBar({
   onPrevious,
   onClose,
   inputRef,
-  scope = "terminal",
+  scope,
   className,
 }: FindBarProps) {
+  const tr = useT();
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key === "Enter" && !event.nativeEvent.isComposing) {
       event.preventDefault();
@@ -66,13 +68,14 @@ export function FindBar({
       )}
     >
       <label htmlFor={id} className={cn("shrink-0", fieldLabelClass)}>
-        Find<span className="sr-only"> in {scope}</span>
+        {tr("Find")}
+        <span className="sr-only"> {tr("in {scope}", { scope: scope ?? tr("terminal") })}</span>
       </label>
       <input
         ref={inputRef}
         id={id}
         type="search"
-        placeholder="e.g. error"
+        placeholder={tr("e.g. error")}
         spellCheck={false}
         autoComplete="off"
         value={query}
@@ -92,20 +95,20 @@ export function FindBar({
         {resultText(result)}
       </span>
       <IconButton
-        label="Previous match"
+        label={tr("Previous match")}
         keys={["⇧", "⏎"]}
         icon={<ChevronUp aria-hidden />}
         disabled={!stepping}
         onClick={onPrevious}
       />
       <IconButton
-        label="Next match"
+        label={tr("Next match")}
         keys={["⏎"]}
         icon={<ChevronDown aria-hidden />}
         disabled={!stepping}
         onClick={onNext}
       />
-      <IconButton label="Close find" keys={["Esc"]} icon={<X aria-hidden />} onClick={onClose} />
+      <IconButton label={tr("Close find")} keys={["Esc"]} icon={<X aria-hidden />} onClick={onClose} />
     </div>
   );
 }

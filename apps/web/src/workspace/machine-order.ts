@@ -1,4 +1,5 @@
 import { arrangeIds, type DocEdit, DocWriteError, moveInOrder } from "@doriface/protocol/layout";
+import { t } from "@doriface/ui";
 import type { MachineEntry } from "./machines.ts";
 
 /**
@@ -26,14 +27,16 @@ export const moveMachine = (entries: readonly MachineEntry[], core: string, to: 
  * document error it is): what happened, then why. The toast's Retry is the next step (DESIGN.md 5(f)).
  */
 export function orderNotSaved(cause: unknown): { readonly title: string; readonly description: string } {
-  const title = "The machine order was not saved";
+  const title = t("The machine order was not saved");
   if (cause instanceof DocWriteError) {
     return cause.kind === "conflict"
-      ? { title, description: "Another device kept changing the machine order. Retry to move the machine again." }
-      : { title, description: `The machine order cannot be changed now: ${cause.detail}.` };
+      ? { title, description: t("Another device kept changing the machine order. Retry to move the machine again.") }
+      : { title, description: t("The machine order cannot be changed now: {detail}.", { detail: cause.detail }) };
   }
   return {
     title,
-    description: `The machine order could not be written: ${cause instanceof Error ? cause.message : String(cause)}.`,
+    description: t("The machine order could not be written: {detail}.", {
+      detail: cause instanceof Error ? cause.message : String(cause),
+    }),
   };
 }

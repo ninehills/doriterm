@@ -1,5 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import { Button, EmptyState, Spinner } from "@doriface/ui";
+import { Button, EmptyState, Spinner, useT } from "@doriface/ui";
 import { ExternalLink, FileWarning, FolderOpen } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { ImageView } from "./image-view.tsx";
@@ -62,17 +62,20 @@ function SystemActions({
   readonly on: string | null;
   readonly system: SystemOpen | null;
 }) {
+  const t = useT();
   if (system === null)
     return on === null ? null : (
-      <p className="text-sm text-muted-foreground">This file is on {on}. Open it in an app on that computer.</p>
+      <p className="text-sm text-muted-foreground">
+        {t("This file is on {machine}. Open it in an app on that computer.", { machine: on })}
+      </p>
     );
   return (
     <div className="flex flex-wrap justify-center gap-2">
       <Button onClick={() => system.open(path, "open")}>
-        <ExternalLink aria-hidden /> Open in default app
+        <ExternalLink aria-hidden /> {t("Open in default app")}
       </Button>
       <Button variant="ghost" onClick={() => system.open(path, "reveal")}>
-        <FolderOpen aria-hidden /> {system.mac ? "Show in Finder" : "Show in folder"}
+        <FolderOpen aria-hidden /> {system.mac ? t("Show in Finder") : t("Show in folder")}
       </Button>
     </div>
   );
@@ -91,6 +94,7 @@ type BodyProps = {
 };
 
 function Body({ connection, on, kind, path, where, size, data, control, system }: BodyProps) {
+  const t = useT();
   const blob = useBlobUrl(kind === "image" ? data : null, imageType(path));
   const readImage = useCallback(
     async (image: string): Promise<string | null> => {
@@ -116,8 +120,8 @@ function Body({ connection, on, kind, path, where, size, data, control, system }
           {header()}
           <EmptyState
             icon={<FileWarning aria-hidden />}
-            title={`Can't preview ${fileName(path)}`}
-            description="This file is binary and is not shown as text."
+            title={t("Can't preview {name}", { name: fileName(path) })}
+            description={t("This file is binary and is not shown as text.")}
             actions={<SystemActions path={path} on={on} system={system} />}
           />
         </>
@@ -144,15 +148,16 @@ export function ViewerPane({
   readonly on: string | null;
   readonly control: ViewerControl;
 }) {
+  const t = useT();
   const [attempt, setAttempt] = useState(0);
   const shown = useFile(connection, path, on, attempt, control.state?.root === undefined);
   const effectiveOn = shown.phase === "done" ? shown.on : on;
   const system = useSystemOpen(connection, effectiveOn);
-  const where = `${effectiveOn ?? "local"}:${path}`;
+  const where = `${effectiveOn ?? t("local")}:${path}`;
   return (
-    <ViewerMachine value={control.state?.root === undefined ? (effectiveOn ?? "local") : null}>
+    <ViewerMachine value={control.state?.root === undefined ? (effectiveOn ?? t("local")) : null}>
       <section
-        aria-label={`${fileName(path)} viewer`}
+        aria-label={t("{name} viewer", { name: fileName(path) })}
         data-slot="viewer"
         className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-card outline-none"
       >
@@ -167,7 +172,7 @@ export function ViewerPane({
         )}
         {shown.phase === "reading" ? (
           <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
-            <Spinner /> Reading {fileName(path)}…
+            <Spinner /> {t("Reading {name}…", { name: fileName(path) })}
           </p>
         ) : shown.phase === "failed" ||
           shown.kind === "refused" ||
@@ -177,8 +182,8 @@ export function ViewerPane({
             icon={<FileWarning aria-hidden />}
             title={
               shown.phase === "done" && shown.kind === "too-large"
-                ? "Too large to preview"
-                : `Can't read ${fileName(path)}`
+                ? t("Too large to preview")
+                : t("Can't read {name}", { name: fileName(path) })
             }
             description={
               shown.phase === "failed"
@@ -191,7 +196,7 @@ export function ViewerPane({
               shown.phase === "done" && shown.kind === "too-large" ? (
                 <SystemActions path={path} on={effectiveOn} system={system} />
               ) : (
-                <Button onClick={() => setAttempt((n) => n + 1)}>Retry</Button>
+                <Button onClick={() => setAttempt((n) => n + 1)}>{t("Retry")}</Button>
               )
             }
           />

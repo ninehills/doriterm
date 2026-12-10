@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import type { TemplateInfo } from "@doriface/protocol";
-import { MenuCaption, MenuItem, MenuSubmenu } from "@doriface/ui";
+import { MenuCaption, MenuItem, MenuSubmenu, useT } from "@doriface/ui";
 import { Bot, FileText, FolderOpen, GitBranch, Globe, History, MonitorSmartphone, SquareTerminal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useActionKeys } from "../keys/use-action-keys.ts";
@@ -35,6 +35,7 @@ export function NewTabMenu(props: {
 }) {
   const { connection, newTabKeys, openFileKeys, onNew, onAgent, onFile, fileDisabled, onBrowser, openBrowserKeys } =
     props;
+  const t = useT();
   const devicesKeys = useActionKeys("app.devices");
   const sessionsKeys = useActionKeys("app.sessions");
   const [agents, setAgents] = useState<readonly TemplateInfo[] | "failed" | null>(null);
@@ -51,19 +52,19 @@ export function NewTabMenu(props: {
   return (
     <>
       <MenuSubmenu
-        label="Terminal"
+        label={t("Terminal")}
         icon={<SquareTerminal />}
         {...(newTabKeys === undefined ? {} : { keys: newTabKeys })}
         onClick={after(onNew)}
       >
-        <MenuCaption>Start an agent</MenuCaption>
+        <MenuCaption>{t("Start an agent")}</MenuCaption>
         {agents === null || agents === "failed" || agents.length === 0 ? (
           <MenuItem disabled>
             {agents === null
-              ? "Checking installed agents…"
+              ? t("Checking installed agents…")
               : agents === "failed"
-                ? "Could not load agents"
-                : "No agents"}
+                ? t("Could not load agents")
+                : t("No agents")}
           </MenuItem>
         ) : (
           agents.map((agent) => (
@@ -79,13 +80,13 @@ export function NewTabMenu(props: {
         disabled={fileDisabled}
         onClick={after(onFile)}
       >
-        File
+        {t("File")}
       </MenuItem>
       <MenuItem icon={<FolderOpen />} disabled={fileDisabled} onClick={after(props.onFiles)}>
-        Files
+        {t("Files")}
       </MenuItem>
       <MenuItem icon={<GitBranch />} disabled={fileDisabled} onClick={after(props.onDiff)}>
-        Diff
+        {t("Diff")}
       </MenuItem>
       {onBrowser === undefined ? null : (
         <MenuItem
@@ -93,7 +94,7 @@ export function NewTabMenu(props: {
           {...(openBrowserKeys === undefined ? {} : { keys: openBrowserKeys })}
           onClick={after(onBrowser)}
         >
-          Browser
+          {t("Browser")}
         </MenuItem>
       )}
       <MenuItem
@@ -101,14 +102,14 @@ export function NewTabMenu(props: {
         {...(devicesKeys === undefined ? {} : { keys: devicesKeys })}
         onClick={after(props.onDevices)}
       >
-        Devices
+        {t("Devices")}
       </MenuItem>
       <MenuItem
         icon={<History />}
         {...(sessionsKeys === undefined ? {} : { keys: sessionsKeys })}
         onClick={after(props.onSessions)}
       >
-        Sessions
+        {t("Sessions")}
       </MenuItem>
     </>
   );

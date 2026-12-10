@@ -1,3 +1,4 @@
+import { useT } from "@doriface/ui";
 import { FolderOpen, GitBranch, MonitorSmartphone, SquareTerminal } from "lucide-react";
 import { BottomBar, type BottomTab } from "./phone-bottom-bar.tsx";
 
@@ -24,15 +25,22 @@ export function SpaceTabBar({
   /** How many agents need the person: a dot on Terminals, and its name says how many. */
   readonly needsYou: number;
 }) {
+  const t = useT();
   const terminals: BottomTab<SpaceTab> = {
     value: "terminals",
-    label: "Terminals",
+    label: t("Terminals"),
     icon: <SquareTerminal />,
-    name: needsYou > 0 ? `Terminals, ${needsYou} need${needsYou === 1 ? "s" : ""} you` : undefined,
+    name:
+      needsYou > 0
+        ? needsYou === 1
+          ? t("Terminals, 1 needs you")
+          : t("Terminals, {count} need you", { count: needsYou })
+        : undefined,
     mark:
       needsYou > 0 ? (
         <span data-tab-needs-you className="absolute top-0 right-1.5 size-2 rounded-full bg-status-blocked" />
       ) : undefined,
   };
-  return <BottomBar label="This space" current={current} onTab={onTab} tabs={[terminals, ...REST]} />;
+  const rest = REST.map((tab): BottomTab<SpaceTab> => ({ value: tab.value, label: t(tab.label), icon: tab.icon }));
+  return <BottomBar label={t("This space")} current={current} onTab={onTab} tabs={[terminals, ...rest]} />;
 }

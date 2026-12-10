@@ -10,6 +10,7 @@ import {
   type HostStartFailure,
   onDesktopNavigate,
   setDesktopBackground,
+  setDesktopLocale,
 } from "./bridge.ts";
 import { bootConnection, startFailure, startThisComputer } from "./local-host.ts";
 
@@ -209,5 +210,14 @@ describe("desktop local host", () => {
     expect(saved).toEqual([false, true]);
     expect(desktopBackgroundSetting({})).toBeNull();
     expect(desktopBackgroundSetting({ doriface: { version: "0.1.0", runInBackground: async () => true } })).toBeNull();
+  });
+
+  test("the UI locale goes to a bridge that accepts setLocale, and is a no-op elsewhere", () => {
+    const synced: unknown[] = [];
+    setDesktopLocale("zh-CN", { doriface: { setLocale: (locale: unknown) => synced.push(locale) } });
+    setDesktopLocale("en", { doriface: { setLocale: (locale: unknown) => synced.push(locale) } });
+    setDesktopLocale("zh-CN", {});
+    setDesktopLocale("en", { doriface: { version: "0.1.0" } });
+    expect(synced).toEqual(["zh-CN", "en"]);
   });
 });

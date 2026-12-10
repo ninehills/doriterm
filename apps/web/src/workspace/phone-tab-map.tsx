@@ -1,4 +1,4 @@
-import { cn, PinnedMark, StatusChip, StatusIndicator, statusRank } from "@doriface/ui";
+import { cn, PinnedMark, StatusChip, StatusIndicator, statusRank, useT } from "@doriface/ui";
 import { agentStatus } from "./attention.ts";
 import { type Session, terminalTitle } from "./model.ts";
 import { tabLabel } from "./phone-space-rows.ts";
@@ -26,6 +26,7 @@ const panelTitle = (panel: PanelLeaf): string => paneKindOf(panel.mod, panel.pro
  * the blocked edge; a tap on a cell opens that pane, on the header the pane that most needs the person.
  */
 export function TabMap({ name, shape, pinned, live, tails, onOpen, onOpenPanel }: TabMapProps) {
+  const t = useT();
   const sessions = shapePanes(shape).flatMap((address) => live.get(address) ?? []);
   const panels = shapePanels(shape);
   const lead = sessions.reduce<Session | undefined>(
@@ -57,7 +58,9 @@ export function TabMap({ name, shape, pinned, live, tails, onOpen, onOpenPanel }
           <StatusIndicator status={status} />
         )}
         <span className="min-w-0 truncate text-base font-semibold text-foreground">{label}</span>
-        <span className="shrink-0 text-sm text-muted-foreground">{`${count} ${count === 1 ? "pane" : "panes"}`}</span>
+        <span className="shrink-0 text-sm text-muted-foreground">
+          {count === 1 ? t("1 pane") : t("{count} panes", { count })}
+        </span>
         <span className="flex-1" />
         {pinned ? <PinnedMark /> : null}
         {status === "blocked" || status === "working" ? <StatusChip status={status} glyph={false} /> : null}

@@ -9,6 +9,7 @@ import {
   type Signed,
   viewOf,
 } from "@doriface/mesh";
+import { t } from "@doriface/ui";
 import type { RestoreHolder, RestoreLocator } from "./blobs.ts";
 import { lookupFor } from "./keys.ts";
 import { anonymousRestore } from "./transport.ts";
@@ -85,6 +86,6 @@ export async function verifiedRoster(
   );
   const found = merged.stored.find((record) => parseRecord(record)?.type === "found");
   if (found === undefined || meshIdOf(found) !== mesh || !viewOf(merged.stored).members.has(old))
-    throw new Error("This device is no longer a current mesh member. Ask for an invite.");
+    throw new Error(t("This device is no longer a current mesh member. Ask for an invite."));
   return { records: merged.stored, responding: received.map(({ holder }) => holder) };
 }

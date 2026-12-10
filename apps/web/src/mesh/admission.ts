@@ -1,4 +1,5 @@
 import { JoinRefused } from "@doriface/mesh/join";
+import { t } from "@doriface/ui";
 import { useSyncExternalStore } from "react";
 
 /**
@@ -42,8 +43,8 @@ export function admissionText(admission: Admission | undefined): string {
   switch (admission?.kind) {
     case undefined:
     case "asking":
-      return "Adding this device to your mesh…";
+      return t("Adding this device to your mesh…");
     case "refused":
-      return `Your machine has not added this device yet: ${admission.reason}`;
+      return t("Your machine has not added this device yet: {reason}", { reason: admission.reason });
   }
 }

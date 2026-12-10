@@ -1,4 +1,4 @@
-import { IconButton, ScrollArea, cn } from "@doriface/ui";
+import { IconButton, ScrollArea, cn, useT } from "@doriface/ui";
 import { ArrowLeft } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { CrashProbe } from "../crash/crash-probe.ts";
@@ -14,7 +14,7 @@ import { SettingsNav } from "../settings/settings-nav.tsx";
 import { PhoneHeader, PhoneSections } from "../settings/settings-phone.tsx";
 import { matchSettings, type SettingHit } from "../settings/setting-rows.ts";
 import { matchSections } from "../settings/settings-search.ts";
-import { SECTIONS, sectionFromLink, type SectionId } from "../settings/settings-sections.tsx";
+import { CONNECT_GROUP, SECTIONS, sectionFromLink, type SectionId } from "../settings/settings-sections.tsx";
 import { UpdateRow } from "../settings/update-row.tsx";
 import { useSettingsClose } from "../settings/use-close-settings.ts";
 import { usePendingUpdate } from "../update/update-store.ts";
@@ -32,7 +32,15 @@ const WIDE = "(min-width: 48rem)";
 function firstLanding(): { readonly section: SectionId; readonly paged: boolean; readonly landing: SettingHit | null } {
   const { section, group, named } = sectionFromLink(window.location.hash);
   const landing =
-    group === undefined ? null : { section, title: "From a terminal", detail: "", anchor: group, words: [] };
+    group === undefined
+      ? null
+      : {
+          section,
+          title: group === CONNECT_GROUP ? "From a terminal" : "Keep the screen awake",
+          detail: "",
+          anchor: group,
+          words: [],
+        };
   return { section, paged: named || window.matchMedia(WIDE).matches, landing };
 }
 
@@ -41,6 +49,7 @@ function firstLanding(): { readonly section: SectionId; readonly paged: boolean;
  * same groups in a navigation beside the form. Changes apply as they are made.
  */
 export function SettingsRoute() {
+  const tr = useT();
   const [opened] = useState(firstLanding);
   const [section, setSection] = useState<SectionId>(opened.section);
   // Below `md` only: whether the phone shows the section's page (true) or the list of sections (false).
@@ -80,14 +89,14 @@ export function SettingsRoute() {
   const nothing =
     shown.length === 0 ? (
       <p className="px-(--settings-caption-inset) py-1 text-(length:--settings-row-detail) leading-5 text-muted-foreground">
-        No setting matches "{query}"
+        {tr('No setting matches "{query}"', { query })}
       </p>
     ) : null;
   const search = (
     <SearchRow
       ref={field}
-      name="settings"
-      placeholder="e.g. theme"
+      name={tr("settings")}
+      placeholder={tr("e.g. theme")}
       value={query}
       onValueChange={onQuery}
       onKeyDown={onSearchKey}
@@ -105,7 +114,8 @@ export function SettingsRoute() {
   useLayoutEffect(() => {
     if (!dialog && !view.current?.contains(document.activeElement)) view.current?.focus({ preventScroll: true });
   }, [dialog]);
-  const label = SECTIONS.find((entry) => entry.id === section)?.label ?? "Settings";
+  const label = tr(SECTIONS.find((entry) => entry.id === section)?.label ?? "Settings");
+  const expandConnect = landing?.anchor === CONNECT_GROUP;
   return (
     <div
       ref={view}
@@ -119,7 +129,7 @@ export function SettingsRoute() {
       <PhoneHeader
         titlebar={titlebar}
         dialog={dialog}
-        title={paged ? label : "Settings"}
+        title={paged ? label : tr("Settings")}
         onClose={close}
         {...(paged ? { onBack: () => setPaged(false) } : { search })}
       />
@@ -128,7 +138,7 @@ export function SettingsRoute() {
         dialog={dialog}
         back={
           <IconButton
-            label="Close settings"
+            label={tr("Close settings")}
             keys={triggerKeys("escape", currentPlatform())}
             icon={<ArrowLeft />}
             onClick={close}
@@ -146,15 +156,15 @@ export function SettingsRoute() {
           className="flex flex-col gap-(--settings-group-gap) px-4 pt-2 pb-6 md:max-w-2xl md:px-7 md:py-5.5"
         >
           {hits.length === 0 ? null : <SettingHits hits={hits} onOpen={open} onLeave={() => field.current?.focus()} />}
-          {/* The Update row fails alone: a throw there must not take every section with it. It leads every page, the
-              phone's list of sections included, so a pending update is seen as Settings opens. */}
-          {update === null ? null : (
+          {/* The Update row fails alone: a throw there must not take every section with it. It leads every page except
+              General (which includes it inside Updates & About), so a pending update is always seen once. */}
+          {update === null || (paged && section === "general") ? null : (
             <RegionBoundary
               region="settings-update"
-              title="The update row could not be drawn"
-              detail="The sections below still work."
+              title={tr("The update row could not be drawn")}
+              detail={tr("The sections below still work.")}
             >
-              <Group title="Update">
+              <Group title={tr("Update")}>
                 <UpdateRow update={update} />
               </Group>
             </RegionBoundary>
@@ -163,8 +173,8 @@ export function SettingsRoute() {
               shows none, so this is the one instance that polls the holders (#2898). */}
           <RegionBoundary
             region="settings-restore-notices"
-            title="Restore requests could not be drawn"
-            detail="The sections below still work."
+            title={tr("Restore requests could not be drawn")}
+            detail={tr("The sections below still work.")}
           >
             <RestoreMemberNotices />
           </RegionBoundary>
@@ -178,10 +188,10 @@ export function SettingsRoute() {
             <RegionBoundary
               key={section}
               region="settings-section"
-              title="This section could not be drawn"
-              detail="The other sections still open from the list."
+              title={tr("This section could not be drawn")}
+              detail={tr("The other sections still open from the list.")}
             >
-              <SectionBody section={section} joinedBrowser={joinedBrowser} />
+              <SectionBody section={section} joinedBrowser={joinedBrowser} expandConnect={expandConnect} />
             </RegionBoundary>
           </div>
         </div>

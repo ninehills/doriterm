@@ -1,4 +1,4 @@
-import { IconButton, Menu, MenuItem } from "@doriface/ui";
+import { IconButton, Menu, MenuItem, useT } from "@doriface/ui";
 import { Ellipsis, Pencil, Power } from "lucide-react";
 import { type RefObject, useRef } from "react";
 import { useAskSession } from "./session-context.ts";
@@ -39,14 +39,15 @@ export function useSessionMenuFocus(): {
 
 /** What can be done with a terminal's session: its "..." menu and a split pane header's right-click hold the same items. */
 export function SessionMenuItems({ address }: { readonly address: string }) {
+  const t = useT();
   const ask = useAskSession();
   return (
     <>
       <MenuItem icon={<Pencil />} onClick={() => ask({ kind: "rename", address })}>
-        Rename…
+        {t("Rename…")}
       </MenuItem>
       <MenuItem icon={<Power />} destructive onClick={() => ask({ kind: "end", address })}>
-        End session…
+        {t("End session…")}
       </MenuItem>
     </>
   );
@@ -54,7 +55,8 @@ export function SessionMenuItems({ address }: { readonly address: string }) {
 
 /** The actions on a terminal's session: rename it, or end its program. */
 export function SessionMenu({ address, title }: SessionMenuProps) {
-  const label = `Session actions for ${title}`;
+  const t = useT();
+  const label = t("Session actions for {title}", { title });
   const { popupRef, finalFocus } = useSessionMenuFocus();
   return (
     <Menu

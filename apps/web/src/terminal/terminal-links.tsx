@@ -1,4 +1,4 @@
-import { MenuCaption, MenuItem, PointMenu } from "@doriface/ui";
+import { MenuCaption, MenuItem, PointMenu, useT } from "@doriface/ui";
 import type { HcConnection } from "@doriface/client";
 import type { WTerm } from "@wterm/react";
 import { Copy, ExternalLink, FileText } from "lucide-react";
@@ -87,6 +87,7 @@ export function TerminalLinks({
   readonly address: string;
   readonly connection: HcConnection;
 }) {
+  const t = useT();
   const { openFile, openUrl } = useMachinesContext();
   const machine = machineOf(address) ?? null;
   const live = use(LiveTerminalsContext);
@@ -233,11 +234,13 @@ export function TerminalLinks({
           {hover.link.target}
         </span>
       ) : null}
-      <PointMenu at={offer === null ? null : { x: offer.x, y: offer.y }} onClose={close} label="Link">
+      <PointMenu at={offer === null ? null : { x: offer.x, y: offer.y }} onClose={close} label={t("Link")}>
         {link === undefined ? null : (
           <>
             <MenuCaption>
-              {link.href === null && link.path === undefined ? `Does not open: ${link.target}` : link.target}
+              {link.href === null && link.path === undefined
+                ? t("Does not open: {target}", { target: link.target })
+                : link.target}
             </MenuCaption>
             {link.path === undefined ? null : (
               <MenuItem
@@ -247,7 +250,7 @@ export function TerminalLinks({
                   close();
                 }}
               >
-                Open in viewer
+                {t("Open in viewer")}
               </MenuItem>
             )}
             {link.path !== undefined ? null : (
@@ -259,7 +262,7 @@ export function TerminalLinks({
                   close();
                 }}
               >
-                Open link
+                {t("Open link")}
               </MenuItem>
             )}
             <MenuItem
@@ -269,7 +272,7 @@ export function TerminalLinks({
                 close();
               }}
             >
-              Copy link
+              {t("Copy link")}
             </MenuItem>
           </>
         )}

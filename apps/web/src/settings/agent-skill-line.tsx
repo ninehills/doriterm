@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import { HOST_INFO_DOC, type SkillStatus } from "@doriface/protocol";
-import { Button } from "@doriface/ui";
+import { Button, t, useT } from "@doriface/ui";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { rosterFor } from "../roster/roster.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
@@ -26,7 +26,11 @@ export function skillParts(
 ): SkillParts {
   const line = read === null ? null : skillLine(read.skill);
   if (line === null) return NONE;
-  const label = line.action === "update" ? "Update" : "Install";
+  const label = line.action === "update" ? t("Update") : t("Install");
+  const ariaLabel =
+    line.action === "update"
+      ? t("Update agent skill on {name}", { name })
+      : t("Install agent skill on {name}", { name });
   // One request installs and updates every skill the host carries, so the button names them all.
   return {
     line: (
@@ -41,7 +45,7 @@ export function skillParts(
     ),
     action:
       line.action === null ? null : (
-        <Button variant="secondary" loading={busy} aria-label={`${label} agent skill on ${name}`} onClick={onInstall}>
+        <Button variant="secondary" loading={busy} aria-label={ariaLabel} onClick={onInstall}>
           {label}
         </Button>
       ),
@@ -54,6 +58,7 @@ export function skillParts(
  * nothing.
  */
 export function useAgentSkill(connection: HcConnection | null, machine: string | undefined, name: string): SkillParts {
+  useT();
   const [read, setRead] = useState<Read>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();

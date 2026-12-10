@@ -1,4 +1,4 @@
-import { MenuItem, PointMenu, useToastManager } from "@doriface/ui";
+import { MenuItem, PointMenu, useT, useToastManager } from "@doriface/ui";
 import type { TerminalHandle } from "@wterm/react";
 import { ClipboardPaste, Copy } from "lucide-react";
 import type { RefObject } from "react";
@@ -21,6 +21,7 @@ interface SelectionMenuProps {
 
 /** The menu of Copy and Paste a held touch opens over the terminal's selection. */
 export function SelectionMenu({ at, handle, trimCopy, pasteFiles, onClose, readOnly = false }: SelectionMenuProps) {
+  const t = useT();
   const toasts = useToastManager();
   const copySelection = (): void => {
     const instance = handle.current?.instance;
@@ -38,11 +39,11 @@ export function SelectionMenu({ at, handle, trimCopy, pasteFiles, onClose, readO
       .then(() => readClipboard(navigator.clipboard))
       .then(
         (read) => ("files" in read ? pasteFiles(read.files) : pasteInto(instance.element, read.text)),
-        () => toasts.add({ type: "warning", title: "Paste needs access to the clipboard" }),
+        () => toasts.add({ type: "warning", title: t("Paste needs access to the clipboard") }),
       );
   };
   return (
-    <PointMenu at={at} onClose={onClose} label="Selected text">
+    <PointMenu at={at} onClose={onClose} label={t("Selected text")}>
       <MenuItem
         icon={<Copy aria-hidden />}
         onClick={() => {
@@ -50,7 +51,7 @@ export function SelectionMenu({ at, handle, trimCopy, pasteFiles, onClose, readO
           onClose();
         }}
       >
-        Copy
+        {t("Copy")}
       </MenuItem>
       {readOnly ? null : (
         <MenuItem
@@ -60,7 +61,7 @@ export function SelectionMenu({ at, handle, trimCopy, pasteFiles, onClose, readO
             onClose();
           }}
         >
-          Paste
+          {t("Paste")}
         </MenuItem>
       )}
     </PointMenu>

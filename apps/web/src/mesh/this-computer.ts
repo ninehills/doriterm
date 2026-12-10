@@ -12,6 +12,7 @@ import {
   parseSoloJoins,
   SOLO_JOINS_DOC,
 } from "@doriface/protocol";
+import { t } from "@doriface/ui";
 import type { MemberTarget } from "../connection/settings.ts";
 import { parsePairingFragment, type PairingOffer } from "../pair/fragment.ts";
 import { JOIN_ANCHOR_KEY, loadJoinAnchor } from "../pair/join-anchor.ts";
@@ -48,7 +49,7 @@ export function docCallsOf(connection: HcConnection): DocCalls {
       feed.onEvent((event) => {
         if (event.type === "doc" && event.machine === undefined && names.includes(event.data.name)) check();
       });
-      feed.onClose(() => found.reject(new JoinRefused("This computer's host closed the connection.")));
+      feed.onClose(() => found.reject(new JoinRefused(t("This computer's host closed the connection."))));
       check();
       try {
         return await byDeadline(found.promise, Date.now() + ms, late);
@@ -120,13 +121,13 @@ const hostOnRelay = (calls: DocCalls): Promise<true> =>
       return status === undefined || status.uplink?.state === "up" ? true : undefined;
     },
     APPROVE_MS,
-    "This computer's host is not in a mesh on the relay yet.",
+    t("This computer's host is not in a mesh on the relay yet."),
   );
 
 async function ownInvite(calls: DocCalls, now: () => number): Promise<PairingOffer> {
   const held = parseMeshOfferDoc((await calls.get(MESH_OFFER_DOC)).value);
   if (held !== undefined && "link" in held && held.expiresAt > now() && !ownRequests.has(held.request)) {
-    throw new JoinRefused("An invite is open on this computer: this device is added once it is used or expires.");
+    throw new JoinRefused(t("An invite is open on this computer: this device is added once it is used or expires."));
   }
   const request = crypto.randomUUID();
   ownRequests.add(request);
@@ -134,7 +135,7 @@ async function ownInvite(calls: DocCalls, now: () => number): Promise<PairingOff
     [MESH_OFFER_DOC],
     async () => offerFor((await calls.get(MESH_OFFER_DOC)).value, request),
     OFFER_ANSWER_MS,
-    "This computer's host did not open an invite for this device. Update doriface-host.",
+    t("This computer's host did not open an invite for this device. Update doriface-host."),
   );
   answered.catch(() => undefined);
   const offerCalls = {
@@ -145,7 +146,7 @@ async function ownInvite(calls: DocCalls, now: () => number): Promise<PairingOff
   await askOnce(offerCalls, { request, client: true, own: true }, () => false);
   const answer = await answered;
   if (answer.phase === "failed") throw new JoinRefused(answer.reason);
-  if (answer.phase !== "ready") throw new AdmissionEnded("The invite ended before this device used it.");
+  if (answer.phase !== "ready") throw new AdmissionEnded(t("The invite ended before this device used it."));
   const parsed = parsePairingFragment(answer.link.slice(answer.link.indexOf("#")));
   if (!parsed.ok) throw new JoinRefused(parsed.reason);
   return parsed.offer;
@@ -164,8 +165,8 @@ function ended(outcome: HostOutcome): AdmissionEnded {
   if (outcome.kind === "refused") return new AdmissionEnded(outcome.reason);
   return new AdmissionEnded(
     outcome.kind === "taken"
-      ? "This device's join was already approved, and did not finish."
-      : "This device's join ended before this computer approved it.",
+      ? t("This device's join was already approved, and did not finish.")
+      : t("This device's join ended before this computer approved it."),
   );
 }
 
@@ -184,7 +185,7 @@ async function approveOwnJoin(calls: DocCalls, own: OwnJoin): Promise<boolean> {
       return pendingIn(status.value, solo.value).find((held) => isOwn(held, own));
     },
     APPROVE_MS,
-    "This computer's host did not show this device's join.",
+    t("This computer's host did not show this device's join."),
   );
   const approval = await calls.get(MESH_APPROVAL_DOC);
   const before = outcomeFor(approval.value, own);
@@ -198,7 +199,7 @@ async function approveOwnJoin(calls: DocCalls, own: OwnJoin): Promise<boolean> {
       return after === undefined || after.kind === "sent" ? undefined : after;
     },
     APPROVE_MS,
-    "This computer's host did not answer this device's approval.",
+    t("This computer's host did not answer this device's approval."),
   );
   if (outcome.kind !== "taken") throw ended(outcome);
   return true;
@@ -224,7 +225,7 @@ const joinWithInvite: JoinWith = async (offer, context, confirm) => {
         // The join saved its anchor, with the offer its card answered, before the code is asked for.
         confirm: async (code) => {
           const anchor = await loadJoinAnchor();
-          if (anchor === undefined) throw new JoinRefused("This device's join lost its invite.");
+          if (anchor === undefined) throw new JoinRefused(t("This device's join lost its invite."));
           return confirm(code, anchor.offer.nonce);
         },
       },
@@ -255,7 +256,10 @@ export function thisComputerTalk(
       try {
         await join(offer, context, (code, nonce) => approveOwnJoin(calls, ownJoinOf(context, code, nonce)));
       } catch (error) {
-        const final = error instanceof JoinRefused && !(error instanceof AdmissionEnded) && DECIDED.test(error.message);
+        const final =
+          error instanceof JoinRefused &&
+          !(error instanceof AdmissionEnded) &&
+          (DECIDED.test(error.message) || error.message === t("Ask for a new invite"));
         throw final ? new AdmissionEnded(error.message, { cause: error }) : error;
       }
       return adopt(offer.hostId);
@@ -264,7 +268,7 @@ export function thisComputerTalk(
     const self = member.hostId !== "" ? member.hostId : parseMeshStatus((await calls.get(MESH_STATUS_DOC)).value)?.self;
     const machine = context.bundle.snapshot().machines.find((held) => held.hostId === self);
     if (self === undefined || machine === undefined) {
-      throw new JoinRefused("This computer's host is not a machine of this device's mesh.");
+      throw new JoinRefused(t("This computer's host is not a machine of this device's mesh."));
     }
     adopt(self);
     await refresh(machine, context);

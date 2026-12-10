@@ -1,3 +1,4 @@
+import { setLocalePreference } from "@doriface/ui";
 import { expect, test } from "bun:test";
 import { findRecognizer } from "./recognizer.ts";
 import { toTerminalInput } from "./transcript.ts";
@@ -37,12 +38,20 @@ test("the recognition languages follow the browser until some are picked, and a 
   expect(recognitionLanguage(picked, "ko-KR")).toBe("ja-JP");
 });
 
-test("a language reads as words, and an unknown tag as itself", () => {
+test("a language reads as words in the active locale, and an unknown tag as itself", async () => {
+  await setLocalePreference("en");
   expect(languageName("ko-KR")).toBe("Korean (South Korea)");
   expect(languageName("en-US")).toBe("English (United States)");
   expect(languageName("not a tag")).toBe("not a tag");
   expect(languageShortName("ko-KR")).toBe("Korean");
   expect(languageShortName("not a tag")).toBe("not a tag");
+  try {
+    await setLocalePreference("zh-CN");
+    expect(languageShortName("ja-JP")).toBe("日语");
+    expect(languageName("en-US")).toContain("英语");
+  } finally {
+    await setLocalePreference("en");
+  }
 });
 
 const recognizerClass = () =>

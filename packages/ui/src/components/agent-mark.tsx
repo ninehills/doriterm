@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
+import { useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
-import { AGENT_MARKS, hasAgentMark } from "./agent-marks.ts";
+import { AGENT_MARKS, hasAgentMark, isBrandMark } from "./agent-marks.ts";
 
 export interface AgentMarkProps {
   readonly kind: string;
@@ -12,11 +13,13 @@ export interface AgentMarkProps {
 
 /** Single-colour mark for what a terminal runs, drawn in `currentColor` with its accessible name. */
 export function AgentMark({ kind, size = 16, className, decorative = false }: AgentMarkProps): ReactElement | null {
+  const t = useT();
   if (!hasAgentMark(kind)) return null;
   const entry = AGENT_MARKS[kind];
   if (entry === undefined) return null;
   const classes = cn("shrink-0", className);
-  const named = decorative ? ({ "aria-hidden": true } as const) : ({ role: "img", "aria-label": entry.label } as const);
+  const label = isBrandMark(kind) ? entry.label : t(entry.label);
+  const named = decorative ? ({ "aria-hidden": true } as const) : ({ role: "img", "aria-label": label } as const);
   switch (entry.from) {
     case "simple-icons":
       return (

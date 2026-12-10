@@ -1,5 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import { EmptyState, IconButton } from "@doriface/ui";
+import { EmptyState, IconButton, useLocale, useT } from "@doriface/ui";
 import { markAt } from "@doriface/protocol";
 import { ChevronLeft, FolderX } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -70,9 +70,9 @@ function useModified(
   return path === null ? null : modified;
 }
 
-const ABSOLUTE = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-
 function FilesOfFolder(props: PhoneFilesScreenProps) {
+  const locale = useLocale();
+  useT();
   const path = folderPath(props.root, props.folder);
   const tree = useFileTree(props.connection, path, props.on);
   const home = useHome(props.connection, props.on);
@@ -89,7 +89,11 @@ function FilesOfFolder(props: PhoneFilesScreenProps) {
       : {
           path: props.recent,
           detail: recentDetail(mark === undefined ? undefined : MARK_WORDS[mark], modified, Date.now()),
-          ...(modified === null ? {} : { written: ABSOLUTE.format(modified) }),
+          ...(modified === null
+            ? {}
+            : {
+                written: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(modified),
+              }),
         };
   return (
     <PhoneFiles
@@ -111,17 +115,18 @@ function FilesOfFolder(props: PhoneFilesScreenProps) {
 
 /** The phone's Files screen of a space (mockup 09), pushed over the space; a folder whose path is unknown says so. */
 export function PhoneFilesScreen(props: PhoneFilesScreenProps) {
+  const t = useT();
   const body =
     props.root === "" ? (
       <>
         <header className="flex shrink-0 items-center px-2 pt-[max(0.5rem,var(--safe-top))]">
-          <IconButton label="Back" size="md" icon={<ChevronLeft />} onClick={props.onBack} />
+          <IconButton label={t("Back")} size="md" icon={<ChevronLeft />} onClick={props.onBack} />
         </header>
         <EmptyState
           className="my-auto"
           icon={<FolderX aria-hidden />}
-          title="Folder not known yet"
-          description="Files shows this space's folder once one of its terminals reports where it runs."
+          title={t("Folder not known yet")}
+          description={t("Files shows this space's folder once one of its terminals reports where it runs.")}
         />
       </>
     ) : (

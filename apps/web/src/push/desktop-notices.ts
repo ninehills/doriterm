@@ -10,6 +10,7 @@ import {
   type PushPrefs,
   readScreenPrompt,
 } from "@doriface/protocol";
+import { t } from "@doriface/ui";
 import { type ConnectionState, connectionStore } from "../connection/store.ts";
 import { type NoticeBridge, noticeBridge, permissionOf } from "./notice-bridge.ts";
 import { NoticeTrigger, type Trigger, wanted } from "./notice-trigger.ts";
@@ -176,28 +177,30 @@ export class DesktopNotices {
 
   #testRefusal(): string | undefined {
     const { on, prefs, retry } = this.#view;
-    if (!on) return "Notifications are off.";
+    if (!on) return t("Notifications are off.");
     if (this.#feed === undefined) {
       return retry === null
-        ? "Doriterm is not following the agents yet: it is not connected to the host."
-        : `Doriterm is not following the agents: ${retry.reason}.`;
+        ? t("Doriterm is not following the agents yet: it is not connected to the host.")
+        : t("Doriterm is not following the agents: {reason}.", { reason: retry.reason });
     }
     if (!NOTICE_EVENTS.some((kind) => prefs.events[kind]))
-      return "Every event is turned off, so no agent would notify.";
+      return t("Every event is turned off, so no agent would notify.");
     // `local` is the connected host's core, not the computer this app runs on (#1121): it is heard beside every added
     // machine the feed reports, and only every one of them muted leaves no agent notice that would show (#1120).
     const machines = new Set<string | undefined>([undefined, ...this.#trigger.machines()]);
     if (![...machines].every((machine) => prefs.muted.includes(noticeMachineId(machine)))) return undefined;
     // Only machines running a terminal right now are counted, so the refusal says so: one added later still notifies (#1893).
     return machines.size === 1
-      ? `Notifications from ${this.#hostName()} are turned off, and no other machine is running a terminal right now.`
-      : "Notifications from every machine running a terminal right now are turned off.";
+      ? t("Notifications from {host} are turned off, and no other machine is running a terminal right now.", {
+          host: this.#hostName(),
+        })
+      : t("Notifications from every machine running a terminal right now are turned off.");
   }
 
   /** The connected host's core as its hello names it: the machine `local` stands for. */
   #hostName(): string {
     const state = this.#options.connection.state;
-    return state.phase === "open" ? state.connection.hello.core.name : "the host";
+    return state.phase === "open" ? state.connection.hello.core.name : t("the host");
   }
 
   /** The pane this window shows focused and visible, or null: no notification comes about it. */
@@ -239,7 +242,7 @@ export class DesktopNotices {
     const now = this.#now();
     if (this.#refusalReportedAt !== null && now - this.#refusalReportedAt < REFUSAL_REPORT_MS) return;
     this.#refusalReportedAt = now;
-    this.#set({ error: `Could not show a notification. ${reason}` });
+    this.#set({ error: t("Could not show a notification. {reason}", { reason }) });
   }
 
   /** How many agents the feed last reported in a state this device asked to hear about; null without a feed. */

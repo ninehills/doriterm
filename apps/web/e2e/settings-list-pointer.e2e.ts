@@ -7,7 +7,7 @@ test.use({ viewport: { width: 600, height: 800 }, hasTouch: false, isMobile: fal
 
 test("with a mouse the list's rows keep the fine row height and draw their icons bare (#2914)", async ({ page }) => {
   await page.goto("/settings");
-  const row = page.locator("[data-settings-list]").getByRole("button", { name: "This device" });
+  const row = page.locator("[data-settings-list]").getByRole("button", { name: "General" });
   await expect(row).toBeVisible();
   const drawn = await row.evaluate((element) => {
     const tile = element.querySelector("[aria-hidden]");

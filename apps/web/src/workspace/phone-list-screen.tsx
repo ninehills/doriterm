@@ -1,5 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import { Button, IconButton, ScrollArea, StatusBar, StatusBarItem } from "@doriface/ui";
+import { Button, IconButton, ScrollArea, StatusBar, StatusBarItem, useT } from "@doriface/ui";
 import { History, Monitor, Plus } from "lucide-react";
 import { connectionStore } from "../connection/store.ts";
 import { NEW_TAB } from "../keys/actions.ts";
@@ -55,6 +55,7 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
     onQuery,
     embedded = false,
   } = props;
+  const t = useT();
   const machines = useMachinesContext();
   // An unanswered list is not an empty one: the empty state waits for the core's first answer (#797).
   const live = machines.terminalsLoaded
@@ -79,15 +80,17 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
         data-phone-top
         className="flex h-[calc(3.75rem+var(--safe-top))] shrink-0 items-center gap-2 bg-sidebar pt-(--safe-top) pr-4 pl-[var(--titlebar-inset-start,1rem)]"
       >
-        <h1 className="flex-1 text-2xl font-bold tracking-tight text-foreground">{PHONE_TITLE[section]}</h1>
+        <h1 className="flex-1 text-2xl font-bold tracking-tight text-foreground">
+          {PHONE_TITLE[section] === undefined ? undefined : t(PHONE_TITLE[section])}
+        </h1>
         {section === "agents" && restorableCount > 0 ? (
           <Button variant="secondary" className="h-11 rounded-full" onClick={() => onSection("sessions")}>
             <History aria-hidden className="size-4" />
-            {`${restorableCount} to restore`}
+            {t("{count} to restore", { count: restorableCount })}
           </Button>
         ) : null}
         <IconButton
-          label={NEW_TAB.label}
+          label={t(NEW_TAB.label)}
           icon={<Plus />}
           size="md"
           className="rounded-full bg-selected"
@@ -134,7 +137,7 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
           start={
             <>
               <StatusBarItem icon={<Monitor aria-hidden />}>
-                {`${connection.hello.core.name} · ${connectionStore.settings.mode === "relay" ? "relay" : "loopback"}`}
+                {`${connection.hello.core.name} · ${connectionStore.settings.mode === "relay" ? t("relay") : t("loopback")}`}
               </StatusBarItem>
             </>
           }

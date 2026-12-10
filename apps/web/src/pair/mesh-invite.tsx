@@ -1,6 +1,6 @@
 import { base64urlEncode } from "@doriface/crypto";
 import { checkName } from "@doriface/mesh";
-import { Button, Field, Input, Notice } from "@doriface/ui";
+import { Button, Field, Input, Notice, useT } from "@doriface/ui";
 import { useState } from "react";
 import { desktopMeshJoin } from "../desktop/mesh-join.ts";
 import { isIos, runsInstalled } from "../device/install.ts";
@@ -14,6 +14,7 @@ import { meshNameOf } from "../mesh/member-name.ts";
 
 /** A browser joins with its own card, and only its person's answer confirms the shared join ceremony. */
 export function MeshInvite({ offer }: { readonly offer?: PairingOffer }) {
+  const t = useT();
   const flow = useBrowserJoin();
   const [machineJoin] = useState(() => desktopMeshJoin());
   const installed = runsInstalled();
@@ -40,75 +41,82 @@ export function MeshInvite({ offer }: { readonly offer?: PairingOffer }) {
       setCopyError(error instanceof Error ? error.message : String(error));
     }
   };
+  const inviter = t(flow.inviter);
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-4 py-10 md:px-6">
       {state?.phase === "comparing" || state?.phase === "waiting" ? (
         <>
           <h1 className="text-2xl font-semibold text-balance">
             {state.phase === "comparing"
-              ? `Does ${flow.inviter} show this code?`
-              : `Waiting for approval on ${flow.inviter}`}
+              ? t("Does {inviter} show this code?", { inviter })
+              : t("Waiting for approval on {inviter}", { inviter })}
           </h1>
-          <p aria-label="Join code" className="text-center text-4xl font-semibold tracking-widest tabular-nums">
+          <p aria-label={t("Join code")} className="text-center text-4xl font-semibold tracking-widest tabular-nums">
             {state.code}
           </p>
           <p className="max-w-measure text-base text-muted-foreground">
-            {`Look at ${flow.inviter}'s screen, or ask the person who sent the invite by a call or in person, not in the chat that carried the link. If it shows no code or another one, the invite is not from your mesh.`}
+            {t(
+              "Look at {inviter}'s screen, or ask the person who sent the invite by a call or in person, not in the chat that carried the link. If it shows no code or another one, the invite is not from your mesh.",
+              { inviter },
+            )}
           </p>
           {installed && isIos() ? (
-            <p className="text-prose text-muted-foreground">Switch to Safari to approve, then come back.</p>
+            <p className="text-prose text-muted-foreground">{t("Switch to Safari to approve, then come back.")}</p>
           ) : null}
           {state.phase === "comparing" ? (
             <div className="flex flex-col gap-2">
               <Button variant="primary" size="lg" onClick={() => flow.answer(true)}>
-                The codes match
+                {t("The codes match")}
               </Button>
               <Button size="lg" onClick={() => flow.answer(false)}>
-                The codes differ
+                {t("The codes differ")}
               </Button>
             </div>
           ) : null}
         </>
       ) : state?.phase === "mismatch" ? (
-        <Notice title="Not joined" tone="warning">
-          This invite may not come from your mesh. Ask for a new one from a machine you can see. No bundle and no
-          membership were stored.
+        <Notice title={t("Not joined")} tone="warning">
+          {t(
+            "This invite may not come from your mesh. Ask for a new one from a machine you can see. No bundle and no membership were stored.",
+          )}
         </Notice>
       ) : state?.phase === "refused" || flow.failure !== undefined ? (
         <>
-          <Notice title="Not joined" tone="error">
-            {state?.phase === "refused" ? state.reason : flow.failure} This invite did not add a membership.
+          <Notice title={t("Not joined")} tone="error">
+            {t("{reason} This invite did not add a membership.", {
+              reason: state?.phase === "refused" ? state.reason : (flow.failure ?? ""),
+            })}
           </Notice>
-          <Button render={<a href="/join" />}>Join again</Button>
+          <Button render={<a href="/join" />}>{t("Join again")}</Button>
         </>
       ) : state?.phase === "interrupted" ? (
-        <Notice title="Resuming this join">
-          The session dropped. This browser will continue the same invite and show the same code.
+        <Notice title={t("Resuming this join")}>
+          {t("The session dropped. This browser will continue the same invite and show the same code.")}
         </Notice>
       ) : (
         <>
-          <h1 className="text-2xl font-semibold text-balance">Join this mesh</h1>
+          <h1 className="text-2xl font-semibold text-balance">{t("Join this mesh")}</h1>
           {machineJoin === null || offer === undefined ? null : <JoinThisComputer offer={offer} join={machineJoin} />}
           <p className="max-w-measure text-base text-muted-foreground">
-            This browser becomes a member and reaches every machine in the mesh.
+            {t("This browser becomes a member and reaches every machine in the mesh.")}
           </p>
           <Field
-            label="This browser's name"
+            label={t("This browser's name")}
             htmlFor="mesh-member-name"
-            hint="Lowercase letters, digits, dots, underscores and hyphens"
+            hint={t("Lowercase letters, digits, dots, underscores and hyphens")}
           >
             <Input id="mesh-member-name" value={name} onValueChange={setName} maxLength={32} />
           </Field>
           {offer?.secret.mode === "link" && isIos() && !installed ? (
-            <Button onClick={() => void transfer()}>Join in the home-screen app</Button>
+            <Button onClick={() => void transfer()}>{t("Join in the home-screen app")}</Button>
           ) : null}
           {copied ? (
-            <Notice title="Invite copied">
-              In Safari, tap Share, then Add to Home Screen. Open the app and tap Paste invite. No card was sent.
+            <Notice title={t("Invite copied")}>
+              {t("In Safari, tap Share, then Add to Home Screen. Open the app and tap Paste invite. No card was sent.")}
             </Notice>
           ) : null}
           {copyError === undefined ? null : (
-            <Notice title="Could not copy" tone="error">
+            <Notice title={t("Could not copy")} tone="error">
               {copyError}
             </Notice>
           )}
@@ -119,13 +127,14 @@ export function MeshInvite({ offer }: { readonly offer?: PairingOffer }) {
             disabled={offer === undefined || !checkName(name)}
             onClick={() => void flow.start(offer, name)}
           >
-            Join
+            {t("Join")}
           </Button>
           <details className="text-prose text-muted-foreground">
-            <summary>I meant to add a computer</summary>
+            <summary>{t("I meant to add a computer")}</summary>
             <p className="my-3">
-              On that computer, run this with the invite, then compare the join code on both screens. On Windows, open
-              the invite in the Doriterm app there and choose Join this computer.
+              {t(
+                "On that computer, run this with the invite, then compare the join code on both screens. On Windows, open the invite in the Doriterm app there and choose Join this computer.",
+              )}
             </p>
             <code className="block rounded-md bg-raised p-3 text-foreground">doriface-host mesh join &lt;link&gt;</code>
           </details>
@@ -133,7 +142,7 @@ export function MeshInvite({ offer }: { readonly offer?: PairingOffer }) {
       )}
       {state?.phase === "mismatch" ? (
         <>
-          <Button render={<a href="/join" />}>Ask for a new invite</Button>
+          <Button render={<a href="/join" />}>{t("Ask for a new invite")}</Button>
         </>
       ) : null}
     </main>

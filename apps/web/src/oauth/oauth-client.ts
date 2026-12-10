@@ -11,6 +11,7 @@ import {
   parseSoloJoins,
   SOLO_JOINS_DOC,
 } from "@doriface/protocol";
+import { t } from "@doriface/ui";
 import { answeredIn, type HostOutcome } from "../mesh/mesh-reader.ts";
 import { meshNameOf } from "../mesh/member-name.ts";
 import { APPROVE_MS, type DocCalls, type OwnJoin } from "../mesh/this-computer.ts";
@@ -124,13 +125,14 @@ export function redirectTargetLabel(redirectUri: string): string {
 export function parseOAuthInvite(raw: string): ParsedOAuthInvite {
   const trimmed = raw.trim();
   if (trimmed === "") {
-    return { ok: false, reason: "Paste a mesh invite link or enter an 8-character code." };
+    return { ok: false, reason: t("Paste a mesh invite link or enter an 8-character code.") };
   }
   if (INSTALL_COMMAND.test(trimmed)) {
     return {
       ok: false,
-      reason:
+      reason: t(
         "This looks like a computer install command. Open Connect a device → Phone or browser and copy the invite link, or run doriface-host mesh pair.",
+      ),
     };
   }
   const candidate = inviteIn(trimmed);
@@ -140,8 +142,9 @@ export function parseOAuthInvite(raw: string): ParsedOAuthInvite {
     if (parsed.offer.target !== "mesh") {
       return {
         ok: false,
-        reason:
+        reason: t(
           "This is a single-machine pairing link (missing m=1). Open Connect a device → Phone or browser or run doriface-host mesh pair for a mesh invite.",
+        ),
       };
     }
     return { ok: true, invite: { kind: "link", link: `doriface://pair${candidate}` } };
@@ -150,7 +153,7 @@ export function parseOAuthInvite(raw: string): ParsedOAuthInvite {
   if (code === null) {
     return {
       ok: false,
-      reason: "Paste a mesh invite link or enter an 8-character code from doriface-host mesh pair.",
+      reason: t("Paste a mesh invite link or enter an 8-character code from doriface-host mesh pair."),
     };
   }
   return { ok: true, invite: { kind: "code", code } };
@@ -185,14 +188,17 @@ export function createOAuthApi(baseUrl = "", fetcher: FetchLike = fetch): OAuthA
       });
       const body = await readJson(response);
       if (!response.ok || !isJsonObject(body) || body["ok"] !== true) {
-        return { ok: false, error: errorMessageFrom(body, `Invalid authorization request (${response.status}).`) };
+        return {
+          ok: false,
+          error: errorMessageFrom(body, t("Invalid authorization request ({status}).", { status: response.status })),
+        };
       }
       const clientId = asString(body["clientId"]);
       const clientName = asString(body["clientName"]);
       const redirectUri = asString(body["redirectUri"]);
       const suggestedDeviceName = asString(body["suggestedDeviceName"]);
       if (clientId === "" || clientName === "" || redirectUri === "") {
-        return { ok: false, error: "Authorization server returned an incomplete request summary." };
+        return { ok: false, error: t("Authorization server returned an incomplete request summary.") };
       }
       const pinned = body["pinnedMeshId"];
       return {
@@ -219,7 +225,9 @@ export function createOAuthApi(baseUrl = "", fetcher: FetchLike = fetch): OAuthA
       });
       const body = await readJson(response);
       if (!response.ok || !isJsonObject(body)) {
-        throw new Error(errorMessageFrom(body, `Could not start device pairing (${response.status}).`));
+        throw new Error(
+          errorMessageFrom(body, t("Could not start device pairing ({status}).", { status: response.status })),
+        );
       }
       const sessionId = asString(body["sessionId"]);
       const nonce = asString(body["nonce"]);
@@ -227,7 +235,7 @@ export function createOAuthApi(baseUrl = "", fetcher: FetchLike = fetch): OAuthA
       const hostId = asString(body["hostId"]);
       const fingerprint = asString(body["fingerprint"]);
       if (sessionId === "" || nonce === "" || code === "" || hostId === "" || fingerprint === "") {
-        throw new Error("Authorization server returned an incomplete join challenge.");
+        throw new Error(t("Authorization server returned an incomplete join challenge."));
       }
       return {
         sessionId,
@@ -251,7 +259,9 @@ export function createOAuthApi(baseUrl = "", fetcher: FetchLike = fetch): OAuthA
       });
       if (!response.ok) {
         const body = await readJson(response);
-        throw new Error(errorMessageFrom(body, `Could not confirm join code (${response.status}).`));
+        throw new Error(
+          errorMessageFrom(body, t("Could not confirm join code ({status}).", { status: response.status })),
+        );
       }
     },
 
@@ -262,7 +272,9 @@ export function createOAuthApi(baseUrl = "", fetcher: FetchLike = fetch): OAuthA
       });
       const body = await readJson(response);
       if (!response.ok || !isJsonObject(body)) {
-        throw new Error(errorMessageFrom(body, `Could not read authorization status (${response.status}).`));
+        throw new Error(
+          errorMessageFrom(body, t("Could not read authorization status ({status}).", { status: response.status })),
+        );
       }
       const status = body["status"];
       if (
@@ -272,7 +284,7 @@ export function createOAuthApi(baseUrl = "", fetcher: FetchLike = fetch): OAuthA
         status !== "expired" &&
         status !== "error"
       ) {
-        throw new Error("Authorization server returned an unknown session status.");
+        throw new Error(t("Authorization server returned an unknown session status."));
       }
       const redirectUrl = typeof body["redirectUrl"] === "string" ? body["redirectUrl"] : undefined;
       const error = typeof body["error"] === "string" ? body["error"] : undefined;
@@ -289,7 +301,9 @@ export function createOAuthApi(baseUrl = "", fetcher: FetchLike = fetch): OAuthA
       });
       const body = await readJson(response);
       if (!response.ok || !isJsonObject(body) || typeof body["redirectUrl"] !== "string") {
-        throw new Error(errorMessageFrom(body, `Could not deny authorization (${response.status}).`));
+        throw new Error(
+          errorMessageFrom(body, t("Could not deny authorization ({status}).", { status: response.status })),
+        );
       }
       return { redirectUrl: body["redirectUrl"] };
     },
@@ -345,7 +359,7 @@ export async function pollAuthorizeStatus(
     if (signal.aborted) throw abortError();
     const result = await api.status(sessionId, signal);
     if (result.status !== "pending") return result;
-    if (Date.now() >= deadline) return { status: "expired", error: "Authorization timed out. Try again." };
+    if (Date.now() >= deadline) return { status: "expired", error: t("Authorization timed out. Try again.") };
     await waitAbortable(intervalMs, signal);
     return step();
   };
@@ -373,7 +387,7 @@ async function writeApprovalOnce(calls: DocCalls, target: OwnJoin, signal: Abort
   const approval = await calls.get(MESH_APPROVAL_DOC);
   const before = approvalOutcomeFor(approval.value, target);
   if (before !== undefined && before.kind !== "sent") {
-    throw new Error(before.kind === "refused" ? before.reason : "This join request already ended.");
+    throw new Error(before.kind === "refused" ? before.reason : t("This join request already ended."));
   }
   if (before !== undefined) return;
   try {
@@ -413,7 +427,7 @@ export async function approveViaConnectedHost(
     [MESH_OFFER_DOC],
     async () => offerFor((await calls.get(MESH_OFFER_DOC)).value, request),
     OFFER_ANSWER_MS,
-    "This host did not open a mesh invite. Update doriface-host or paste an invite manually.",
+    t("This host did not open a mesh invite. Update doriface-host or paste an invite manually."),
   );
   answered.catch(() => undefined);
   await askOnce(
@@ -426,7 +440,7 @@ export async function approveViaConnectedHost(
   );
   const offer = await withAbort(answered, signal);
   if (offer.phase === "failed") throw new Error(offer.reason);
-  if (offer.phase !== "ready") throw new Error("The mesh invite ended before authorization could finish.");
+  if (offer.phase !== "ready") throw new Error(t("The mesh invite ended before authorization could finish."));
 
   onStage?.("dial");
   const dial = await api.dial(
@@ -461,7 +475,7 @@ export async function approveViaConnectedHost(
         return pendingIn(status.value, solo.value).find((held) => matchesPendingJoin(held, target));
       },
       APPROVE_MS,
-      "The host did not show this authorization join request in time.",
+      t("The host did not show this authorization join request in time."),
     ),
     signal,
   );
@@ -474,13 +488,13 @@ export async function approveViaConnectedHost(
         return after === undefined || after.kind === "sent" ? undefined : after;
       },
       APPROVE_MS,
-      "The host did not confirm the mesh approval in time.",
+      t("The host did not confirm the mesh approval in time."),
     ),
     signal,
   );
   if (outcome.kind !== "taken") {
     throw new Error(
-      outcome.kind === "refused" ? outcome.reason : "The join request expired before the host approved it.",
+      outcome.kind === "refused" ? outcome.reason : t("The join request expired before the host approved it."),
     );
   }
 

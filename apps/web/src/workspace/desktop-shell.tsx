@@ -1,5 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import { cn, IconButton, Menu, MenuItem, NeedsYouPill, useToastManager, type WorkspaceTab } from "@doriface/ui";
+import { cn, IconButton, Menu, MenuItem, NeedsYouPill, useT, useToastManager, type WorkspaceTab } from "@doriface/ui";
 import { Columns2, PanelLeft, PanelRight, Rows2 } from "lucide-react";
 import { registerChangesTab } from "../changes/register.tsx";
 import { FILES_TAB } from "../files/files-tab.tsx";
@@ -124,6 +124,7 @@ export function DesktopShell(props: DesktopShellProps) {
     onPalette,
     onSession,
   } = props;
+  const t = useT();
   const toasts = useToastManager();
   const [sidebar, setSidebar] = useSidebarShown();
   const [{ rail }, setSidebarSize] = useSidebarSize();
@@ -268,7 +269,7 @@ export function DesktopShell(props: DesktopShellProps) {
     },
     onOpenBrowser: () => {
       if (desktopBrowser() === null) return false;
-      void layout.openPanel(BROWSER_MOD, "Browser", { url: "" });
+      void layout.openPanel(BROWSER_MOD, t("Browser"), { url: "" });
       return true;
     },
     // The session in view, as the tab bar's mic acts on it; none in view (or its machine offline) leaves the key alone.
@@ -324,7 +325,7 @@ export function DesktopShell(props: DesktopShellProps) {
     <Menu
       align="end"
       disabled={cannotSplit}
-      trigger={<IconButton label="Split pane" icon={<Columns2 />} disabled={cannotSplit} />}
+      trigger={<IconButton label={t("Split pane")} icon={<Columns2 />} disabled={cannotSplit} />}
     >
       <MenuItem
         icon={<Columns2 />}
@@ -332,7 +333,7 @@ export function DesktopShell(props: DesktopShellProps) {
         disabled={cannotSplit}
         onClick={() => onSplit("row")}
       >
-        Split right
+        {t("Split right")}
       </MenuItem>
       <MenuItem
         icon={<Rows2 />}
@@ -340,20 +341,20 @@ export function DesktopShell(props: DesktopShellProps) {
         disabled={cannotSplit}
         onClick={() => onSplit("column")}
       >
-        Split down
+        {t("Split down")}
       </MenuItem>
     </Menu>
   ) : (
     <>
       <IconButton
-        label="Split right"
+        label={t("Split right")}
         {...(splitRightKeys === undefined ? {} : { keys: splitRightKeys })}
         icon={<Columns2 />}
         disabled={cannotSplit}
         onClick={() => onSplit("row")}
       />
       <IconButton
-        label="Split down"
+        label={t("Split down")}
         {...(splitDownKeys === undefined ? {} : { keys: splitDownKeys })}
         icon={<Rows2 />}
         disabled={cannotSplit}
@@ -370,7 +371,7 @@ export function DesktopShell(props: DesktopShellProps) {
   const toggleExpanded = medium ? drawer : sidebar;
   const sidebarToggle = (
     <IconButton
-      label={toggleExpanded ? "Hide sidebar" : "Show sidebar"}
+      label={toggleExpanded ? t("Hide sidebar") : t("Show sidebar")}
       aria-expanded={toggleExpanded}
       {...(sidebarKeys === undefined ? {} : { keys: sidebarKeys })}
       icon={<PanelLeft />}
@@ -495,7 +496,7 @@ export function DesktopShell(props: DesktopShellProps) {
                 void layout.pinTab(key, pinned).catch((cause: unknown) =>
                   toasts.add({
                     type: "error",
-                    title: pinned ? "The tab was not pinned" : "The tab was not unpinned",
+                    title: pinned ? t("The tab was not pinned") : t("The tab was not unpinned"),
                     description: cause instanceof Error ? cause.message : String(cause),
                   }),
                 )
@@ -544,7 +545,7 @@ export function DesktopShell(props: DesktopShellProps) {
                   {needsYou === null ? null : divider}
                   {inspector === null ? null : (
                     <IconButton
-                      label={inspectorOpen ? "Hide inspector" : "Show inspector"}
+                      label={inspectorOpen ? t("Hide inspector") : t("Show inspector")}
                       aria-expanded={inspectorOpen}
                       {...(inspectorKeys === undefined ? {} : { keys: inspectorKeys })}
                       icon={<PanelRight />}
@@ -564,7 +565,7 @@ export function DesktopShell(props: DesktopShellProps) {
               {layout.tabs.length > 0 ? null : nothingOpen ? (
                 <NoTerminal onNew={onNew} />
               ) : (
-                <QuietBusy label="Restoring your tabs" text="Restoring your tabs…" className="flex-1" />
+                <QuietBusy label={t("Restoring your tabs")} text={t("Restoring your tabs…")} className="flex-1" />
               )}
               <div className="flex min-h-0 min-w-0 flex-1">
                 <SplitPanes

@@ -1,4 +1,4 @@
-import { Input, cn } from "@doriface/ui";
+import { Input, cn, useT } from "@doriface/ui";
 import { ChevronRight, Search } from "lucide-react";
 import { useId, type ComponentProps, type ReactNode } from "react";
 
@@ -107,6 +107,7 @@ export function Subgroup({
  * section on show where the row is part of a navigation.
  */
 export function LinkRow({
+  id,
   title,
   detail,
   value,
@@ -117,6 +118,7 @@ export function LinkRow({
   disabled = false,
   onClick,
 }: {
+  readonly id?: string;
   readonly title: string;
   readonly detail?: ReactNode;
   readonly value?: string;
@@ -130,6 +132,7 @@ export function LinkRow({
 }) {
   return (
     <button
+      id={id}
       type="button"
       data-list-row
       aria-current={current ? "page" : undefined}
@@ -193,6 +196,7 @@ export function SearchRow({
   readonly className?: string;
 } & Omit<ComponentProps<typeof Input>, "id" | "type" | "value" | "onValueChange" | "placeholder" | "className">) {
   const id = useId();
+  const tr = useT();
   return (
     <div
       className={cn(
@@ -205,7 +209,8 @@ export function SearchRow({
         htmlFor={id}
         className="shrink-0 text-(length:--settings-row-title) leading-[1.375rem] text-muted-foreground"
       >
-        Search<span className="sr-only"> {name}</span>
+        {tr("Search")}
+        <span className="sr-only"> {name}</span>
       </label>
       <Input
         {...field}

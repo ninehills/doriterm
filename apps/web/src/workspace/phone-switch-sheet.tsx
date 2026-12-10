@@ -1,4 +1,14 @@
-import { AgentRow, Button, IconButton, SegmentedControl, Sheet, type SheetProps, SidebarSection } from "@doriface/ui";
+import {
+  AgentRow,
+  Button,
+  IconButton,
+  SegmentedControl,
+  Sheet,
+  type SheetProps,
+  SidebarSection,
+  t,
+  useT,
+} from "@doriface/ui";
 import { Plus, X } from "lucide-react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { type ListedSpace, type Session, spaceOfAddress, toAgent } from "./model.ts";
@@ -44,7 +54,12 @@ function tabRows(
             onSelect={onPick}
           />
         </div>
-        <IconButton label={`Close ${closes}`} icon={<X />} size="md" onClick={() => onClose(shown.address)} />
+        <IconButton
+          label={t("Close {title}", { title: closes })}
+          icon={<X />}
+          size="md"
+          onClick={() => onClose(shown.address)}
+        />
       </div>
     );
   });
@@ -53,7 +68,7 @@ function tabRows(
 function needsLabel(count: number): ReactNode {
   return (
     <>
-      Needs you
+      {t("Needs you")}
       {count === 0 ? null : (
         <span data-numeric className="font-semibold text-status-blocked-text">
           {count}
@@ -71,6 +86,7 @@ function SwitchList(props: {
   readonly onNewInSpace: (key: string) => void;
   readonly onCloseTab: (address: string) => void;
 }) {
+  const tr = useT();
   const { active, onPick, onNewInSpace, onCloseTab } = props;
   const terminals = useShown(props.terminals);
   // The layout documents' spaces, as the sidebar lists them (#404).
@@ -84,7 +100,7 @@ function SwitchList(props: {
       ? []
       : [{ value: "space" as const, label: <span className="max-w-[9rem] truncate">{here.name}</span> }]),
     { value: "needs" as const, label: needsLabel(needs) },
-    { value: "all" as const, label: "All spaces" },
+    { value: "all" as const, label: tr("All spaces") },
   ];
   const sections = spaces.flatMap((space) => {
     const rows = tabRows(space, terminals, active, shown === "needs", now, onPick, onCloseTab);
@@ -104,7 +120,7 @@ function SwitchList(props: {
                 onClick={() => onNewInSpace(space.id)}
               >
                 <Plus aria-hidden />
-                New tab
+                {tr("New tab")}
               </Button>
             ) : null}
           </SidebarSection>,
@@ -112,20 +128,26 @@ function SwitchList(props: {
   });
   return (
     <div className="flex flex-col gap-3">
-      <SegmentedControl label="Show" options={options} value={shown} onValueChange={setShown} className="flex w-full" />
+      <SegmentedControl
+        label={tr("Show")}
+        options={options}
+        value={shown}
+        onValueChange={setShown}
+        className="flex w-full"
+      />
       {shown === "space" && here !== undefined ? (
         <section aria-label={here.name} className="flex flex-col">
           {tabRows(here, terminals, active, false, now, onPick, onCloseTab)}
         </section>
       ) : sections.length === 0 ? (
-        <p className="px-2 py-6 text-center text-sm text-muted-foreground">Nothing needs you right now.</p>
+        <p className="px-2 py-6 text-center text-sm text-muted-foreground">{tr("Nothing needs you right now.")}</p>
       ) : (
         <div className="flex flex-col gap-4">{sections}</div>
       )}
       {here === undefined ? null : (
         <Button variant="secondary" className="h-11 w-full gap-2" onClick={() => onNewInSpace(here.id)}>
           <Plus aria-hidden />
-          <span className="min-w-0 truncate">{`New tab in ${here.name}`}</span>
+          <span className="min-w-0 truncate">{tr("New tab in {name}", { name: here.name })}</span>
         </Button>
       )}
     </div>
@@ -150,10 +172,11 @@ export function SwitchSheet(props: {
   /** Where the focus goes as the sheet closes, when its trigger is not on screen (SheetProps). */
   readonly finalFocus?: SheetProps["finalFocus"];
 }) {
+  const tr = useT();
   const { terminals, active, open, onOpenChange, onOpen, onNewInSpace, onCloseTab, trigger, finalFocus } = props;
   return (
     <Sheet
-      title="Switch"
+      title={tr("Switch")}
       side="bottom"
       open={open}
       onOpenChange={onOpenChange}

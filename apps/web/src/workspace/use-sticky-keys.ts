@@ -1,4 +1,4 @@
-import { useToastManager } from "@doriface/ui";
+import { t, useToastManager } from "@doriface/ui";
 import { type RefObject, useState } from "react";
 import { applyModifiers, type HostPlatform, keySequence, MODIFIERS } from "../terminal/keys.ts";
 import type { TerminalPort } from "../terminal/terminal-port.ts";
@@ -35,7 +35,7 @@ export function useStickyKeys(port: RefObject<TerminalPort | null>, host: HostPl
       .then(() => readClipboard(navigator.clipboard))
       .then(
         (read) => ("files" in read ? port.current?.pasteFiles(read.files) : port.current?.paste(read.text)),
-        () => toasts.add({ type: "warning", title: "Paste needs access to the clipboard" }),
+        () => toasts.add({ type: "warning", title: t("Paste needs access to the clipboard") }),
       );
   };
   const transform = (data: string): string => {

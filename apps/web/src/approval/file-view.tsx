@@ -1,5 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import { Button, Dialog } from "@doriface/ui";
+import { Button, Dialog, useT } from "@doriface/ui";
 import { useEffect, useState } from "react";
 
 /** How much of a named file the card shows: enough to see what an edit or a plan touches, not a whole log. */
@@ -33,6 +33,7 @@ export function FileView({
   readonly path: string;
   readonly onClose: () => void;
 }) {
+  const t = useT();
   const [read, setRead] = useState<Read>({ kind: "reading" });
   useEffect(() => {
     let live = true;
@@ -56,14 +57,14 @@ export function FileView({
       className="w-[min(48rem,calc(100%-2rem))]"
       actions={
         <Button variant="secondary" onClick={onClose}>
-          Close
+          {t("Close")}
         </Button>
       }
     >
       {read.kind === "reading" ? (
-        <p className="text-prose text-muted-foreground">Reading…</p>
+        <p className="text-prose text-muted-foreground">{t("Reading…")}</p>
       ) : read.kind === "failed" ? (
-        <p className="text-prose text-muted-foreground">Could not read it: {read.reason}</p>
+        <p className="text-prose text-muted-foreground">{t("Could not read it: {reason}", { reason: read.reason })}</p>
       ) : (
         <>
           <pre className="m-0 max-h-[60dvh] overflow-auto rounded-md bg-raised p-2.5 font-mono text-xs whitespace-pre text-foreground">
@@ -71,7 +72,7 @@ export function FileView({
           </pre>
           {read.more ? (
             <p className="mt-2 text-xs text-muted-foreground">
-              The first {SHOWN_LINES} lines; the rest is in the file.
+              {t("The first {count} lines; the rest is in the file.", { count: SHOWN_LINES })}
             </p>
           ) : null}
         </>

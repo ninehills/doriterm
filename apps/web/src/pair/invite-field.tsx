@@ -1,4 +1,4 @@
-import { Button, Field, Input, Notice } from "@doriface/ui";
+import { Button, Field, Input, Notice, useT } from "@doriface/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { connectionStore } from "../connection/store.ts";
@@ -19,6 +19,7 @@ import { trackOnboardingStep } from "../telemetry/track.ts";
  * flow there.
  */
 export function InviteField({ onOffer }: { readonly onOffer?: (offer: PairingOffer) => void }) {
+  const t = useT();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -41,11 +42,11 @@ export function InviteField({ onOffer }: { readonly onOffer?: (offer: PairingOff
     try {
       const hash = candidate.indexOf("#");
       const code = normalizeCode(candidate);
-      if (hash === -1 && code === null) throw new Error("Paste an invite link or enter its 8-character code.");
+      if (hash === -1 && code === null) throw new Error(t("Paste an invite link or enter its 8-character code."));
       const parsed = hash >= 0 ? parsePairingFragment(candidate.slice(hash)) : await lookups.offer(code ?? "");
       if (!parsed.ok) throw new Error(parsed.reason);
       // Checked before any handshake, so this app's own invite for another machine is not spent by pasting it back.
-      if (isOwnInvite(parsed.offer.hostId, connectionStore.settings)) throw new Error(OWN_INVITE);
+      if (isOwnInvite(parsed.offer.hostId, connectionStore.settings)) throw new Error(t(OWN_INVITE));
       showOffer(candidate, hash < 0 ? { ...parsed.offer, target: "mesh" } : parsed.offer);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -56,8 +57,10 @@ export function InviteField({ onOffer }: { readonly onOffer?: (offer: PairingOff
   return (
     <div className="flex flex-col gap-5">
       {!online ? (
-        <Notice title="You are offline" tone="warning">
-          <span id="join-needs-network">Joining a mesh needs a network. Reconnect, then open or paste an invite.</span>
+        <Notice title={t("You are offline")} tone="warning">
+          <span id="join-needs-network">
+            {t("Joining a mesh needs a network. Reconnect, then open or paste an invite.")}
+          </span>
         </Notice>
       ) : null}
       <Button
@@ -70,7 +73,7 @@ export function InviteField({ onOffer }: { readonly onOffer?: (offer: PairingOff
           )
         }
       >
-        Paste invite
+        {t("Paste invite")}
       </Button>
       <form
         className="flex flex-col gap-5"
@@ -79,11 +82,11 @@ export function InviteField({ onOffer }: { readonly onOffer?: (offer: PairingOff
           void apply(text);
         }}
       >
-        <Field label="Invite link or code" htmlFor="mesh-invite" error={error}>
+        <Field label={t("Invite link or code")} htmlFor="mesh-invite" error={error}>
           <Input
             id="mesh-invite"
             className="min-h-11"
-            placeholder="Paste invite link or 8-character code"
+            placeholder={t("Paste invite link or 8-character code")}
             value={text}
             onFocus={() => {
               if (entered.current) return;
@@ -107,7 +110,7 @@ export function InviteField({ onOffer }: { readonly onOffer?: (offer: PairingOff
           disabled={!online || text.trim() === ""}
           aria-describedby={online ? undefined : "join-needs-network"}
         >
-          Continue
+          {t("Continue")}
         </Button>
       </form>
       <ScanButton

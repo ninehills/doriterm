@@ -1,4 +1,4 @@
-import { Button, EmptyState } from "@doriface/ui";
+import { Button, EmptyState, useT } from "@doriface/ui";
 import { SquareTerminal } from "lucide-react";
 
 export interface PhoneEmptyProps {
@@ -9,17 +9,18 @@ export interface PhoneEmptyProps {
 
 /** The phone's list with no terminal: what is missing and the two ways forward. */
 export function PhoneEmpty({ host, onNew, onConnect }: PhoneEmptyProps) {
+  const t = useT();
   return (
     <EmptyState
       icon={<SquareTerminal aria-hidden />}
-      title="No terminals yet"
-      description={`Start a shell on ${host}, or connect a device to reach its terminals here.`}
+      title={t("No terminals yet")}
+      description={t("Start a shell on {host}, or connect a device to reach its terminals here.", { host })}
       actions={
         <>
           <Button variant="primary" onClick={onNew}>
-            New terminal
+            {t("New terminal")}
           </Button>
-          <Button onClick={onConnect}>Connect a device</Button>
+          <Button onClick={onConnect}>{t("Connect a device")}</Button>
         </>
       }
     />

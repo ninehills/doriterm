@@ -81,6 +81,32 @@ describe("a notification's text (#1908)", () => {
     expect(title).toBe("claudeedoc@build-box");
     expect(body.split("\n")[1]).toBe("“line one line two[31m”");
   });
+
+  test("returns natural Chinese sentences and phrases when locale is zh-CN", () => {
+    expect(noticeText("input", undefined, "zh-CN")).toEqual({
+      title: "Doriterm",
+      body: "有代理正在等待你的输入。",
+    });
+    expect(noticeText("permission", {}, "zh-CN")).toEqual({
+      title: "Doriterm",
+      body: "有代理正在请求权限。",
+    });
+    expect(noticeText("done", undefined, "zh-CN").body).toBe("有代理已完成本轮任务。");
+    expect(noticeText("error", undefined, "zh-CN").body).toBe("有代理因错误而停止。");
+    expect(noticeText("test", undefined, "zh-CN").body).toBe("来自此主机的通知工作正常。");
+
+    expect(noticeText("input", CONTEXT, "zh-CN")).toEqual({
+      title: "claude-code@build-box",
+      body: "api-server · migrations — 等待你的输入\n“Apply the migration to the staging database?”",
+    });
+    expect(noticeText("permission", WHERE, "zh-CN").body).toBe("api-server · migrations — 请求权限");
+    expect(noticeText("done", WHERE, "zh-CN").body).toBe("api-server · migrations — 已完成本轮任务");
+    expect(noticeText("error", WHERE, "zh-CN").body).toBe("api-server · migrations — 因错误而停止");
+    expect(noticeText("test", { machine: "build-box" }, "zh-CN")).toEqual({
+      title: "build-box",
+      body: "通知工作正常",
+    });
+  });
 });
 
 describe("what the host names about a terminal (#1908)", () => {

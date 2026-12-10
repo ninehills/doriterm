@@ -1,4 +1,4 @@
-import { Button } from "@doriface/ui";
+import { Button, useT } from "@doriface/ui";
 import { useRef, useState } from "react";
 import { copyText, type CopyOutcome } from "./copy-text.ts";
 import { crashDetails } from "./crash-details.ts";
@@ -14,8 +14,13 @@ export interface CopyDetailsProps {
  * open with their text selected, so a long press or Ctrl+C still gets them.
  */
 export function CopyDetails({ error, size = "md" }: CopyDetailsProps) {
+  const t = useT();
   const [details] = useState(() =>
-    crashDetails(error, { route: location.pathname, userAgent: navigator.userAgent, at: new Date() }),
+    crashDetails(error, {
+      route: typeof location === "undefined" ? "/" : location.pathname,
+      userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent,
+      at: new Date(),
+    }),
   );
   const [copied, setCopied] = useState<CopyOutcome | null>(null);
   const [open, setOpen] = useState(false);
@@ -37,14 +42,14 @@ export function CopyDetails({ error, size = "md" }: CopyDetailsProps) {
           size={size}
           onClick={() => void copyText(details, navigator.clipboard ?? undefined, select).then(setCopied)}
         >
-          {copied === "copied" ? "Copied" : "Copy details"}
+          {copied === "copied" ? t("Copied") : t("Copy details")}
         </Button>
       </div>
       {copied === "selected" ? (
-        <p className="text-prose text-muted-foreground">Copying was refused: the details are selected below.</p>
+        <p className="text-prose text-muted-foreground">{t("Copying was refused: the details are selected below.")}</p>
       ) : null}
       <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="text-sm">
-        <summary className="cursor-pointer text-muted-foreground">Details</summary>
+        <summary className="cursor-pointer text-muted-foreground">{t("Details")}</summary>
         <pre
           ref={block}
           className="mt-2 max-h-64 overflow-auto rounded-md bg-raised p-3 font-mono text-xs whitespace-pre-wrap select-text"

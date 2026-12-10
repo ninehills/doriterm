@@ -1,5 +1,5 @@
 import type { MachineView, SkillUpdate } from "@doriface/protocol";
-import { useToastManager } from "@doriface/ui";
+import { t, useToastManager } from "@doriface/ui";
 import { useEffect } from "react";
 import { skillLabel } from "../settings/agent-skill.ts";
 import { guardedLocalStorage, type StorageLike } from "../storage/guarded.ts";
@@ -15,27 +15,33 @@ export interface SkillNotice {
 }
 
 const where = (entries: readonly { readonly skill: string; readonly dir: string }[]): string =>
-  entries.map(({ skill, dir }) => `${skillLabel(skill)} in ${dir}`).join(", ");
+  entries.map(({ skill, dir }) => t("{skill} in {dir}", { skill: skillLabel(skill), dir })).join(", ");
 
 /**
  * What a toast says about one host's skill update: what it updated, and what it left as it was and why. A warning when
  * anything was left, so a person who changed a skill by hand learns that update passed it by.
  */
 export function skillNotice(update: SkillUpdate, machine: string | null): SkillNotice {
-  const on = machine === null ? "" : ` on ${machine}`;
   const edited = update.kept.filter((entry) => entry.kept === "edited");
   const unmanaged = update.kept.filter((entry) => entry.kept === "unmanaged");
   const lines = [
-    update.updated.length === 0 ? [] : [`Updated: ${where(update.updated)}.`],
-    edited.length === 0 ? [] : [`Not updated, since you changed it: ${where(edited)}.`],
-    unmanaged.length === 0 ? [] : [`Not updated, since Doriterm did not install it: ${where(unmanaged)}.`],
+    update.updated.length === 0 ? [] : [t("Updated: {where}.", { where: where(update.updated) })],
+    edited.length === 0 ? [] : [t("Not updated, since you changed it: {where}.", { where: where(edited) })],
+    unmanaged.length === 0
+      ? []
+      : [t("Not updated, since Doriterm did not install it: {where}.", { where: where(unmanaged) })],
   ].flat();
+  const title =
+    update.updated.length === 0
+      ? machine === null
+        ? t("Agent skills not updated to v{version}", { version: update.version })
+        : t("Agent skills on {machine} not updated to v{version}", { machine, version: update.version })
+      : machine === null
+        ? t("Agent skills updated to v{version}", { version: update.version })
+        : t("Agent skills on {machine} updated to v{version}", { machine, version: update.version });
   return {
     type: update.kept.length === 0 ? "success" : "warning",
-    title:
-      update.updated.length === 0
-        ? `Agent skills${on} not updated to v${update.version}`
-        : `Agent skills${on} updated to v${update.version}`,
+    title,
     description: lines.join(" "),
   };
 }

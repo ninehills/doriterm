@@ -1,4 +1,4 @@
-import { Button, Dialog } from "@doriface/ui";
+import { Button, Dialog, useT } from "@doriface/ui";
 import type { DesktopPairAnswer, PairOfferRequest } from "../desktop/pair-bridge.ts";
 import { AgentInvite, usePairOffer } from "./agent-invite.tsx";
 
@@ -15,6 +15,7 @@ export interface McpConnectDialogProps {
  * client is one more paired device.
  */
 export function McpConnectDialog({ open, onClose, pair }: McpConnectDialogProps) {
+  const tr = useT();
   const offer = usePairOffer(pair, open);
   const { view, again } = offer;
   const close = (): void => {
@@ -28,21 +29,23 @@ export function McpConnectDialog({ open, onClose, pair }: McpConnectDialogProps)
       onOpenChange={(next) => {
         if (!next) close();
       }}
-      title={view.kind === "paired" ? "The client is paired" : "Connect an MCP client"}
+      title={view.kind === "paired" ? tr("The client is paired") : tr("Connect an MCP client")}
       description={
         view.kind === "paired"
           ? undefined
-          : "It pairs like a phone and gets what a paired device gets on this computer: it can read and type into your terminals, run commands and write files."
+          : tr(
+              "It pairs like a phone and gets what a paired device gets on this computer: it can read and type into your terminals, run commands and write files.",
+            )
       }
       className="w-[min(30rem,calc(100%-2rem))]"
       actions={
         <>
           <Button variant={view.kind === "paired" ? "primary" : "ghost"} onClick={close}>
-            {view.kind === "paired" ? "Done" : "Close"}
+            {view.kind === "paired" ? tr("Done") : tr("Close")}
           </Button>
           {retry ? (
             <Button variant="primary" onClick={again}>
-              Open a new invite
+              {tr("Open a new invite")}
             </Button>
           ) : null}
         </>

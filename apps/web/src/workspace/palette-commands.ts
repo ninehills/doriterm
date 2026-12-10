@@ -1,11 +1,10 @@
 import type { Terminal } from "@doriface/protocol";
-import type { Command } from "@doriface/ui";
+import { statusRank, t, type Command } from "@doriface/ui";
 import { ACTION_BY_ID } from "../keys/actions.ts";
 import type { Keymap } from "../keys/defaults.ts";
 import { triggersFor } from "../keys/keymap.ts";
 import { triggerKeys, type Platform } from "../keys/trigger.ts";
 import type { SectionId } from "../settings/settings-sections.tsx";
-import { statusRank } from "@doriface/ui";
 import { agentStatus } from "./attention.ts";
 import { type ListedSpace, machineOf, spaceOfAddress, terminalTitle } from "./model.ts";
 import { jumpOf } from "./palette-jumps.ts";
@@ -40,7 +39,8 @@ export type PaletteChoice =
   | { readonly kind: "space"; readonly key: string };
 
 function command(source: PaletteSource, { id, unavailable }: ShellAction, group: string): Command {
-  const label = ACTION_BY_ID.get(id)?.label ?? id;
+  const rawLabel = ACTION_BY_ID.get(id)?.label;
+  const label = rawLabel === undefined ? id : t(rawLabel);
   const [trigger] = triggersFor(source.keymap, id);
   const row: Command = { id, label, group };
   if (trigger !== undefined) Object.assign(row, { keys: triggerKeys(trigger, source.platform) });
@@ -49,6 +49,10 @@ function command(source: PaletteSource, { id, unavailable }: ShellAction, group:
 
 /** Agents (live terminals with their state), then Actions, Hosts and General, as DESIGN.md brief (c) lists them. */
 export function paletteCommands(source: PaletteSource): Command[] {
+  const agentsGroup = t("Agents");
+  const actionsGroup = t("Actions");
+  const hostsGroup = t("Hosts");
+  const generalGroup = t("General");
   const agents = source.terminals
     .filter((terminal) => terminal.state === "live")
     // The palette leads with the agent that needs you, in the sidebar sections' order.
@@ -59,7 +63,7 @@ export function paletteCommands(source: PaletteSource): Command[] {
       const row: Command = {
         id,
         label: terminalTitle(terminal),
-        group: "Agents",
+        group: agentsGroup,
         status: agentStatus(terminal),
         where: agentWhere(terminal, source.host, source.spaceOf?.(terminal.address)),
       };
@@ -68,9 +72,11 @@ export function paletteCommands(source: PaletteSource): Command[] {
   return [
     ...(source.files ?? []),
     ...agents,
-    ...source.actions.filter((action) => !GENERAL.has(action.id)).map((action) => command(source, action, "Actions")),
-    { id: `${HOST}${source.host}`, label: source.host, group: "Hosts", hint: source.route },
-    ...source.actions.filter((action) => GENERAL.has(action.id)).map((action) => command(source, action, "General")),
+    ...source.actions
+      .filter((action) => !GENERAL.has(action.id))
+      .map((action) => command(source, action, actionsGroup)),
+    { id: `${HOST}${source.host}`, label: source.host, group: hostsGroup, hint: source.route },
+    ...source.actions.filter((action) => GENERAL.has(action.id)).map((action) => command(source, action, generalGroup)),
     ...(source.jumps ?? []),
   ];
 }

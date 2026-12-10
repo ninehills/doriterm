@@ -1,4 +1,4 @@
-import { Button, Dialog } from "@doriface/ui";
+import { Button, Dialog, useT } from "@doriface/ui";
 import type { PendingPaste } from "./use-behaviors.ts";
 
 export interface PasteDialogProps {
@@ -9,6 +9,7 @@ export interface PasteDialogProps {
 
 /** clipboard-paste-protection: several lines without bracketed paste would run as commands. */
 export function PasteDialog({ paste, onPaste, onCancel }: PasteDialogProps) {
+  const t = useT();
   const lines = paste === null ? 0 : paste.text.split(/\r?\n/).length;
   return (
     <Dialog
@@ -16,15 +17,15 @@ export function PasteDialog({ paste, onPaste, onCancel }: PasteDialogProps) {
       onOpenChange={(open) => {
         if (!open) onCancel();
       }}
-      title={`Paste ${lines} lines?`}
-      description="The program is not in bracketed paste mode, so each line may run as a command."
+      title={t("Paste {lines} lines?", { lines })}
+      description={t("The program is not in bracketed paste mode, so each line may run as a command.")}
       actions={
         <>
           <Button variant="ghost" onClick={onCancel}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button variant="primary" onClick={() => paste !== null && onPaste(paste.text)}>
-            Paste
+            {t("Paste")}
           </Button>
         </>
       }

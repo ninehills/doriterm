@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { AGENTS, OMO_MCP_FILE, agentPrompt, agentSnippet } from "./agent-snippets.ts";
+import { AGENTS, agentPrompt, agentSnippet } from "./agent-snippets.ts";
 
 const hostId = "h4xq9k2m";
 const link = "doriface://pair#p=abc123";
 
-test("the agents set up by hand, in order: Claude Code, Codex, Cursor, then any other", () => {
+test("the agents set up by hand, in order: Claude Code, Codex, Cursor, then any other (without OmO)", () => {
   expect(AGENTS).toEqual(["claude-code", "codex", "cursor", "other"]);
 });
 
@@ -30,18 +30,14 @@ test("each by-hand snippet is what that agent reads", () => {
   ]);
 });
 
-test("the prompt installs without a service, pairs once with the link and adds the server by host id", () => {
-  expect(agentPrompt(link, hostId)).toBe(
+test("the prompt installs without a service, pairs once with the link and adds the server by host id (no OmO)", () => {
+  const prompt = agentPrompt(link, hostId);
+  expect(prompt).toBe(
     "Connect yourself to my Doriterm. Run these in a terminal on this computer:\n" +
       "1. If doriface-host is not installed: curl -fsSL https://dori.ninehills.tech | sh -s -- --no-service --no-pair\n" +
       `2. Pair this computer once: doriface-host connect '${link}' < /dev/null\n` +
       `3. Add an MCP server named doriterm to your own MCP settings that runs: doriface-host connect --mcp ${hostId}\n` +
       "Then tell me it is connected.",
   );
-});
-
-test("OmO's prompt names OmO's own MCP settings file, and says the rest as any agent's does", () => {
-  const omo = agentPrompt(link, hostId, "omo");
-  expect(omo).toContain(`3. Add an MCP server named doriterm to ${OMO_MCP_FILE} that runs:`);
-  expect(omo.replace(OMO_MCP_FILE, "your own MCP settings")).toBe(agentPrompt(link, hostId));
+  expect(prompt.toLowerCase()).not.toContain("omo");
 });

@@ -1,4 +1,4 @@
-import { IconButton } from "@doriface/ui";
+import { IconButton, useT } from "@doriface/ui";
 import { Rows2 } from "lucide-react";
 
 /**
@@ -6,7 +6,8 @@ import { Rows2 } from "lucide-react";
  * this one; a split tab switches between its two panes at once and this one filling the screen.
  */
 export function SplitButton(props: { readonly split: boolean; readonly full: boolean; readonly onClick: () => void }) {
-  const label = !props.split ? "Split pane" : props.full ? "Show both panes" : "Fill the screen";
+  const t = useT();
+  const label = !props.split ? t("Split pane") : props.full ? t("Show both panes") : t("Fill the screen");
   return (
     <IconButton
       label={label}

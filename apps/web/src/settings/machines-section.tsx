@@ -1,13 +1,15 @@
 import { MachinesListError } from "../workspace/machines-list-error.tsx";
 import type { HcConnection } from "@doriface/client";
 import type { DirectTransport, MachineView, Terminal } from "@doriface/protocol";
-import { Button, Notice, SettingRow, cn } from "@doriface/ui";
+import { Button, Notice, SettingRow, cn, useT } from "@doriface/ui";
 import { Monitor, Plus, Server } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useConnection, useConnectionSettings } from "../connection/store.ts";
 import { desktopBridge } from "../desktop/bridge.ts";
+import { DisconnectMachineButton } from "../mesh/disconnect-machine.tsx";
 import { meshLineHostId } from "../mesh/groups.ts";
 import { useBrowserMembership } from "../mesh/membership-state.ts";
+import { useMeshRevoke } from "../mesh/use-mesh-revoke.ts";
 import { findMeshMember, useMeshStatus } from "../mesh/use-mesh-uplink.ts";
 import { ConnectDeviceSheet } from "../workspace/connect-device-dialog.tsx";
 import { machineCause } from "../workspace/machine-cause.ts";
@@ -43,10 +45,10 @@ function title(icon: ReactNode, name: string) {
   );
 }
 
-function lastSeen(view: MachineView, now: number): string | undefined {
+function lastSeen(view: MachineView, now: number, tr: ReturnType<typeof useT>): string | undefined {
   if (view.state === "connected" || view.since_ms === undefined || view.since_ms === null) return undefined;
   const age = formatAge(view.since_ms, now);
-  return age === "<1m" ? "Last seen just now" : `Last seen ${age} ago`;
+  return age === "<1m" ? tr("Last seen just now") : tr("Last seen {age} ago", { age });
 }
 
 /** States that need the person: they get the attention hue and Try again; connecting is a routine redial. */
@@ -58,6 +60,8 @@ export interface AddedMachineProps {
   readonly onRetry: () => Promise<void>;
   /** Removes it; offered for a machine added by hand, never a mesh member (#2456). */
   readonly onRemove: (machine: string) => Promise<void>;
+  /** Optional signed mesh revoke button for mesh members shown directly in the unified Machines list. */
+  readonly disconnectControl?: ReactNode;
   /** Active peer transport from `doriface-mesh` when reported. */
   readonly transport?: DirectTransport | undefined;
   /** Measured direct RTT in ms from `doriface-mesh` when reported. */
@@ -66,10 +70,20 @@ export interface AddedMachineProps {
   readonly skill?: SkillParts;
 }
 
-export function AddedMachine({ view, now, onRetry, onRemove, transport, directRttMs, skill }: AddedMachineProps) {
+export function AddedMachine({
+  view,
+  now,
+  onRetry,
+  onRemove,
+  disconnectControl,
+  transport,
+  directRttMs,
+  skill,
+}: AddedMachineProps) {
+  const tr = useT();
   const cause = machineCause(view);
-  const seen = lastSeen(view, now);
-  const word = STATE_WORDS[view.state] ?? "Not connected";
+  const seen = lastSeen(view, now, tr);
+  const word = tr(STATE_WORDS[view.state] ?? "Not connected");
   const problem = PROBLEMS.has(view.state);
   const retry = problem && cause?.retryless !== true;
   const remove = removable(view);
@@ -77,6 +91,7 @@ export function AddedMachine({ view, now, onRetry, onRemove, transport, directRt
     view.state === "connected" && transport !== undefined
       ? formatTransportWithRtt(directTransportLabel(transport), directRttMs)
       : undefined;
+  const hasControls = retry || remove || Boolean(skill?.action) || Boolean(disconnectControl);
   return (
     <li>
       <SettingRow
@@ -92,11 +107,11 @@ export function AddedMachine({ view, now, onRetry, onRemove, transport, directRt
           </>
         }
         control={
-          retry || remove || skill?.action ? (
+          hasControls ? (
             <span className="flex flex-wrap justify-end gap-2">
               {skill?.action}
               {retry ? <RetryButton onRetry={onRetry} /> : null}
-              {remove ? <RemoveMachineButton name={view.name} onRemove={onRemove} /> : null}
+              {remove ? <RemoveMachineButton name={view.name} onRemove={onRemove} /> : disconnectControl}
             </span>
           ) : null
         }
@@ -106,11 +121,13 @@ export function AddedMachine({ view, now, onRetry, onRemove, transport, directRt
 }
 
 function MachineRows({ connection, onAdd }: { readonly connection: HcConnection; readonly onAdd: () => void }) {
+  const tr = useT();
   const state = useConnection();
   const settings = useConnectionSettings();
   const ownComputer = desktopBridge() !== null && settings.mode === "loopback";
   const { views, retry, remove, listError } = useMachines(connection, NO_TERMINALS);
   const meshStatus = useMeshStatus(connection);
+  const revoke = useMeshRevoke();
   const roundTrip = useHostRoundTrip(ownComputer ? null : connection);
   const now = useNow();
   const hostPathText =
@@ -119,10 +136,10 @@ function MachineRows({ connection, onAdd }: { readonly connection: HcConnection;
           transportShortLabel(state.path, state.directKind),
           state.path === "direct" ? (state.directRttMs ?? roundTrip) : roundTrip,
         )
-      : "Relay";
+      : tr("Relay");
   return (
     <div className="flex flex-col gap-3">
-      <ul aria-label="Machines" className="flex flex-col divide-y divide-border">
+      <ul aria-label={tr("Machines")} className="flex flex-col divide-y divide-border">
         <AgentSkill connection={connection} machine={undefined} name={connection.hello.core.name}>
           {(skill) => (
             <li>
@@ -132,7 +149,7 @@ function MachineRows({ connection, onAdd }: { readonly connection: HcConnection;
                 title={title(<Monitor aria-hidden />, connection.hello.core.name)}
                 description={
                   <>
-                    {ownComputer ? "This machine" : `Online · ${hostPathText}`}
+                    {ownComputer ? tr("This machine") : `${tr("Online")} · ${hostPathText}`}
                     {skill.line}
                   </>
                 }
@@ -142,20 +159,26 @@ function MachineRows({ connection, onAdd }: { readonly connection: HcConnection;
           )}
         </AgentSkill>
         {views.map((view) => {
-          const member = findMeshMember(meshStatus, view.name, meshLineHostId(view));
+          const machineName = view.name;
+          const member = findMeshMember(meshStatus, machineName, meshLineHostId(view));
+          const disconnectControl =
+            !removable(view) && revoke !== null && member !== undefined ? (
+              <DisconnectMachineButton name={machineName} revoke={revoke} onDone={() => undefined} />
+            ) : null;
           return (
             <AgentSkill
               key={view.id}
               connection={view.state === "connected" ? connection : null}
-              machine={view.name}
-              name={view.name}
+              machine={machineName}
+              name={machineName}
             >
               {(skill) => (
                 <AddedMachine
                   view={view}
                   now={now}
-                  onRetry={() => retry(view.name)}
+                  onRetry={() => retry(machineName)}
                   onRemove={remove}
+                  disconnectControl={disconnectControl}
                   transport={member?.transport}
                   directRttMs={member?.directRttMs}
                   skill={skill}
@@ -169,7 +192,7 @@ function MachineRows({ connection, onAdd }: { readonly connection: HcConnection;
       <div>
         <Button onClick={onAdd}>
           <Plus aria-hidden />
-          Connect a device
+          {tr("Connect a device")}
         </Button>
       </div>
     </div>
@@ -178,6 +201,7 @@ function MachineRows({ connection, onAdd }: { readonly connection: HcConnection;
 
 /** Every machine this host reaches, this one first: its state, and when it was last seen and why when it is offline. */
 export function MachinesSection() {
+  const tr = useT();
   const state = useConnection();
   const mesh = useBrowserMembership();
   const [inviter, setInviter] = useState<HcConnection | null>(null);
@@ -186,10 +210,10 @@ export function MachinesSection() {
   return (
     <>
       {mesh.phase !== "empty" ? (
-        <MembershipMachines />
+        <MembershipMachines onAdd={connection === null ? undefined : () => setInviter(connection)} />
       ) : connection === null ? (
-        <Notice tone="info" title="Not connected">
-          Connect to your host to see its machines.
+        <Notice tone="info" title={tr("Not connected")}>
+          {tr("Connect to your host to see its machines.")}
         </Notice>
       ) : (
         <MachineRows connection={connection} onAdd={() => setInviter(connection)} />

@@ -1,42 +1,42 @@
-import { Button, SettingRow, TechnicalDetails } from "@doriface/ui";
+import { Button, SettingRow, TechnicalDetails, useT } from "@doriface/ui";
 import { Laptop, Monitor, Server } from "lucide-react";
 import type { ReactNode } from "react";
 import { hostFailure } from "../connection/host-failure.ts";
 import { useConnection, useConnectionSettings, type ConnectionState } from "../connection/store.ts";
-import { hostRouteOf } from "./host-route.ts";
-import { PairDeviceOffer } from "./pair-device-offer.tsx";
-import { deviceSummary, type PairedDevicesView } from "./paired-devices.ts";
-import { RevokeDeviceDialog, usePairedDevices } from "./use-paired-devices.tsx";
-import { sessionPathLabel } from "./session-path.ts";
-import { linkFacts } from "./round-trip.ts";
-import { useHostRoundTrip } from "./use-host-round-trip.ts";
 import { desktopBridge } from "../desktop/bridge.ts";
 import { admissionText, useAdmission } from "../mesh/admission.ts";
 import { useBrowserMembership } from "../mesh/membership-state.ts";
+import { hostRouteOf } from "./host-route.ts";
 import { MembershipDeviceSection } from "./membership-device.tsx";
+import { PairDeviceOffer } from "./pair-device-offer.tsx";
+import { deviceSummary, type PairedDevicesView } from "./paired-devices.ts";
+import { linkFacts } from "./round-trip.ts";
+import { sessionPathLabel } from "./session-path.ts";
+import { useHostRoundTrip } from "./use-host-round-trip.ts";
+import { RevokeDeviceDialog, usePairedDevices } from "./use-paired-devices.tsx";
 
-function describe(state: ConnectionState): ReactNode {
+function describe(state: ConnectionState, tr: ReturnType<typeof useT>): ReactNode {
   switch (state.phase) {
     case "open":
       // A session being carried on is not connected: say why the host is not back, once a dial has said (#496).
       if (state.resuming === true)
-        return state.resumeFailure === undefined ? "Reconnecting" : hostFailure(state.resumeFailure);
-      return "Connected";
+        return state.resumeFailure === undefined ? tr("Reconnecting") : hostFailure(state.resumeFailure);
+      return tr("Connected");
     case "connecting":
       // A redial keeps saying why the host is not back, as a session being carried on does (#496, #3084).
-      return state.lastFailure === undefined ? "Connecting" : hostFailure(state.lastFailure);
+      return state.lastFailure === undefined ? tr("Connecting") : hostFailure(state.lastFailure);
     case "failed":
       return (
         <>
           {hostFailure(state.error)}
           {/* The transport's own words (a close code) only behind a disclosure, for a report (#477, #3439). */}
-          <TechnicalDetails details={state.error.message} label="the connection to this host" />
+          <TechnicalDetails details={state.error.message} label={tr("the connection to this host")} />
         </>
       );
     case "host-failed":
       return state.failure.message;
     case "unconfigured":
-      return "Not paired yet";
+      return tr("Not paired yet");
   }
 }
 
@@ -54,18 +54,18 @@ function label(icon: ReactNode, text: string, prefix = "") {
 }
 
 /** What the paired-devices row says above the list: why it is empty, or what revoking does. */
-function devicesDescription(view: PairedDevicesView): string {
+function devicesDescription(view: PairedDevicesView, tr: ReturnType<typeof useT>): string {
   switch (view.kind) {
     case "unsupported":
       return "";
     case "asking":
-      return "Asking this computer's host…";
+      return tr("Asking this computer's host…");
     case "failed":
       return view.reason;
     case "empty":
-      return "No phone or browser is paired with this computer.";
+      return tr("No phone or browser is paired with this computer.");
     case "listed":
-      return "These devices reach this computer's terminals. Revoking one closes its session at once.";
+      return tr("These devices reach this computer's terminals. Revoking one closes its session at once.");
   }
 }
 
@@ -75,6 +75,7 @@ function devicesDescription(view: PairedDevicesView): string {
  * token-guarded loopback, so a member revokes a lost phone from the computer it was paired to, with no terminal.
  */
 function PairedDevicesSection() {
+  const tr = useT();
   const state = useConnection();
   const settings = useConnectionSettings();
   const route = hostRouteOf(settings);
@@ -85,22 +86,26 @@ function PairedDevicesSection() {
   // The host names itself as it answers; that name is kept beside the paired host, so the row still names it once the
   // link drops or the page is loaded again while it is down (#496). The id is only left when no name was ever learned.
   const name = state.phase === "open" ? state.connection.hello.core.name : settings.hostName;
-  const host = name !== "" ? name : settings.mode === "relay" ? settings.hostId || "No host" : settings.loopbackUrl;
+  const host = name !== "" ? name : settings.mode === "relay" ? settings.hostId || tr("No host") : settings.loopbackUrl;
 
   return (
     <>
       <SettingRow
-        title={label(<Monitor aria-hidden />, desktopBridge() === null ? "This browser" : host)}
+        title={label(<Monitor aria-hidden />, desktopBridge() === null ? tr("This browser") : host)}
         description={
-          desktopBridge() !== null ? "This device" : state.phase === "open" ? admissionText(admission) : "Not in a mesh"
+          desktopBridge() !== null
+            ? tr("This device")
+            : state.phase === "open"
+              ? admissionText(admission)
+              : tr("Not in a mesh")
         }
         control={null}
       />
       <SettingRow
-        title={label(<Server aria-hidden />, host, desktopBridge() === null ? "Connected through " : "")}
+        title={label(<Server aria-hidden />, host, desktopBridge() === null ? tr("Connected through ") : "")}
         description={
           <>
-            {describe(state)}
+            {describe(state, tr)}
             {state.phase === "open" ? (
               <span className="block text-muted-foreground">
                 {sessionPathLabel(
@@ -110,7 +115,9 @@ function PairedDevicesSection() {
                   state.directKind,
                 )}
                 {linkFacts(state.connectMs, roundTrip ?? state.directRttMs).map((fact) =>
-                  fact.kind === "connect" ? ` · connected in ${fact.ms} ms` : ` · ${fact.ms} ms round trip`,
+                  fact.kind === "connect"
+                    ? ` · ${tr("connected in {ms} ms", { ms: fact.ms })}`
+                    : ` · ${tr("{ms} ms round trip", { ms: fact.ms })}`,
                 )}
               </span>
             ) : route.label === undefined ? null : (
@@ -122,14 +129,14 @@ function PairedDevicesSection() {
       />
       {/* A connected browser is in its machine's mesh or being added to it; it is not asked to join one (#3069). */}
       {desktopBridge() === null && state.phase !== "open" ? (
-        <Button render={<a href="/join" />}>Join a mesh</Button>
+        <Button render={<a href="/join" />}>{tr("Join a mesh")}</Button>
       ) : null}
       <PairDeviceOffer />
       {view.kind === "unsupported" ? null : (
         <>
           <SettingRow
-            title={label(<Laptop aria-hidden />, "Other devices")}
-            description={devicesDescription(view)}
+            title={label(<Laptop aria-hidden />, tr("Other devices"))}
+            description={devicesDescription(view, tr)}
             control={null}
           />
           {view.kind === "listed"
@@ -138,7 +145,7 @@ function PairedDevicesSection() {
                   key={device.id}
                   title={device.name}
                   description={deviceSummary(device)}
-                  control={<Button onClick={() => paired.ask(device)}>Revoke</Button>}
+                  control={<Button onClick={() => paired.ask(device)}>{tr("Revoke")}</Button>}
                 />
               ))
             : null}

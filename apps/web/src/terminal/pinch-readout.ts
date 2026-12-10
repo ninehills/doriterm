@@ -1,3 +1,4 @@
+import { t } from "@doriface/ui";
 import { useSyncExternalStore } from "react";
 
 /** What a pinch in progress would give a terminal: its size and the grid that size fits. */
@@ -35,4 +36,4 @@ export function usePinchReadout(address: string): PinchReadout | null {
 
 /** The header's words for a readout: "11 pt · 58 × 40 on this phone". */
 export const readoutText = ({ size, cols, rows }: PinchReadout): string =>
-  `${size} pt · ${cols} × ${rows} on this phone`;
+  t("{size} pt · {cols} × {rows} on this phone", { size, cols, rows });

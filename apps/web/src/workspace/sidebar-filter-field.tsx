@@ -1,4 +1,4 @@
-import { cn, fieldLabelClass, IconButton, Input } from "@doriface/ui";
+import { cn, fieldLabelClass, IconButton, Input, useT } from "@doriface/ui";
 import { ListFilter, Search } from "lucide-react";
 import { useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { useActionKeys } from "../keys/use-action-keys.ts";
@@ -49,6 +49,7 @@ export function useSidebarFilter(): SidebarFilterState {
  * Escape clears a query, and on an empty field closes it and gives focus back to the terminal.
  */
 export function SidebarFilterField() {
+  const t = useT();
   const { open, query, asks } = useSidebarFilter();
   const field = useRef<HTMLInputElement>(null);
   const id = useId();
@@ -59,7 +60,7 @@ export function SidebarFilterField() {
   return (
     <div className="mx-2 mb-2 flex shrink-0 flex-col gap-1">
       <label htmlFor={id} className={cn("px-0.5", fieldLabelClass)}>
-        Filter sidebar
+        {t("Filter sidebar")}
       </label>
       <div className="relative">
         <Search
@@ -70,7 +71,7 @@ export function SidebarFilterField() {
           ref={field}
           id={id}
           type="search"
-          placeholder="Filter machines, spaces, agents"
+          placeholder={t("Filter machines, spaces, agents")}
           value={query}
           onChange={(event) => sidebarFilter.type(event.target.value)}
           onKeyDown={(event) => {
@@ -96,11 +97,12 @@ export function SidebarFilterField() {
  * name there ellipsizes only when the row is narrower than it.
  */
 export function FilterButton() {
+  const t = useT();
   const { open } = useSidebarFilter();
   const keys = useActionKeys("layout.filter:sidebar");
   return (
     <IconButton
-      label="Filter sidebar"
+      label={t("Filter sidebar")}
       {...(keys === undefined ? {} : { keys })}
       icon={<ListFilter />}
       onClick={() => (open ? sidebarFilter.close() : sidebarFilter.ask())}

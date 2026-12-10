@@ -1,5 +1,6 @@
 import { base64urlEncode, generateHostIdentity, rawStaticKey } from "@doriface/crypto";
 import { mergeAtDoor, readmitCode, signReadmit, type ReadmitSubject, type Signed, viewOf } from "@doriface/mesh";
+import { t } from "@doriface/ui";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import type { BrowserIdentity } from "../mesh/identity.ts";
 import { DEFAULT_SLOT, slotKeys } from "../mesh/identity-slots.ts";
@@ -44,7 +45,9 @@ async function recoverCard(
     }),
   ).catch(() => {
     throw new Error(
-      "No current holder could open this passkey’s restore data. Ask a member for an invite, and to remove the old device.",
+      t(
+        "No current holder could open this passkey’s restore data. Ask a member for an invite, and to remove the old device.",
+      ),
     );
   });
 }
@@ -59,7 +62,7 @@ export async function readmitAcross(
   ask: (holder: RestoreHolder) => Promise<unknown>,
 ): Promise<{ readonly holder: RestoreHolder; readonly json: unknown; readonly holders: readonly RestoreHolder[] }> {
   const [holder, ...rest] = holders;
-  if (holder === undefined) throw new Error("No saved holder is still a member. Ask for an invite.");
+  if (holder === undefined) throw new Error(t("No saved holder is still a member. Ask for an invite."));
   const json = await ask(holder);
   if (rest.length !== 0 && object(json) && json["t"] === "invite") return readmitAcross(rest, ask);
   return { holder, json, holders };
@@ -76,7 +79,7 @@ export async function prepareRestore(passkey: Passkey, name: string): Promise<Pr
       const { records, responding } = await verifiedRoster(p0, locator, mesh, old, seed);
       const holders = currentHolders(records, locator.holders);
       const candidates = holders.filter((candidate) => responding.includes(candidate));
-      if (candidates.length === 0) throw new Error("No saved holder is still a member. Ask for an invite.");
+      if (candidates.length === 0) throw new Error(t("No saved holder is still a member. Ask for an invite."));
       const fresh = generateHostIdentity();
       const fields = {
         old,
@@ -140,7 +143,7 @@ function ready(
         return ended;
       }
       if (!object(json) || json["t"] !== "admitted" || !signed(json["record"]))
-        throw new Error("The member was not readmitted. Ask a member for an invite, and to remove the old device.");
+        throw new Error(t("The member was not readmitted. Ask a member for an invite, and to remove the old device."));
       const verified = mergeAtDoor(records, [], [json["record"]]);
       const view = viewOf(verified.stored);
       if (
@@ -149,10 +152,12 @@ function ready(
         view.noise.get(proof.signPub) !== proof.noise
       )
         throw new Error(
-          "The new device was not admitted by the verified roster. Ask a member for an invite, and to remove the old device.",
+          t(
+            "The new device was not admitted by the verified roster. Ask a member for an invite, and to remove the old device.",
+          ),
         );
       const inviter = holderSigningKey(verified.stored, holder);
-      if (inviter === undefined) throw new Error("The holder left the mesh during readmission.");
+      if (inviter === undefined) throw new Error(t("The holder left the mesh during readmission."));
       await install(verified.stored, { ...holder, mesh, inviter }, relayUrl, fresh, proof);
       const identity: BrowserIdentity = {
         device: rawStaticKey(fresh.noise),

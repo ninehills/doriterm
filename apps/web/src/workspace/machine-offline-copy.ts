@@ -1,8 +1,7 @@
 import type { Terminal } from "@doriface/protocol";
+import { getLocale, t } from "@doriface/ui";
 import type { TerminalsState } from "../roster/terminals-state.ts";
 import { machineOf } from "./model.ts";
-
-const SHOWS_AGAIN = "This window shows them again as soon as the relay reaches it.";
 
 /**
  * How many of a machine's terminals were still running when it dropped; undefined until the core's first answer, so an
@@ -18,12 +17,28 @@ export function stillRunning(state: TerminalsState, machine: string): number | u
 /** What an unreachable machine's pane says about its work: it is still running there, never gone. */
 export function stillRunningDetail(running: number | undefined): string {
   if (running === 1)
-    return "Its terminal is still running there. This window shows it again as soon as the relay reaches it.";
-  if (running === undefined || running === 0) return `Its terminals keep running there. ${SHOWS_AGAIN}`;
-  return `Its ${running} terminals are still running there. ${SHOWS_AGAIN}`;
+    return t("Its terminal is still running there. This window shows it again as soon as the relay reaches it.");
+  if (running === undefined || running === 0)
+    return t("Its terminals keep running there. This window shows them again as soon as the relay reaches it.");
+  return t(
+    "Its {count} terminals are still running there. This window shows them again as soon as the relay reaches it.",
+    {
+      count: running,
+    },
+  );
 }
 
-const RELATIVE = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+const relativeFormatters = new Map<string, Intl.RelativeTimeFormat>();
+
+function relativeFormatter(): Intl.RelativeTimeFormat {
+  const locale = getLocale();
+  const cached = relativeFormatters.get(locale);
+  if (cached !== undefined) return cached;
+  const created = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+  relativeFormatters.set(locale, created);
+  return created;
+}
+
 const STEPS: readonly (readonly [Intl.RelativeTimeFormatUnit, number])[] = [
   ["day", 86_400_000],
   ["hour", 3_600_000],
@@ -34,7 +49,7 @@ const STEPS: readonly (readonly [Intl.RelativeTimeFormatUnit, number])[] = [
 export function lastContact(sinceMs: number, nowMs: number): string {
   const age = Math.max(0, nowMs - sinceMs);
   const step = STEPS.find(([, size]) => age >= size);
-  if (step === undefined) return "Last contact just now";
+  if (step === undefined) return t("Last contact just now");
   const [unit, size] = step;
-  return `Last contact ${RELATIVE.format(-Math.floor(age / size), unit)}`;
+  return t("Last contact {relative}", { relative: relativeFormatter().format(-Math.floor(age / size), unit) });
 }

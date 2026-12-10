@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import type { Terminal } from "@doriface/protocol";
-import { Button, Dialog, Notice } from "@doriface/ui";
+import { Button, Dialog, Notice, useT } from "@doriface/ui";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { ListedSpace } from "./model.ts";
 import { NotNowLine } from "./not-now-line.tsx";
@@ -26,7 +26,6 @@ export interface SpaceCloseProps {
   readonly children: ReactNode;
 }
 
-const counted = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
 
 /** Closing spaces for everything inside it (SpaceCloseContext), and the question for the space asked about. */
@@ -41,6 +40,7 @@ export function SpaceClose({
   phone,
   children,
 }: SpaceCloseProps) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The counts read as the question opens: they stay while the close takes the space out of the list behind it.
@@ -52,7 +52,7 @@ export function SpaceClose({
   });
   if (asked.id !== ask) {
     const space = ask === null ? undefined : spaces.find((each) => each.id === ask);
-    setAsked({ id: ask, name: space?.name ?? "Space", ...closeCounts(space, terminals, phone) });
+    setAsked({ id: ask, name: space?.name ?? t("Space"), ...closeCounts(space, terminals, phone) });
     setBusy(false);
     setError(null);
   }
@@ -90,25 +90,29 @@ export function SpaceClose({
             // A close that is writing cannot be taken back: its question stays until the write settles (#1498).
             if (!open && !busy) onAsk(null);
           }}
-          title="Close space?"
-          description={`${asked.name} \u2014 ${counted(asked.tabs, "tab")}, ${counted(asked.terminals, "terminal")}`}
+          title={t("Close space?")}
+          description={t("{name} — {tabs}, {terminals}", {
+            name: asked.name,
+            tabs: asked.tabs === 1 ? t("1 tab") : t("{count} tabs", { count: asked.tabs }),
+            terminals: asked.terminals === 1 ? t("1 terminal") : t("{count} terminals", { count: asked.terminals }),
+          })}
           actions={
             <>
               <Button variant="ghost" onClick={() => onAsk(null)} disabled={busy}>
-                Cancel
+                {t("Cancel")}
               </Button>
               <Button variant="destructive" loading={busy} disabled={refused !== null} onClick={() => submit(ask)}>
-                Close
+                {t("Close")}
               </Button>
             </>
           }
         >
           {error !== null ? (
-            <Notice tone="error" title="The space was not closed">
+            <Notice tone="error" title={t("The space was not closed")}>
               {error}
             </Notice>
           ) : refused !== null ? (
-            <NotNowLine action="Close" why={refused} />
+            <NotNowLine action={t("Close")} why={refused} />
           ) : undefined}
         </Dialog>
       )}

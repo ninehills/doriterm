@@ -1,12 +1,12 @@
-import type { useToastManager } from "@doriface/ui";
+import { t, type useToastManager } from "@doriface/ui";
 import type { PasteImageInput } from "./paste-files.ts";
 
 /** Shown while a Paste image's clipboard read outlasts its wait: a browser is asking the person to allow the paste. */
-const CLIPBOARD_WAITING = {
-  title: "Waiting for the clipboard",
-  description: "Allow the paste to insert the image; otherwise Ctrl+V goes to the program.",
+const clipboardWaiting = () => ({
+  title: t("Waiting for the clipboard"),
+  description: t("Allow the paste to insert the image; otherwise Ctrl+V goes to the program."),
   timeout: 0,
-};
+});
 
 /** Where the notice goes: the app's toasts. */
 export type WaitNotices = Pick<ReturnType<typeof useToastManager>, "add" | "close">;
@@ -44,7 +44,7 @@ export class ClipboardWaits {
         if (!live() || waiting === waits) return;
         waits = waiting;
         this.#waiting += waiting ? 1 : -1;
-        if (waiting) this.#notice ??= this.#notices().add(CLIPBOARD_WAITING);
+        if (waiting) this.#notice ??= this.#notices().add(clipboardWaiting());
         else if (this.#waiting === 0) this.#close();
       },
     };

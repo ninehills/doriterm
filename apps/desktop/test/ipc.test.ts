@@ -7,7 +7,7 @@ import { ipcHandlers, type IpcReplySender, type IpcSender } from "../src/main/ip
 import { DictationHost } from "../src/main/dictation.ts";
 import { LocalHostStartError } from "../src/main/local-host.ts";
 import { readNoticeAuthorization } from "../src/main/notice-authorization.ts";
-import type { DesktopNotice, PairOfferRequest } from "../src/shared/bridge.ts";
+import type { DesktopLocale, DesktopNotice, PairOfferRequest } from "../src/shared/bridge.ts";
 
 const endpoint = { url: "ws://127.0.0.1:1/v1/hc", token: "t".repeat(43) };
 const app: IpcSender = { senderFrame: { url: "app://doriface/hosts" }, sender: { id: 7 } };
@@ -39,6 +39,7 @@ const setup = (
   const revokes: string[] = [];
   const mcpRequests: string[] = [];
   const menus: ReadonlyMap<string, string>[] = [];
+  const locales: DesktopLocale[] = [];
   const notices: DesktopNotice[] = [];
   const targets: string[] = [];
   const background: boolean[] = [];
@@ -55,6 +56,9 @@ const setup = (
     },
     setMenuKeys: (keys) => {
       menus.push(keys);
+    },
+    setLocale: (locale) => {
+      locales.push(locale);
     },
     takePairingLink,
     origin: APP_ORIGIN,
@@ -120,6 +124,7 @@ const setup = (
     opened,
     painted,
     menus,
+    locales,
     notices,
     pairs,
     revokes,
@@ -165,6 +170,7 @@ describe("IPC sender gate", () => {
         expect(handlers.runInBackground(event)).rejects.toThrow("refused IPC"),
         expect(handlers.setRunInBackground(event, true)).rejects.toThrow("refused IPC"),
         expect(handlers.setMenuKeys(event, { "tab.new": "super+t" })).rejects.toThrow("refused IPC"),
+        expect(handlers.setLocale(event, "zh-CN")).rejects.toThrow("refused IPC"),
         expect(handlers.chooseHc(event)).rejects.toThrow("refused IPC"),
         expect(handlers.installUpdate(event)).rejects.toThrow("refused IPC"),
         expect(handlers.noticesSupported(event)).rejects.toThrow("refused IPC"),
@@ -256,6 +262,17 @@ describe("IPC sender gate", () => {
       new Map([["tab.new", "super+t"]]),
       new Map([["tab.close", "super+alt+w"]]),
     ]);
+  });
+
+  test("setLocale accepts only supported desktop locales and rejects foreign or malformed values", async () => {
+    const { handlers, locales } = setup();
+    expect(await handlers.setLocale(app, "zh-CN")).toBe(true);
+    expect(await handlers.setLocale(app, "en")).toBe(true);
+    const refused = ["zh", "en-US", "fr", "", null, undefined, 42, { locale: "zh-CN" }];
+    expect(await Promise.all(refused.map((candidate) => handlers.setLocale(app, candidate)))).toEqual(
+      refused.map(() => false),
+    );
+    expect(locales).toEqual(["zh-CN", "en"]);
   });
 
   test("the app origin takes a waiting pairing link once", () => {

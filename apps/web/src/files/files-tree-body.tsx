@@ -1,6 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import { markAt } from "@doriface/protocol";
 import type { FilesState } from "@doriface/protocol/panels";
+import { useT } from "@doriface/ui";
 import { useEffect, useRef, useState } from "react";
 import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
 import { useSystemOpen } from "../viewer/use-system-open.ts";
@@ -72,6 +73,7 @@ export function FilesTreeBody({
   onNavigateFolder,
   openPanel,
 }: FilesTreeBodyProps) {
+  const t = useT();
   const on = state.on === undefined || state.on === "" ? null : state.on;
   const folder = state.folder;
   const tree = useFileTree(connection, folder, on, state.expanded ?? [], homes);
@@ -123,7 +125,7 @@ export function FilesTreeBody({
           data-slot="files-needs-core"
           className="shrink-0 border-t border-border px-3 py-2 text-xs text-muted-foreground"
         >
-          Live updates need a newer core. Files refreshes when this window is focused.
+          {t("Live updates need a newer core. Files refreshes when this window is focused.")}
         </p>
       )}
     </>

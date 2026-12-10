@@ -9,6 +9,7 @@ import {
   STAT_FN,
   statLine,
 } from "@doriface/protocol";
+import { t } from "@doriface/ui";
 import type { FolderRead } from "./file-tree.ts";
 
 const decode = (base64: string): Uint8Array => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
@@ -22,7 +23,8 @@ export async function readFolder(connection: HcConnection, path: string, on: str
   const code = reply.code ?? null;
   if (code === 0) return { phase: "read", ...parseDirList(decode(reply.stdout)) };
   const said = new TextDecoder().decode(decode(reply.stderr)).trim();
-  const reason = (code === null ? undefined : DIR_REFUSALS[code]) ?? (said || `exit ${code ?? "by signal"}`);
+  const refusal = code === null ? undefined : DIR_REFUSALS[code];
+  const reason = refusal !== undefined ? t(refusal) : said || t("exit {code}", { code: code ?? t("by signal") });
   return { phase: "failed", reason };
 }
 

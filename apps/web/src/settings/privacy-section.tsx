@@ -1,4 +1,4 @@
-import { Button, Dialog, Notice, SettingRow, Switch, useToastManager } from "@doriface/ui";
+import { Button, Dialog, Notice, SettingRow, Switch, useT, useToastManager } from "@doriface/ui";
 import { useState } from "react";
 import { hostLabel, WEB_ORIGINS } from "../config/origin.ts";
 import { openPolicyLink } from "../desktop/telemetry-bridge.ts";
@@ -7,26 +7,28 @@ import { ENV_DISABLED_REASON, TELEMETRY_LINKS } from "../telemetry/feature-flag.
 import { forgetTelemetryData, telemetryConsentStore, useTelemetryConsent } from "../telemetry/runtime.ts";
 import { SectionHeader, SettingsCard } from "./settings-layout.tsx";
 
-function hostSyncText(status: HostSyncStatus): string {
+function hostSyncText(status: HostSyncStatus, tr: ReturnType<typeof useT>): string {
   switch (status.state) {
     case "synced":
-      return "Synced to this computer's bundled doriface-host.";
+      return tr("Synced to this computer's bundled doriface-host.");
     case "idle":
-      return "Applies automatically when this computer's bundled doriface-host starts.";
+      return tr("Applies automatically when this computer's bundled doriface-host starts.");
     case "unavailable":
-      return `Could not reach the running host (${status.reason}); applies on next host start.`;
+      return tr("Could not reach the running host ({reason}); applies on next host start.", { reason: status.reason });
   }
 }
 
-function forgetSummary({ result, hostForgotten }: TelemetryForgetAnswer): string {
-  const host = hostForgotten ? " Bundled host data was cleared too." : "";
+function forgetSummary({ result, hostForgotten }: TelemetryForgetAnswer, tr: ReturnType<typeof useT>): string {
+  const host = hostForgotten ? ` ${tr("Bundled host data was cleared too.")}` : "";
   if (result.kind === "remote_failed") {
-    return `The unsent local queue was cleared, but the erasure request did not reach the collector, so the install ID was kept to retry. Try again later.${host}`;
+    return `${tr("The unsent local queue was cleared, but the erasure request did not reach the collector, so the install ID was kept to retry. Try again later.")}${host}`;
   }
   if (result.remoteScheduled) {
-    return `Erasure requested (completes within ${String(result.deadlineDays ?? 30)} days), local queue cleared, and install ID deleted.${host}`;
+    return `${tr("Erasure requested (completes within {days} days), local queue cleared, and install ID deleted.", {
+      days: String(result.deadlineDays ?? 30),
+    })}${host}`;
   }
-  return `Local telemetry queue cleared. No collector records existed for this device.${host}`;
+  return `${tr("Local telemetry queue cleared. No collector records existed for this device.")}${host}`;
 }
 
 const reportError = (error: unknown): void => console.error(`telemetry consent: ${String(error)}`);
@@ -36,6 +38,7 @@ const reportError = (error: unknown): void => console.error(`telemetry consent: 
  * all, local queue deletion on opt-out, collector `/v1/forget` erasure, and Desktop -> bundled Host sync (#3471).
  */
 export function PrivacySection() {
+  const tr = useT();
   const { status, hostSync, usageOn: usageChecked, crashOn: crashChecked } = useTelemetryConsent();
   const { featureEnabled, envDisabled, sentryEnvDisabled } = status;
   const [confirmForget, setConfirmForget] = useState(false);
@@ -50,11 +53,11 @@ export function PrivacySection() {
     setForgetting(true);
     try {
       const outcome = await forgetTelemetryData();
-      const summary = forgetSummary(outcome);
+      const summary = forgetSummary(outcome, tr);
       setLastForget(summary);
       setConfirmForget(false);
       toast.add({
-        title: outcome.result.kind === "remote_failed" ? "Local data cleared" : "Telemetry data deleted",
+        title: outcome.result.kind === "remote_failed" ? tr("Local data cleared") : tr("Telemetry data deleted"),
         description: summary,
       });
     } finally {
@@ -65,34 +68,44 @@ export function PrivacySection() {
   return (
     <>
       <p className="max-w-measure px-(--settings-caption-inset) text-(length:--settings-row-detail) leading-5 text-pretty text-muted-foreground">
-        Terminal output, commands, file paths, keys, and secrets are end-to-end encrypted and never collected. Changes
-        take effect immediately.
+        {tr(
+          "Terminal output, commands, file paths, keys, and secrets are end-to-end encrypted and never collected. Changes take effect immediately.",
+        )}
       </p>
       {featureEnabled ? null : (
-        <Notice tone="info" title="Collection is paused in this build">
-          Telemetry and crash reporting are turned off by default in this build and send nothing over the network. Your
-          preferences below are saved and will be honored if enabled.
+        <Notice tone="info" title={tr("Collection is paused in this build")}>
+          {tr(
+            "Telemetry and crash reporting are turned off by default in this build and send nothing over the network. Your preferences below are saved and will be honored if enabled.",
+          )}
         </Notice>
       )}
       <section className="flex flex-col">
-        <SectionHeader title="Diagnostics & analytics" />
+        <SectionHeader title={tr("Diagnostics & analytics")} />
         <SettingsCard>
           {envDisabled ? (
             <SettingRow
+              id="setting-privacy-analytics"
               inline
-              title="Usage analytics"
-              description={`Anonymous app launch, pairing, session, and mesh events sent over OTLP to ${collectorHost}. Turning off deletes any unsent local queue immediately.`}
-              disabledReason={ENV_DISABLED_REASON}
-              control={(reason) => <Switch aria-label="Usage analytics" checked={false} disabled {...reason} />}
+              title={tr("Usage analytics")}
+              description={tr(
+                "Anonymous app launch, pairing, session, and mesh events sent over OTLP to {host}. Turning off deletes any unsent local queue immediately.",
+                { host: collectorHost },
+              )}
+              disabledReason={tr(ENV_DISABLED_REASON)}
+              control={(reason) => <Switch aria-label={tr("Usage analytics")} checked={false} disabled {...reason} />}
             />
           ) : (
             <SettingRow
+              id="setting-privacy-analytics"
               inline
-              title="Usage analytics"
-              description={`Anonymous app launch, pairing, session, and mesh events sent over OTLP to ${collectorHost}. Turning off deletes any unsent local queue immediately.`}
+              title={tr("Usage analytics")}
+              description={tr(
+                "Anonymous app launch, pairing, session, and mesh events sent over OTLP to {host}. Turning off deletes any unsent local queue immediately.",
+                { host: collectorHost },
+              )}
               control={
                 <Switch
-                  aria-label="Usage analytics"
+                  aria-label={tr("Usage analytics")}
                   checked={usageChecked}
                   onCheckedChange={(checked) => telemetryConsentStore.setUsageAnalytics(checked).catch(reportError)}
                 />
@@ -101,20 +114,26 @@ export function PrivacySection() {
           )}
           {sentryEnvDisabled ? (
             <SettingRow
+              id="setting-privacy-crash"
               inline
-              title="Crash reports"
-              description="Error and crash diagnostics only. Performance traces, session replays, terminal buffers, and IP addresses are disabled."
-              disabledReason={ENV_DISABLED_REASON}
-              control={(reason) => <Switch aria-label="Crash reports" checked={false} disabled {...reason} />}
+              title={tr("Crash reports")}
+              description={tr(
+                "Error and crash diagnostics only. Performance traces, session replays, terminal buffers, and IP addresses are disabled.",
+              )}
+              disabledReason={tr(ENV_DISABLED_REASON)}
+              control={(reason) => <Switch aria-label={tr("Crash reports")} checked={false} disabled {...reason} />}
             />
           ) : (
             <SettingRow
+              id="setting-privacy-crash"
               inline
-              title="Crash reports"
-              description="Error and crash diagnostics only. Performance traces, session replays, terminal buffers, and IP addresses are disabled."
+              title={tr("Crash reports")}
+              description={tr(
+                "Error and crash diagnostics only. Performance traces, session replays, terminal buffers, and IP addresses are disabled.",
+              )}
               control={
                 <Switch
-                  aria-label="Crash reports"
+                  aria-label={tr("Crash reports")}
                   checked={crashChecked}
                   onCheckedChange={(checked) => telemetryConsentStore.setCrashReporting(checked).catch(reportError)}
                 />
@@ -122,9 +141,12 @@ export function PrivacySection() {
             />
           )}
           <SettingRow
+            id="setting-privacy-opt-out"
             inline
-            title="Turn off all telemetry"
-            description="Turns off both usage analytics and crash reports at once, clears any unsent local queue, and updates this computer's host."
+            title={tr("Turn off all telemetry")}
+            description={tr(
+              "Turns off both usage analytics and crash reports at once, clears any unsent local queue, and updates this computer's host.",
+            )}
             control={
               <Button
                 variant="secondary"
@@ -132,53 +154,56 @@ export function PrivacySection() {
                 onClick={() => {
                   telemetryConsentStore.declineAll().catch(reportError);
                   toast.add({
-                    title: "All telemetry turned off",
-                    description: "Usage analytics and crash reports are disabled and the local queue was cleared.",
+                    title: tr("All telemetry turned off"),
+                    description: tr("Usage analytics and crash reports are disabled and the local queue was cleared."),
                   });
                 }}
               >
-                Turn off all
+                {tr("Turn off all")}
               </Button>
             }
           />
         </SettingsCard>
       </section>
       <section className="flex flex-col">
-        <SectionHeader title="Your data" />
+        <SectionHeader title={tr("Your data")} />
         <SettingsCard>
           <SettingRow
+            id="setting-privacy-delete"
             inline
-            title="Delete my telemetry data"
+            title={tr("Delete my telemetry data")}
             description={
               lastForget ??
-              "Deletes the local queue, rotates and removes this device's random install ID, and submits an erasure request to the collector."
+              tr(
+                "Deletes the local queue, rotates and removes this device's random install ID, and submits an erasure request to the collector.",
+              )
             }
             control={
               <Button variant="secondary" onClick={() => setConfirmForget(true)}>
-                Delete data…
+                {tr("Delete data…")}
               </Button>
             }
           />
           {telemetryConsentStore.desktop ? (
-            <SettingRow title="Bundled host daemon" description={hostSyncText(hostSync)} control={null} />
+            <SettingRow title={tr("Bundled host daemon")} description={hostSyncText(hostSync, tr)} control={null} />
           ) : null}
           <SettingRow
             inline
-            title="Privacy policy"
-            description="How Doriterm handles data, international transfers, and your rights."
+            title={tr("Privacy policy")}
+            description={tr("How Doriterm handles data, international transfers, and your rights.")}
             control={
               <Button variant="secondary" onClick={() => openPolicyLink(TELEMETRY_LINKS.privacy)}>
-                Open
+                {tr("Open")}
               </Button>
             }
           />
           <SettingRow
             inline
-            title="Telemetry notice"
-            description="Exact list of telemetry fields, retention windows, and opt-out controls."
+            title={tr("Telemetry notice")}
+            description={tr("Exact list of telemetry fields, retention windows, and opt-out controls.")}
             control={
               <Button variant="secondary" onClick={() => openPolicyLink(TELEMETRY_LINKS.telemetry)}>
-                Open
+                {tr("Open")}
               </Button>
             }
           />
@@ -188,15 +213,18 @@ export function PrivacySection() {
         open={confirmForget}
         onOpenChange={setConfirmForget}
         alert
-        title="Delete telemetry data?"
-        description={`This clears any unsent local events, submits a deletion request for this device's random install ID to ${collectorHost}, and deletes the local install ID.`}
+        title={tr("Delete telemetry data?")}
+        description={tr(
+          "This clears any unsent local events, submits a deletion request for this device's random install ID to {host}, and deletes the local install ID.",
+          { host: collectorHost },
+        )}
         actions={
           <>
             <Button variant="ghost" disabled={forgetting} onClick={() => setConfirmForget(false)}>
-              Cancel
+              {tr("Cancel")}
             </Button>
             <Button variant="destructive" loading={forgetting} onClick={() => void runForget()}>
-              Delete data
+              {tr("Delete data")}
             </Button>
           </>
         }

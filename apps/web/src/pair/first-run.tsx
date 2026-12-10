@@ -1,4 +1,4 @@
-import { Button, EmptyState } from "@doriface/ui";
+import { Button, EmptyState, useT } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { Monitor } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
@@ -8,6 +8,7 @@ import { startFailure, startThisComputer } from "../desktop/local-host.ts";
 import { trackHostStart, trackOnboardingStep } from "../telemetry/track.ts";
 import { QuietBusy } from "../terminal/quiet-busy.tsx";
 import { HostStartNotice } from "./host-start-notice.tsx";
+import { LocaleToggle } from "./locale-toggle.tsx";
 
 const JoinLanding = lazy(() => import("./join-landing.tsx").then((module) => ({ default: module.JoinLanding })));
 
@@ -17,16 +18,18 @@ const PAIR_NEEDS_NETWORK = "Pairing a host needs a network.";
 function PairAHost({
   offline,
   primary,
-  label = "Pair a host",
+  label,
 }: {
   readonly offline: boolean;
   readonly primary: boolean;
   readonly label?: string;
 }) {
+  const t = useT();
+  const text = label ?? t("Pair a host");
   if (offline) {
     return (
       <Button size="lg" disabled aria-describedby="pair-offline">
-        {label}
+        {text}
       </Button>
     );
   }
@@ -37,13 +40,14 @@ function PairAHost({
       render={<Link to="/pair" />}
       onClick={() => trackOnboardingStep("pair_a_host_chosen")}
     >
-      {label}
+      {text}
     </Button>
   );
 }
 
 /** First-run host setup in the desktop app, rendered synchronously when a desktop bridge is present. */
 function LocalFirstRun({ bridge, offline }: { readonly bridge: DesktopBridge; readonly offline: boolean }) {
+  const t = useT();
   const [starting, setStarting] = useState(false);
   const [failure, setFailure] = useState<HostStartFailure | null>(null);
   const attempts = useRef(0);
@@ -66,14 +70,17 @@ function LocalFirstRun({ bridge, offline }: { readonly bridge: DesktopBridge; re
   };
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-6 px-4 py-10 md:px-6">
+      <LocaleToggle />
       <EmptyState
         icon={<Monitor />}
-        title="Use this computer or pair a host"
-        description="Doriterm can run the terminals and agents on this computer, or show the ones on another computer you pair."
+        title={t("Use this computer or pair a host")}
+        description={t(
+          "Doriterm can run the terminals and agents on this computer, or show the ones on another computer you pair.",
+        )}
         actions={
           <>
             <Button variant="primary" size="lg" loading={starting} onClick={start}>
-              Use this computer
+              {t("Use this computer")}
             </Button>
             <PairAHost offline={offline} primary={false} />
           </>
@@ -81,7 +88,7 @@ function LocalFirstRun({ bridge, offline }: { readonly bridge: DesktopBridge; re
       />
       {offline ? (
         <p id="pair-offline" className="text-prose text-muted-foreground">
-          {PAIR_NEEDS_NETWORK}
+          {t(PAIR_NEEDS_NETWORK)}
         </p>
       ) : null}
       {failure === null ? null : <HostStartNotice failure={failure} retrying={starting} onRetry={start} />}
@@ -94,11 +101,14 @@ function LocalFirstRun({ bridge, offline }: { readonly bridge: DesktopBridge; re
  * elsewhere, the command that starts pairing, which does need a network, so an offline device says so above it.
  */
 export function FirstRun({ offline = false }: { readonly offline?: boolean }) {
+  const t = useT();
   useEffect(() => trackOnboardingStep("entry_shown"), []);
   const bridge = desktopBridge();
   if (bridge !== null) return <LocalFirstRun bridge={bridge} offline={offline} />;
   return (
-    <Suspense fallback={<QuietBusy label="Opening setup" text="Opening setup…" className="h-dvh bg-background" />}>
+    <Suspense
+      fallback={<QuietBusy label={t("Opening setup")} text={t("Opening setup…")} className="h-dvh bg-background" />}
+    >
       <JoinLanding />
     </Suspense>
   );

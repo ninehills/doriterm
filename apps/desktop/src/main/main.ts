@@ -27,7 +27,7 @@ import { APP_ORIGIN, loopbackDevUrl } from "../config/origin.ts";
 import { storageDirToPin } from "../config/storage.ts";
 import { restorePlacement } from "../config/window-state.ts";
 import { launchBackground, secureWebPreferences, windowOptions } from "../config/window.ts";
-import { Channel, parsePlatform } from "../shared/bridge.ts";
+import { Channel, type DesktopLocale, desktopLocaleOf, parsePlatform } from "../shared/bridge.ts";
 import { lastWindowClosed, saveRunInBackground, savedRunInBackground } from "./background.ts";
 import { openDeepLink, routeDeepLinksTo, takePairingLink } from "./deep-link.ts";
 import { DictationHost } from "./dictation.ts";
@@ -44,7 +44,7 @@ import { registerOpenPathIpc } from "./ipc-open-path.ts";
 import { openVaultKey } from "./vault-key.ts";
 import { localKeyholder, serveKeyholder } from "@doriface/vault";
 import { LocalHost } from "./local-host.ts";
-import { menuTemplate } from "./menu.ts";
+import { chooseHcDialogTitle, menuTemplate } from "./menu.ts";
 import { showNotice } from "./notice.ts";
 import { readNoticeAuthorization } from "./notice-authorization.ts";
 import { loadNoticeAuthorization } from "./notice-addon.ts";
@@ -179,11 +179,33 @@ function runAction(action: string): void {
 
 /** Check for Updates in the app menu: set once a packaged app has an updater, and it opens Settings to show the answer. */
 let checkForUpdates: (() => void) | undefined;
+let currentMenuKeys: ReadonlyMap<string, string> = new Map();
+let currentLocale: DesktopLocale = "en";
 
-function showMenu(keys: ReadonlyMap<string, string>): void {
+function refreshMenu(): void {
   Menu.setApplicationMenu(
-    Menu.buildFromTemplate(menuTemplate({ platform, openExternal, openSettings, keys, runAction, checkForUpdates })),
+    Menu.buildFromTemplate(
+      menuTemplate({
+        platform,
+        locale: currentLocale,
+        openExternal,
+        openSettings,
+        keys: currentMenuKeys,
+        runAction,
+        checkForUpdates,
+      }),
+    ),
   );
+}
+
+function setMenuKeys(keys: ReadonlyMap<string, string>): void {
+  currentMenuKeys = keys;
+  refreshMenu();
+}
+
+function setLocale(locale: DesktopLocale): void {
+  currentLocale = locale;
+  refreshMenu();
 }
 
 const updateChannelFile = (): string => savedFile("update-channel.json");
@@ -215,7 +237,7 @@ function createWindow(path: string): BrowserWindow {
   if (platform === "darwin") applyMacTitlebar(window);
   rememberPlacement(placedWindow(window), placementFile);
   window.webContents.on("context-menu", (_event, params) => {
-    const template = contextMenuTemplate(params);
+    const template = contextMenuTemplate(params, currentLocale);
     if (template.length > 0) Menu.buildFromTemplate(template).popup({ window });
   });
   // A reload, a navigation or a crash ends every forward the page held: the next page asks for its own (#449).
@@ -351,7 +373,8 @@ function ready(): void {
   lockPermissions(session.defaultSession, origin);
   if (devUrl === undefined) serveApp(webRoot(), csp);
   else applyDevCsp(session.defaultSession, origin, csp);
-  showMenu(new Map());
+  currentLocale = desktopLocaleOf(app.getLocale());
+  refreshMenu();
   let vaultServe: Promise<(request: unknown) => Promise<unknown>> | undefined;
   registerVaultIpc({
     origin,
@@ -419,10 +442,11 @@ function ready(): void {
     runInBackground: () => savedRunInBackground(backgroundFile()),
     setRunInBackground: (enabled) => saveRunInBackground(backgroundFile(), enabled),
     takePairingLink,
-    setMenuKeys: showMenu,
+    setMenuKeys,
+    setLocale,
     chooseHc: async () => {
       const window = liveWindow();
-      const options = { title: "Choose herdr-core's hc", properties: ["openFile" as const] };
+      const options = { title: chooseHcDialogTitle(currentLocale), properties: ["openFile" as const] };
       const answer =
         window === undefined ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(window, options);
       const chosen = answer.canceled ? undefined : answer.filePaths[0];
@@ -445,7 +469,7 @@ function ready(): void {
     // unanswered (#1958). The notice does not wait for that answer.
     showNotice: (notice) => {
       void noticeRequest.ask();
-      return showNotice(notice, (terminal) => sendToPage(Channel.noticeClicked, terminal));
+      return showNotice(notice, (terminal) => sendToPage(Channel.noticeClicked, terminal), undefined, currentLocale);
     },
     setDirectTarget: (directUrl) => forwarder?.setTarget(directUrl) ?? false,
     forwardDirect: async (windowId, target) =>

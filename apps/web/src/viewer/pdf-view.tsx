@@ -1,5 +1,5 @@
 import type { ViewerZoom } from "@doriface/protocol/panels";
-import { FindBar, IconButton } from "@doriface/ui";
+import { FindBar, IconButton, useT } from "@doriface/ui";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { Search } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
@@ -41,6 +41,7 @@ export function PdfView({
   readonly size: number;
   readonly control: ViewerControl;
 }) {
+  const t = useT();
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [page, setPage] = useState(control.state?.page ?? 1);
@@ -134,13 +135,13 @@ export function PdfView({
     run();
   };
   const find = usePdfFind(doc, goTo);
-  const meta = pages === 0 ? formatSize(size) : `Page ${page} of ${pages}`;
+  const meta = pages === 0 ? formatSize(size) : t("Page {page} of {pages}", { page, pages });
   return (
     <>
       <ViewerHeader kind="pdf" path={path} where={where} meta={meta}>
         <IconButton
           size="sm"
-          label="Find in PDF"
+          label={t("Find in PDF")}
           keys={["Mod", "F"]}
           icon={<Search aria-hidden />}
           pressed={find.finding}
@@ -152,7 +153,7 @@ export function PdfView({
           query={find.query}
           onQueryChange={find.setQuery}
           inputRef={find.input}
-          scope="PDF"
+          scope={t("PDF")}
           result={
             find.query.trim() === ""
               ? null
@@ -172,17 +173,19 @@ export function PdfView({
         data-slot="viewer-pdf"
         data-viewer-keys=""
         role="document"
-        aria-label={`${path}, page ${page} of ${pages}`}
+        aria-label={t("{path}, page {page} of {pages}", { path, page, pages })}
         tabIndex={0}
         onKeyDown={onKeyDown}
         onScroll={onScroll}
         className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto bg-canvas p-6 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         {failed !== null ? (
-          <p className="text-sm text-muted-foreground">This PDF could not be opened: {failed}</p>
+          <p className="text-sm text-muted-foreground">
+            {t("This PDF could not be opened: {reason}", { reason: failed })}
+          </p>
         ) : doc === null ? (
           <p role="status" className="text-sm text-muted-foreground">
-            Opening…
+            {t("Opening…")}
           </p>
         ) : (
           Array.from({ length: pages }, (_, index) => (

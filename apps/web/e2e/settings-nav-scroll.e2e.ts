@@ -9,7 +9,7 @@ test.use({ serviceWorkers: "block", viewport: { width: 1280, height: 320 } });
 const settings = (page: Page) => page.getByRole("dialog", { name: "Settings" });
 const nav = (page: Page) => settings(page).getByRole("navigation", { name: "Settings" });
 const sections = (page: Page) => nav(page).locator("[data-slot=settings-sections]");
-const SECTION_COUNT = 8;
+const SECTION_COUNT = 12;
 
 /** A box that is on screen; a check against a missing one would pass for the wrong reason. */
 async function boxOf(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
@@ -27,7 +27,7 @@ async function openSettings(page: Page): Promise<void> {
 test("in a short window the Settings sections scroll under a title row that stays (#1915)", async ({ page }) => {
   await openSettings(page);
   const title = nav(page).getByRole("heading", { name: "Settings" });
-  const last = nav(page).getByRole("button", { name: "Voice input" });
+  const last = nav(page).getByRole("button", { name: "Privacy" });
   const titleAt = await boxOf(title);
   const lastAt = await boxOf(last);
 

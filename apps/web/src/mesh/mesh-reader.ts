@@ -10,6 +10,7 @@ import {
   parseSoloJoins,
   SOLO_JOINS_DOC,
 } from "@doriface/protocol";
+import { t } from "@doriface/ui";
 
 export type Verdict = "approve" | "deny";
 
@@ -215,7 +216,7 @@ export class MeshReader {
   async answer(request: JoinRequest, verdict: Verdict): Promise<void> {
     const { nonce, code } = request.join;
     if (verdict === "approve" && (code === undefined || !/^\d{3} \d{3}$/.test(code))) {
-      throw new Error("Update this client to approve with the join code.");
+      throw new Error(t("Update this client to approve with the join code."));
     }
     const on = request.machine?.name;
     if (on !== undefined) await this.#heldInThisMesh(on);
@@ -234,7 +235,9 @@ export class MeshReader {
     const own = parseMeshStatus(ours.value);
     const held = parseMeshStatus(theirs.value);
     if (own === undefined || held === undefined || !sameMesh(own, held)) {
-      throw new Error(`${on} is not in this mesh now, so its joins are not answered from here.`);
+      throw new Error(
+        t("{machine} is not in this mesh now, so its joins are not answered from here.", { machine: on }),
+      );
     }
   }
 }

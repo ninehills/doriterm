@@ -1,5 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import { useToastManager } from "@doriface/ui";
+import { t, useToastManager } from "@doriface/ui";
 import { useCallback, useEffect, useState } from "react";
 import { desktopOpener, type OpenPathMode, openPathProblem } from "../desktop/open-path.ts";
 
@@ -35,7 +35,7 @@ export function useSystemOpen(connection: HcConnection, on: string | null): Syst
         const problem = openPathProblem(answer);
         return problem === null
           ? undefined
-          : toasts.add({ type: "error", title: "Couldn't open the file", description: problem });
+          : toasts.add({ type: "error", title: t("Couldn't open the file"), description: problem });
       });
     },
     [toasts],

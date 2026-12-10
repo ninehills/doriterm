@@ -1,6 +1,6 @@
 import { type DirEntry, markAt } from "@doriface/protocol";
 import type { ChangeStatus } from "@doriface/protocol/panels";
-import { Button, cn, IconButton, Spinner, TechnicalDetails } from "@doriface/ui";
+import { Button, cn, IconButton, Spinner, TechnicalDetails, useT } from "@doriface/ui";
 import { ChevronLeft, File, FileText, Folder, Image, Search } from "lucide-react";
 import type { FileTree } from "./use-file-tree.ts";
 
@@ -49,6 +49,7 @@ const ROW = cn(
 
 /** The phone's Files destination: one folder per screen, its git letters, and the last file opened anywhere. */
 export function PhoneFiles({ tree, title, where, recent, onBack, onSearch, onEntry, onRecent }: PhoneFilesProps) {
+  const t = useT();
   const read = tree.state.folders.get("") ?? { phase: "reading" as const };
   const mark = (entry: DirEntry): ChangeStatus | undefined =>
     tree.marks === null || entry.kind === "dir"
@@ -56,33 +57,33 @@ export function PhoneFiles({ tree, title, where, recent, onBack, onSearch, onEnt
       : markAt(tree.marks, tree.base === "" ? entry.name : `${tree.base}/${entry.name}`);
   return (
     <section
-      aria-label={`Files in ${title}`}
+      aria-label={t("Files in {name}", { name: title })}
       data-slot="phone-files"
       className="flex min-h-0 flex-1 flex-col bg-canvas"
     >
       <header className="grid shrink-0 grid-cols-[auto_1fr_auto] items-center px-2 pt-[max(0.5rem,var(--safe-top))]">
-        <IconButton label="Back" size="md" icon={<ChevronLeft />} onClick={onBack} />
+        <IconButton label={t("Back")} size="md" icon={<ChevronLeft />} onClick={onBack} />
         <h1 className="truncate text-center text-base font-medium text-foreground">{title}</h1>
-        <IconButton label="Search files" size="md" icon={<Search />} onClick={onSearch} />
+        <IconButton label={t("Search files")} size="md" icon={<Search />} onClick={onSearch} />
       </header>
       <p className="shrink-0 truncate px-6 pb-2 text-xs text-muted-foreground">{where}</p>
       <div data-slot="phone-files-list" className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4">
         {read.phase === "reading" ? (
           <p role="status" className="flex items-center gap-2 p-2 text-base text-muted-foreground">
-            <Spinner /> Reading {title}…
+            <Spinner /> {t("Reading {name}…", { name: title })}
           </p>
         ) : read.phase === "failed" ? (
           <div className="flex flex-col items-start gap-3 p-2 text-base text-muted-foreground">
             <div className="w-full">
-              <p>Can't list this folder.</p>
-              <TechnicalDetails details={read.reason} label={`listing ${title}`} />
+              <p>{t("Can't list this folder.")}</p>
+              <TechnicalDetails details={read.reason} label={t("listing {path}", { path: title })} />
             </div>
-            <Button onClick={() => tree.retry("")}>Retry</Button>
+            <Button onClick={() => tree.retry("")}>{t("Retry")}</Button>
           </div>
         ) : read.entries.length === 0 ? (
-          <p className="p-2 text-base text-muted-foreground">This folder is empty.</p>
+          <p className="p-2 text-base text-muted-foreground">{t("This folder is empty.")}</p>
         ) : (
-          <ul aria-label="Files" className="flex flex-col">
+          <ul aria-label={t("Files")} className="flex flex-col">
             {read.entries
               .filter((entry) => !(entry.kind === "dir" && entry.name === ".git"))
               .map((entry) => {
@@ -92,7 +93,7 @@ export function PhoneFiles({ tree, title, where, recent, onBack, onSearch, onEnt
                     <button
                       type="button"
                       className={ROW}
-                      aria-label={letter === undefined ? entry.name : `${entry.name}, ${WORDS[letter]}`}
+                      aria-label={letter === undefined ? entry.name : `${entry.name}, ${t(WORDS[letter])}`}
                       onClick={() => onEntry(entry)}
                     >
                       <EntryIcon entry={entry} />
@@ -109,13 +110,23 @@ export function PhoneFiles({ tree, title, where, recent, onBack, onSearch, onEnt
           </ul>
         )}
         {read.phase === "read" && read.limited ? (
-          <p className="px-1 pt-2 text-xs text-muted-foreground">Showing the first 500 entries of this folder.</p>
+          <p className="px-1 pt-2 text-xs text-muted-foreground">
+            {t("Showing the first 500 entries of this folder.")}
+          </p>
         ) : null}
         {recent === null ? null : (
           <button
             type="button"
             data-slot="recent-file"
-            aria-label={`${recent.path}, ${recent.detail}${recent.written === undefined ? "" : `, last written ${recent.written}`}`}
+            aria-label={
+              recent.written === undefined
+                ? `${recent.path}, ${recent.detail}`
+                : t("{path}, {detail}, last written {written}", {
+                    path: recent.path,
+                    detail: recent.detail,
+                    written: recent.written,
+                  })
+            }
             onClick={() => onRecent(recent.path)}
             className={cn(
               "mt-6 flex min-h-12 flex-col items-start gap-0.5 rounded-lg bg-raised px-3.5 py-3 text-left",

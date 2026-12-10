@@ -1,4 +1,4 @@
-import { Button } from "@doriface/ui";
+import { Button, useT } from "@doriface/ui";
 import type { ViewerZoom } from "@doriface/protocol/panels";
 import { type KeyboardEvent, type PointerEvent, type WheelEvent, useEffect, useRef, useState } from "react";
 import { useBoxSize } from "./use-box-size.ts";
@@ -37,6 +37,7 @@ export function ImageView({
   readonly size: number;
   readonly control: ViewerControl;
 }) {
+  const t = useT();
   const [box, boxSize] = useBoxSize();
   const [natural, setNatural] = useState<Size | null>(null);
   const [live, setLive] = useState<number | null>(null);
@@ -136,13 +137,13 @@ export function ImageView({
           className="aria-pressed:bg-selected aria-pressed:text-foreground"
           onClick={() => setZoom("fit")}
         >
-          Fit
+          {t("Fit")}
         </Button>
         <Button
           variant="ghost"
           size="sm"
           aria-pressed={!fitted}
-          aria-label={`Zoom ${percent(factor)}, show actual size`}
+          aria-label={t("Zoom {percent}, show actual size", { percent: percent(factor) })}
           className="tabular-nums aria-pressed:bg-selected aria-pressed:text-foreground"
           onClick={() => setZoom("actual")}
         >
@@ -154,7 +155,7 @@ export function ImageView({
         data-slot="viewer-image"
         data-viewer-keys=""
         role="group"
-        aria-label={`${fileName(path)} at ${percent(factor)}`}
+        aria-label={t("{name} at {percent}", { name: fileName(path), percent: percent(factor) })}
         tabIndex={0}
         onKeyDown={onKeyDown}
         onWheel={onWheel}

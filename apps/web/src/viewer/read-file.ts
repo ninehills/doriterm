@@ -1,12 +1,17 @@
 import type { HcConnection } from "@doriface/client";
 import { FILE_REFUSALS, fileBytesArgv, parseFileBytes } from "@doriface/protocol";
+import { t } from "@doriface/ui";
 import { formatSize } from "./viewer-kind.ts";
 
 /** The most a viewer reads: hc keeps 8 MB of a program's output, and a preview never needs more (design, screen 5). */
 export const VIEW_LIMIT = 8 * 1024 * 1024 - 4096;
 
 export const tooLargeMessage = (name: string, size: number): string =>
-  `${name} is ${formatSize(size)}, larger than the ${formatSize(VIEW_LIMIT + 4096)} preview limit.`;
+  t("{name} is {size}, larger than the {limit} preview limit.", {
+    name,
+    size: formatSize(size),
+    limit: formatSize(VIEW_LIMIT + 4096),
+  });
 
 export type FileRead =
   | { readonly kind: "read"; readonly size: number; readonly data: Uint8Array }
@@ -47,9 +52,10 @@ export async function readFile(connection: FileConnection, path: string, on: str
   const code = reply.code ?? null;
   if (code !== 0) {
     const said = new TextDecoder().decode(decode(reply.stderr)).trim();
+    const refusal = code === null ? undefined : FILE_REFUSALS[code];
     return {
       kind: code === 3 ? "not-found" : "refused",
-      reason: (code === null ? undefined : FILE_REFUSALS[code]) ?? (said || `exit ${code ?? "by signal"}`),
+      reason: refusal !== undefined ? t(refusal) : said || t("exit {code}", { code: code ?? t("by signal") }),
     };
   }
   const { size, data } = parseFileBytes(decode(reply.stdout));
@@ -68,6 +74,6 @@ export async function readViewerFile(
     return { ...remote, on };
   const local = await readFile(connection, path, null);
   return local.kind === "not-found"
-    ? { ...local, on: null, reason: `No such file on ${on} or local: ${path}` }
+    ? { ...local, on: null, reason: t("No such file on {machine} or local: {path}", { machine: on, path }) }
     : { ...local, on: null };
 }

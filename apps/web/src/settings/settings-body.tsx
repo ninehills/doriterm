@@ -1,23 +1,22 @@
-import { cn } from "@doriface/ui";
+import { cn, useT } from "@doriface/ui";
+import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { desktopMcp } from "../desktop/mcp-bridge.ts";
+import { useBrowserMembership } from "../mesh/membership-state.ts";
 import { AppearanceSection } from "./appearance-section.tsx";
-import { BrowserMcpSection, browserMcpOffered } from "./browser-mcp-section.tsx";
 import { ConnectionSection } from "./connection-section.tsx";
-import { DeviceSection } from "./device-section.tsx";
 import { DevicesSection } from "./devices-section.tsx";
+import { GeneralSection } from "./general-section.tsx";
 import { KeybindingsSection } from "./keybindings-section.tsx";
-import { LinksSection } from "./links-section.tsx";
 import { KeyboardSection } from "./keyboard-section.tsx";
+import { LinksSection } from "./links-section.tsx";
 import { MachinesSection } from "./machines-section.tsx";
-import { McpSection } from "./mcp-section.tsx";
-import { MembersSection } from "./members-section.tsx";
 import { MeshSection } from "./mesh-section.tsx";
 import { NotificationsSection } from "./notifications-section.tsx";
 import { PairSection } from "./pair-section.tsx";
 import { PrivacySection } from "./privacy-section.tsx";
 import { RelayUsageSection } from "./relay-usage-section.tsx";
-import { SectionHeader, SettingsCard } from "./settings-layout.tsx";
+import { McpPage } from "./remote-mcp-section.tsx";
+import { SectionHeader, SettingsCard, captionClass } from "./settings-layout.tsx";
 import { CONNECT_GROUP, type SectionId } from "./settings-sections.tsx";
 import { TerminalSection } from "./terminal-section.tsx";
 import { VoiceSection } from "./voice-section.tsx";
@@ -56,45 +55,64 @@ function Lead({ children }: { readonly children: ReactNode }) {
   );
 }
 
+/** Collapsible CLI commands block on Machines; opens automatically when linked via #connect, #pair, or #connect-a-machine. */
+export function FromTerminalDetails({ defaultOpen }: { readonly defaultOpen: boolean }) {
+  const tr = useT();
+  return (
+    <details id={CONNECT_GROUP} open={defaultOpen} className="group flex flex-col">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 select-none [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          aria-hidden
+          className="mb-2 size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
+        />
+        <h2 className={cn(captionClass, "px-0")}>{tr("From a terminal")}</h2>
+      </summary>
+      <SettingsCard>
+        <p className="py-3 text-(length:--settings-row-detail) leading-5 text-pretty text-muted-foreground">
+          {tr(
+            "Connect a device does this for you. By hand, one command on this host opens an invite, and the other computer joins with it; a join that asks waits for your approval under In your mesh.",
+          )}
+        </p>
+        <PairSection />
+      </SettingsCard>
+    </details>
+  );
+}
+
 /** The groups of one section, as both the phone's section page and the wide layout's form draw them. */
 export function SectionBody({
   section,
   joinedBrowser,
+  expandConnect = false,
 }: {
   readonly section: SectionId;
   readonly joinedBrowser: boolean;
+  readonly expandConnect?: boolean;
 }) {
+  const tr = useT();
+  const mesh = useBrowserMembership();
+  const hasMembershipView = mesh.phase !== "empty";
+
   switch (section) {
+    case "general":
+      return <GeneralSection />;
     case "device":
       return (
         <>
           {joinedBrowser ? (
-            <Lead>This browser is a member of the mesh. Each machine has its own connection.</Lead>
+            <Lead>{tr("This browser is a member of the mesh. Each machine has its own connection.")}</Lead>
           ) : (
             <Lead>
-              This app talks to one host: the computer that runs your terminals. Here is which host it reaches, whether
-              it is there now, this device's own settings, and under Advanced connection the route this app takes to
-              that host. The defaults work for everyone; change them only for a self-hosted relay or a development host.
+              {tr(
+                "This app talks to one host: the computer that runs your terminals. Here is which host it reaches, whether it is there now, paired devices, and under Advanced connection the route this app takes to that host. The defaults work for everyone; change them only for a self-hosted relay or a development host.",
+              )}
             </Lead>
           )}
-          <Group title={joinedBrowser ? "This member" : "Host"}>
+          <Group title={joinedBrowser ? tr("This member") : tr("Host")}>
             <DevicesSection />
           </Group>
-          <Group title="This device">
-            <DeviceSection />
-          </Group>
-          {!joinedBrowser && desktopMcp() !== null ? (
-            <Group title="MCP">
-              <McpSection />
-            </Group>
-          ) : null}
-          {browserMcpOffered({ joinedBrowser, desktop: desktopMcp() !== null }) ? (
-            <Group title="MCP">
-              <BrowserMcpSection />
-            </Group>
-          ) : null}
           {!joinedBrowser ? (
-            <Group title="Advanced connection">
+            <Group title={tr("Advanced connection")}>
               <ConnectionSection />
             </Group>
           ) : null}
@@ -104,45 +122,43 @@ export function SectionBody({
       return (
         <>
           {joinedBrowser ? (
-            <Lead>These are the machines in your mesh. Each row shows this browser's own connection.</Lead>
+            <Lead>{tr("These are the machines in your mesh. Each row shows this browser's own connection.")}</Lead>
           ) : (
             <Lead>
-              These are the computers in your mesh that this host reaches. Connecting a machine joins it to your mesh.
+              {tr(
+                "These are the computers in your mesh that this host reaches. Connecting a machine joins it to your mesh.",
+              )}
             </Lead>
           )}
-          <Group title="Machines" named>
-            {!joinedBrowser ? <MembersSection /> : null}
+          <Group title={tr("Machines")} named>
             <MachinesSection />
             {/* What a row's state means sits under the rows, where a reader meets it: on a phone the list leads (#1007). */}
             {!joinedBrowser ? (
               <p className="max-w-measure py-3 text-(length:--settings-row-detail) leading-5 text-pretty text-muted-foreground">
-                A machine that answers reads Connected, one still being dialled reads Connecting, and one that needs a
-                login says so; when a machine is offline the row says when it was last seen and, where the host knows a
-                cause, what it is.
+                {tr(
+                  "A machine that answers reads Connected, one still being dialled reads Connecting, and one that needs a login says so; when a machine is offline the row says when it was last seen and, where the host knows a cause, what it is.",
+                )}
               </p>
             ) : null}
           </Group>
-          {/* Connect a device (above, under the rows) is the way in; these are the same steps by hand (#2939). */}
-          <Group title="From a terminal" id={CONNECT_GROUP}>
-            <p className="py-3 text-(length:--settings-row-detail) leading-5 text-pretty text-muted-foreground">
-              Connect a device does this for you. By hand, one command on this host opens an invite, and the other
-              computer joins with it; a join that asks waits for your approval under In your mesh.
-            </p>
-            <PairSection />
+          {/* Pending approvals, banners, browser members (when not already in MembershipMachines), without duplicating machine rows. */}
+          <Group title={tr("In your mesh")}>
+            <MeshSection attentionOnly={joinedBrowser || hasMembershipView} deduplicateMachines />
           </Group>
-          <Group title="In your mesh">
-            <MeshSection attentionOnly={joinedBrowser} />
-          </Group>
+          {/* Connect a device (above, under the rows) is the way in; manual CLI steps are tucked in a collapsible details block. */}
+          <FromTerminalDetails defaultOpen={expandConnect} />
           {!joinedBrowser ? (
-            <Group title="Relay usage">
+            <Group title={tr("Relay usage")}>
               <RelayUsageSection />
             </Group>
           ) : null}
         </>
       );
+    case "mcp":
+      return <McpPage joinedBrowser={joinedBrowser} />;
     case "terminal":
       return (
-        <Group title="Terminal" named>
+        <Group title={tr("Terminal")} named>
           <TerminalSection />
         </Group>
       );
@@ -151,13 +167,13 @@ export function SectionBody({
       return <KeyboardSection />;
     case "links":
       return (
-        <Group title="Links" named>
+        <Group title={tr("Links")} named>
           <LinksSection />
         </Group>
       );
     case "notifications":
       return (
-        <Group title="Notifications" named>
+        <Group title={tr("Notifications")} named>
           <NotificationsSection />
         </Group>
       );
@@ -165,13 +181,13 @@ export function SectionBody({
       return <PrivacySection />;
     case "appearance":
       return (
-        <Group title="Appearance" named>
+        <Group title={tr("Appearance")} named>
           <AppearanceSection />
         </Group>
       );
     case "keybindings":
       return (
-        <Group title="Keybindings" named>
+        <Group title={tr("Keybindings")} named>
           <KeybindingsSection />
         </Group>
       );

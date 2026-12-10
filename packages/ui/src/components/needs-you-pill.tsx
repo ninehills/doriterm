@@ -1,4 +1,5 @@
 import type { JSX } from "react";
+import { useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import { StatusIndicator } from "./status.tsx";
 
@@ -14,14 +15,15 @@ export interface NeedsYouPillProps {
  * Renders nothing while count <= 0.
  */
 export function NeedsYouPill({ count, compact = false, onOpen, className }: NeedsYouPillProps): JSX.Element | null {
+  const t = useT();
   if (count <= 0) return null;
-  const ariaLabel = `${count} needs you, open the next`;
+  const ariaLabel = t("{count} needs you, open the next", { count });
   return (
     <button
       type="button"
       onClick={onOpen}
       aria-label={ariaLabel}
-      title="Open the next terminal that needs you"
+      title={t("Open the next terminal that needs you")}
       className={cn(
         "motion-arrive relative inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-full text-2xs font-semibold whitespace-nowrap tabular-nums select-none",
         "bg-status-blocked/15 text-status-blocked-text hover:bg-status-blocked/20",
@@ -33,7 +35,7 @@ export function NeedsYouPill({ count, compact = false, onOpen, className }: Need
       )}
     >
       <StatusIndicator status="blocked" decorative />
-      {compact ? String(count) : `${count} needs you`}
+      {compact ? String(count) : t("{count} needs you", { count })}
     </button>
   );
 }

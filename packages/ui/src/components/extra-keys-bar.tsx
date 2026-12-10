@@ -1,5 +1,6 @@
 import { ClipboardPaste, CornerDownLeft, Keyboard, KeyboardOff, List, Move, SquarePen } from "lucide-react";
 import { type CSSProperties, type ReactElement, type ReactNode, type Ref, useRef } from "react";
+import { useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import { DIRECTION_PAD_WIDTH_PX as PAD_WIDTH_PX, DirectionPad } from "./direction-pad.tsx";
 import { DEFAULT_EXTRA_KEYS } from "./extra-keys-defaults.tsx";
@@ -93,6 +94,7 @@ function padPlace(anchor: HTMLElement | null, bar: HTMLElement | null): { left: 
  * as the strip scrolls.
  */
 export function ExtraKeysBar(props: ExtraKeysBarProps) {
+  const t = useT();
   const { keys = DEFAULT_EXTRA_KEYS, packKeys = [], latched = [], onKey, onKeyHold, padOpen = false } = props;
   const { inputBox = false, keyboardDown = false, onShowKeyboardStart } = props;
   const arrows = useRef<HTMLButtonElement | null>(null);
@@ -102,7 +104,7 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
       key={PAD_KEY_ID}
       ref={arrows}
       type="button"
-      aria-label="Arrow keys"
+      aria-label={t("Arrow keys")}
       aria-pressed={padOpen}
       onMouseDown={keepFocus}
       onClick={props.onPad}
@@ -115,7 +117,7 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
     <button
       key={PASTE_KEY_ID}
       type="button"
-      aria-label="Paste"
+      aria-label={t("Paste")}
       onMouseDown={keepFocus}
       onClick={props.onPaste}
       className={cn(key, idleKey)}
@@ -138,7 +140,7 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
       />
     );
   const sessions = (
-    <button type="button" aria-label="Switch session" onMouseDown={keepFocus} className={cn(key, idleKey)}>
+    <button type="button" aria-label={t("Switch session")} onMouseDown={keepFocus} className={cn(key, idleKey)}>
       <List />
     </button>
   );
@@ -160,7 +162,7 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
     <div
       ref={setBar}
       role="toolbar"
-      aria-label="Terminal keys"
+      aria-label={t("Terminal keys")}
       style={props.style}
       className={cn("relative px-1.5 py-1", props.className)}
     >
@@ -173,7 +175,7 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
         />
       )}
       <div className="flex h-[3.25rem] items-center rounded-full border border-border bg-chrome/95 pl-1 shadow-lg backdrop-blur-md">
-        <div role="group" aria-label="Keys" className="flex min-w-0 flex-1">
+        <div role="group" aria-label={t("Keys")} className="flex min-w-0 flex-1">
           <KeyStrip onScroll={closeIfMoved}>
             {own.map(textKey)}
             {own.some((entry) => entry.id === PAD_KEY_ID) ? null : padKey}
@@ -181,7 +183,7 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
               <>
                 <button
                   type="button"
-                  aria-label="Return"
+                  aria-label={t("Return")}
                   onMouseDown={keepFocus}
                   onClick={props.onReturn}
                   className={cn(key, "text-ring active:bg-selected")}
@@ -195,11 +197,11 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
           </KeyStrip>
         </div>
         <span aria-hidden className="h-6 w-px shrink-0 bg-border" />
-        <div role="group" aria-label="Actions" className="flex shrink-0 items-center px-1">
+        <div role="group" aria-label={t("Actions")} className="flex shrink-0 items-center px-1">
           {props.onInputBox === undefined ? null : (
             <button
               type="button"
-              aria-label="Type in a field"
+              aria-label={t("Type in a field")}
               aria-pressed={inputBox}
               onMouseDown={keepFocus}
               onClick={props.onInputBox}
@@ -211,7 +213,7 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
           {props.mic}
           <button
             type="button"
-            aria-label={keyboardDown ? "Show keyboard" : (props.hideLabel ?? "Hide keyboard")}
+            aria-label={keyboardDown ? t("Show keyboard") : (props.hideLabel ?? t("Hide keyboard"))}
             onPointerDown={
               !keyboardDown || onShowKeyboardStart === undefined
                 ? undefined

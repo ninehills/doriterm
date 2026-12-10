@@ -1,4 +1,4 @@
-import { Badge, Button, Sheet } from "@doriface/ui";
+import { Badge, Button, Sheet, useT } from "@doriface/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { Check } from "lucide-react";
 import { packEntries, packName } from "../keybar/entries.ts";
@@ -18,18 +18,19 @@ export interface PackSheetProps {
  * the row, and the choice stays on this device. Long-press Ctrl opens this panel; the bar's key held down opens it too.
  */
 export function PackSheet({ open, onOpenChange, settings }: PackSheetProps) {
+  const t = useT();
   const navigate = useNavigate();
   const choose = (id: string | null): void => {
     void keyBarStore.update((current) => setActivePack(current, id));
     onOpenChange(false);
   };
   return (
-    <Sheet title="Shortcut packs" side="bottom" open={open} onOpenChange={onOpenChange}>
+    <Sheet title={t("Shortcut packs")} side="bottom" open={open} onOpenChange={onOpenChange}>
       <p className="pb-2 text-prose text-muted-foreground">
-        A pack's keys lead the bar; your own follow them. Long-press Ctrl opens this panel.
+        {t("A pack's keys lead the bar; your own follow them. Long-press Ctrl opens this panel.")}
       </p>
       {settings.packs.length === 0 ? (
-        <p className="pb-2 text-prose text-muted-foreground">No packs yet. Add one in Settings &gt; Keyboard.</p>
+        <p className="pb-2 text-prose text-muted-foreground">{t("No packs yet. Add one in Settings > Keyboard.")}</p>
       ) : (
         <div role="list" className="flex flex-col">
           <button
@@ -39,7 +40,7 @@ export function PackSheet({ open, onOpenChange, settings }: PackSheetProps) {
             onClick={() => choose(null)}
             className="flex min-h-11 items-center gap-2 rounded-md px-2 text-left text-sm text-foreground active:bg-selected"
           >
-            <span className="min-w-0 flex-1">No pack</span>
+            <span className="min-w-0 flex-1">{t("No pack")}</span>
             {settings.activePack === null ? <Check aria-hidden className="size-4" /> : null}
           </button>
           {settings.packs.map((id) => {
@@ -55,12 +56,12 @@ export function PackSheet({ open, onOpenChange, settings }: PackSheetProps) {
                 className="flex min-h-11 items-center gap-2 rounded-md px-2 text-left text-sm text-foreground active:bg-selected"
               >
                 <span className="min-w-0 flex-1">
-                  {packName(id)}
+                  {t(packName(id))}
                   <span className="block text-xs text-muted-foreground">
-                    {count} {count === 1 ? "key" : "keys"}
+                    {count === 1 ? t("1 key") : t("{count} keys", { count })}
                   </span>
                 </span>
-                {active ? <Badge>In the bar</Badge> : null}
+                {active ? <Badge>{t("In the bar")}</Badge> : null}
                 {active ? <Check aria-hidden className="size-4" /> : null}
               </button>
             );
@@ -75,7 +76,7 @@ export function PackSheet({ open, onOpenChange, settings }: PackSheetProps) {
           void navigate({ to: "/settings", hash: "keyboard" });
         }}
       >
-        Edit keys and packs
+        {t("Edit keys and packs")}
       </Button>
     </Sheet>
   );

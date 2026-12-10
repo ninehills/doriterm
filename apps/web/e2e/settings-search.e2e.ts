@@ -140,8 +140,9 @@ test.describe("phone", () => {
     await page.goto("/settings");
     await field(page).fill("relay");
     const list = settings(page).locator("[data-settings-list]");
-    await expect(list.getByRole("button", { name: "This device" })).toBeVisible();
-    await expect(list.getByRole("button")).toHaveCount(1);
+    await expect(list.getByRole("button", { name: "Connection" })).toBeVisible();
+    await expect(list.getByRole("button", { name: "Machines" })).toBeVisible();
+    await expect(list.getByRole("button")).toHaveCount(2);
   });
 
   test("a tapped match opens its section with that row in view (#1528)", async ({ page }) => {

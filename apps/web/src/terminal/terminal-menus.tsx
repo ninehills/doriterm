@@ -1,4 +1,4 @@
-import { MenuItem, MenuSeparator, PointMenu, useToastManager } from "@doriface/ui";
+import { MenuItem, MenuSeparator, PointMenu, useT, useToastManager } from "@doriface/ui";
 import type { TerminalHandle, WTerm } from "@wterm/react";
 import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { bridgeMethod } from "../desktop/bridge.ts";
@@ -39,6 +39,7 @@ interface TerminalMenusProps {
 
 /** A held touch's Copy and Paste menu, and the right-click menu every terminal has (#3445). */
 export function TerminalMenus({ wt, handle, trimCopy, pasteFiles, browsing }: TerminalMenusProps) {
+  const t = useT();
   const toasts = useToastManager();
   const overrides = useOverrides();
   /** Where a held touch lifted, while its menu of Copy and Paste is open. */
@@ -61,7 +62,7 @@ export function TerminalMenus({ wt, handle, trimCopy, pasteFiles, browsing }: Te
     const platform = currentPlatform();
     const keymap = resolveKeymap(platform, overrides);
     return terminalMenuEntries({ selection: menu?.selection ?? "", readOnly: browsing, keymap, platform });
-  }, [menu, browsing, overrides]);
+  }, [menu, browsing, overrides, t]);
   const run = (action: string, selection: string): void => {
     acted.current = true;
     if (action === "terminal.copy") {
@@ -77,7 +78,7 @@ export function TerminalMenus({ wt, handle, trimCopy, pasteFiles, browsing }: Te
         .then(() => menuClipboard())
         .then(
           (read) => ("files" in read ? pasteFiles(read.files) : pasteInto(element, read.text)),
-          () => toasts.add({ type: "warning", title: "Paste needs access to the clipboard" }),
+          () => toasts.add({ type: "warning", title: t("Paste needs access to the clipboard") }),
         );
       giveBack();
       return;
@@ -99,7 +100,7 @@ export function TerminalMenus({ wt, handle, trimCopy, pasteFiles, browsing }: Te
       />
       <PointMenu
         at={menu === null ? null : { x: menu.x, y: menu.y }}
-        label="Terminal"
+        label={t("Terminal")}
         onClose={() => {
           setMenu(null);
           if (!acted.current) giveBack();

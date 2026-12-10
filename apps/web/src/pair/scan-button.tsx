@@ -1,4 +1,4 @@
-import { Button, Notice } from "@doriface/ui";
+import { Button, Notice, t, useT } from "@doriface/ui";
 import { Camera } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { trackOnboardingStep, trackScanResult } from "../telemetry/track.ts";
@@ -11,12 +11,12 @@ interface ScanFailureNotice {
 
 function noticeOf(cause: unknown): ScanFailureNotice {
   if (cause instanceof ScanError) {
-    if (cause.failure === "timeout") return { title: "No QR code was read", body: cause.message };
-    if (cause.failure === "unsupported") return { title: "This browser cannot scan codes", body: cause.message };
-    return { title: "The camera could not read the code", body: cause.message };
+    if (cause.failure === "timeout") return { title: t("No QR code was read"), body: cause.message };
+    if (cause.failure === "unsupported") return { title: t("This browser cannot scan codes"), body: cause.message };
+    return { title: t("The camera could not read the code"), body: cause.message };
   }
   return {
-    title: "The camera did not start",
+    title: t("The camera did not start"),
     body: cause instanceof Error ? cause.message : String(cause),
   };
 }
@@ -30,6 +30,7 @@ function isStopped(cause: unknown, signal: AbortSignal): boolean {
  * or navigates on what it reads.
  */
 export function ScanButton({ onText }: { readonly onText: (text: string) => void }) {
+  const translate = useT();
   const [open, setOpen] = useState(false);
   const [failure, setFailure] = useState<ScanFailureNotice | null>(null);
   const video = useRef<HTMLVideoElement | null>(null);
@@ -81,7 +82,7 @@ export function ScanButton({ onText }: { readonly onText: (text: string) => void
           }}
         >
           <Camera aria-hidden className="size-4" />
-          Scan the QR code
+          {translate("Scan the QR code")}
         </Button>
       </div>
     );
@@ -92,14 +93,14 @@ export function ScanButton({ onText }: { readonly onText: (text: string) => void
         ref={video}
         muted
         playsInline
-        aria-label="Camera preview, looking for the host's QR code"
+        aria-label={translate("Camera preview, looking for the host's QR code")}
         className="aspect-square w-full rounded-xl bg-black object-cover"
       />
       <p role="status" className="text-center text-prose text-muted-foreground">
-        Point the camera at the host&apos;s QR code.
+        {translate("Point the camera at the host's QR code.")}
       </p>
       <Button variant="ghost" onClick={stop}>
-        Stop scanning
+        {translate("Stop scanning")}
       </Button>
     </div>
   );

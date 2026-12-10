@@ -1,3 +1,5 @@
+import { t } from "@doriface/ui";
+
 export type Scope = "app" | "terminal";
 
 /** How Settings > Keybindings and the shortcuts dialog head each scope's group. */
@@ -168,7 +170,7 @@ export function actionFor(id: string): ActionDef | null {
   return {
     id,
     scope: "terminal",
-    label: SEND_LABEL[text] ?? `Send "${displayBytes(sendBytes(id))}"`,
+    label: SEND_LABEL[text] ?? t('Send "{text}"', { text: displayBytes(sendBytes(id)) }),
     ghostty: `text:${escapeGhostty(text)}`,
   };
 }

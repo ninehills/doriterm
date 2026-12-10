@@ -1,5 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import { Button, cn, EmptyState, IconButton, SegmentedControl, Spinner } from "@doriface/ui";
+import { Button, cn, EmptyState, IconButton, SegmentedControl, Spinner, useT } from "@doriface/ui";
 import { FileText, FileWarning, GitBranch } from "lucide-react";
 import { CopyButton, WrapToggle } from "../viewer/text-controls.tsx";
 import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
@@ -13,11 +13,14 @@ export type { DiffMode };
 
 const DiffView = lazy(() => import("./diff-view.tsx"));
 
-const Reading = ({ className }: { readonly className: string }) => (
-  <p role="status" className={cn("flex items-center gap-2 text-sm text-muted-foreground", className)}>
-    <Spinner /> Reading the diff…
-  </p>
-);
+function Reading({ className }: { readonly className: string }) {
+  const t = useT();
+  return (
+    <p role="status" className={cn("flex items-center gap-2 text-sm text-muted-foreground", className)}>
+      <Spinner /> {t("Reading the diff…")}
+    </p>
+  );
+}
 
 function useDiff(connection: HcConnection, folder: string, path: string, on: string | null, attempt: number) {
   const [committed, setCommitted] = useState(0);
@@ -48,12 +51,13 @@ export function DiffCard(props: {
   readonly path: string;
   readonly on: string | null;
 }) {
+  const t = useT();
   const { connection, folder, path, on } = props;
   const [attempt, setAttempt] = useState(0);
   const read = useDiff(connection, folder, path, on, attempt);
   return (
     <div
-      aria-label={`${path} diff`}
+      aria-label={t("{path} diff", { path })}
       role="region"
       data-slot="diff-card"
       tabIndex={0}
@@ -63,9 +67,9 @@ export function DiffCard(props: {
         <Reading className="p-2" />
       ) : read.kind === "refused" ? (
         <p className="flex items-center gap-2 p-2 font-sans text-sm text-muted-foreground">
-          Can't read the diff: {read.reason}
+          {t("Can't read the diff: {reason}", { reason: read.reason })}
           <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
-            Retry
+            {t("Retry")}
           </Button>
         </p>
       ) : (
@@ -130,17 +134,22 @@ export function DiffPaneView(props: {
   readonly onOpenFile: () => void;
   readonly onRetry: () => void;
 }) {
+  const t = useT();
   const { path, read, mode, onMode, wrap, onWrap, onOpenFile, onRetry } = props;
   const counts = read !== "reading" && read.kind === "read" ? patchCounts(read.value) : null;
   return (
-    <section aria-label={`${path} diff`} data-slot="diff" className="flex min-h-0 min-w-0 flex-1 flex-col bg-card">
+    <section
+      aria-label={t("{path} diff", { path })}
+      data-slot="diff"
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-card"
+    >
       <header className="flex h-(--tabbar-height) shrink-0 items-center gap-2 border-b border-border px-3 text-sm">
         <GitBranch aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate font-medium text-foreground [direction:rtl] text-left">
           <bdi>{path}</bdi>
         </span>
         <span className="flex flex-1 shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
-          vs HEAD
+          {t("vs HEAD")}
           {counts === null ? null : (
             <span data-slot="diff-counts" className="tabular-nums">
               {"\u00b7"} <span className="text-(--term-color-2)">+{counts.added}</span>{" "}
@@ -152,30 +161,36 @@ export function DiffPaneView(props: {
           )}
         </span>
         <SegmentedControl
-          label="Diff layout"
+          label={t("Diff layout")}
           compact
           value={mode}
           onValueChange={onMode}
           options={[
-            { value: "inline", label: "Inline" },
-            { value: "split", label: "Split" },
+            { value: "inline", label: t("Inline") },
+            { value: "split", label: t("Split") },
           ]}
         />
         <WrapToggle wrap={wrap} onWrap={onWrap} />
-        {read !== "reading" && read.kind === "read" ? <CopyButton text={read.value} label="Copy patch" /> : null}
-        <IconButton size="sm" variant="ghost" label="Open file" icon={<FileText aria-hidden />} onClick={onOpenFile} />
+        {read !== "reading" && read.kind === "read" ? <CopyButton text={read.value} label={t("Copy patch")} /> : null}
+        <IconButton
+          size="sm"
+          variant="ghost"
+          label={t("Open file")}
+          icon={<FileText aria-hidden />}
+          onClick={onOpenFile}
+        />
       </header>
       {read === "reading" ? (
         <Reading className="p-4" />
       ) : read.kind === "refused" ? (
         <EmptyState
           icon={<FileWarning aria-hidden />}
-          title={`Can't read the diff of ${path}`}
+          title={t("Can't read the diff of {path}", { path })}
           description={read.reason}
-          actions={<Button onClick={onRetry}>Retry</Button>}
+          actions={<Button onClick={onRetry}>{t("Retry")}</Button>}
         />
       ) : read.value.trim() === "" ? (
-        <p className="p-4 text-sm text-muted-foreground">{path} has no text changes to show.</p>
+        <p className="p-4 text-sm text-muted-foreground">{t("{path} has no text changes to show.", { path })}</p>
       ) : (
         <Suspense fallback={<Reading className="p-4" />}>
           {mode === "split" ? (
@@ -184,7 +199,7 @@ export function DiffPaneView(props: {
               className="grid shrink-0 grid-cols-2 border-b border-border text-xs text-muted-foreground"
             >
               <span className="border-r border-border px-3 py-1">HEAD</span>
-              <span className="px-3 py-1">Working tree</span>
+              <span className="px-3 py-1">{t("Working tree")}</span>
             </div>
           ) : null}
           <div

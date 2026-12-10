@@ -1,10 +1,10 @@
-import { Button, Notice, SettingRow, TechnicalDetails, cn } from "@doriface/ui";
+import { Button, Notice, SettingRow, TechnicalDetails, cn, useT } from "@doriface/ui";
 import { Monitor, Server } from "lucide-react";
 import type { ReactNode } from "react";
 import type { MemberEntry } from "../connection/mesh-connections.ts";
 import { connectionStore, useConnectionSettings, useMeshMembers } from "../connection/store.ts";
-import { RetryButton } from "../workspace/retry-button.tsx";
 import { showMachine } from "../mesh/membership-state.ts";
+import { RetryButton } from "../workspace/retry-button.tsx";
 
 const WORDS: Readonly<Record<MemberEntry["state"]["phase"], string>> = {
   open: "Connected",
@@ -16,11 +16,6 @@ const WORDS: Readonly<Record<MemberEntry["state"]["phase"], string>> = {
 
 const PROBLEMS = new Set(["failed", "host-failed"]);
 
-/**
- * Whether the list is shown, how many rows it has and how many read connected, decided away from React so the rule can
- * be tested: every member this app holds a session to keeps its own row, one member dropping says so in that row instead
- * of taking the list with it, and a single machine is no list at all (#1296, #942 stage 6).
- */
 export interface MembersSummary {
   readonly listed: boolean;
   readonly total: number;
@@ -35,11 +30,6 @@ export function summarizeMembers(entries: readonly MemberEntry[]): MembersSummar
   };
 }
 
-/**
- * What a member's row offers (#1296): a machine in trouble offers Retry, which is what brings it back; any other machine
- * than the one this app is attached to offers Switch to this machine; the attached one offers nothing. Decided away from
- * React so the rule the row renders is the rule the tests pin.
- */
 export function rowAction(entry: MemberEntry, selectedHostId: string): "retry" | "switch" | null {
   if (PROBLEMS.has(entry.state.phase)) return "retry";
   return entry.target.hostId === selectedHostId ? null : "switch";
@@ -56,12 +46,12 @@ function title(icon: ReactNode, name: string) {
   );
 }
 
-function stateLine(entry: MemberEntry): ReactNode {
+function stateLine(entry: MemberEntry, tr: ReturnType<typeof useT>): ReactNode {
   const { state } = entry;
   const problem = PROBLEMS.has(state.phase);
   return (
     <>
-      <span className={cn(problem && "text-status-blocked-text")}>{WORDS[state.phase]}</span>
+      <span className={cn(problem && "text-status-blocked-text")}>{tr(WORDS[state.phase])}</span>
       {state.phase === "failed" ? (
         <TechnicalDetails details={state.error.message} label={entry.target.hostName || entry.target.hostId} />
       ) : null}
@@ -80,9 +70,10 @@ export function MemberConnections({
   readonly members: readonly MemberEntry[];
   readonly selectedHostId: string;
 }) {
+  const tr = useT();
   return (
     // Named so a screen reader can tell this list from the Machines list under it (#1170).
-    <ul aria-label="Connections" className="flex flex-col divide-y divide-border">
+    <ul aria-label={tr("Connections")} className="flex flex-col divide-y divide-border">
       {members.map((entry) => {
         const action = rowAction(entry, selectedHostId);
         return (
@@ -94,7 +85,7 @@ export function MemberConnections({
                 entry.target.hostId === selectedHostId ? <Monitor aria-hidden /> : <Server aria-hidden />,
                 entry.target.hostName === "" ? entry.target.hostId : entry.target.hostName,
               )}
-              description={stateLine(entry)}
+              description={stateLine(entry, tr)}
               control={
                 action === "retry" ? (
                   <RetryButton
@@ -109,7 +100,7 @@ export function MemberConnections({
                       void showMachine(entry.target.hostId);
                     }}
                   >
-                    Switch to this machine
+                    {tr("Switch to this machine")}
                   </Button>
                 )
               }
@@ -121,14 +112,9 @@ export function MemberConnections({
   );
 }
 
-/**
- * Every machine this app holds its own connection to, each with that connection's own state.
- *
- * The list is the point: a machine that is down is a row saying so, never the whole screen saying it is not connected. It
- * appears only once there is more than one machine to tell apart; with a single machine the sections below already say
- * everything about it.
- */
+/** Every machine this app holds its own connection to, each with that connection's own state. */
 export function MembersSection() {
+  const tr = useT();
   const members = useMeshMembers();
   const selectedHostId = useConnectionSettings().hostId;
   const summary = summarizeMembers(members);
@@ -137,8 +123,8 @@ export function MembersSection() {
     <div className="flex flex-col gap-3">
       <MemberConnections members={members} selectedHostId={selectedHostId} />
       {summary.open === summary.total ? null : (
-        <Notice tone="info" title="One machine down is one machine down">
-          Each machine has its own connection, so the others stay usable while one is away.
+        <Notice tone="info" title={tr("One machine down is one machine down")}>
+          {tr("Each machine has its own connection, so the others stay usable while one is away.")}
         </Notice>
       )}
     </div>

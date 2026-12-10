@@ -1,5 +1,6 @@
 import { ChevronRight, Folder } from "lucide-react";
 import { useRef } from "react";
+import { t, useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import { ROW_FEEL } from "../lib/row-feel.ts";
 import { useRowFloors } from "./row-floors.ts";
@@ -16,11 +17,9 @@ export interface SpaceGit {
   readonly dirty: boolean;
 }
 
-const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? "" : "s"}`;
-
 /** The branch, or "detached": the part that shrinks to an ellipsis. */
 function gitHead(git: SpaceGit): string {
-  return git.detached || git.branch === undefined ? "detached" : git.branch;
+  return git.detached || git.branch === undefined ? t("detached") : git.branch;
 }
 
 /** The star for uncommitted changes, then ahead and behind: these always show whole. */
@@ -36,10 +35,18 @@ export function gitText(git: SpaceGit): string {
 /** The same in words, for the tooltip and the accessible name. */
 export function gitWords(git: SpaceGit): string {
   return [
-    git.detached || git.branch === undefined ? "Detached HEAD" : `On ${git.branch}`,
-    git.ahead > 0 ? `${plural(git.ahead, "commit")} ahead` : undefined,
-    git.behind > 0 ? `${plural(git.behind, "commit")} behind` : undefined,
-    git.dirty ? "uncommitted changes" : undefined,
+    git.detached || git.branch === undefined ? t("Detached HEAD") : t("On {branch}", { branch: git.branch }),
+    git.ahead > 0
+      ? git.ahead === 1
+        ? t("1 commit ahead")
+        : t("{count} commits ahead", { count: git.ahead })
+      : undefined,
+    git.behind > 0
+      ? git.behind === 1
+        ? t("1 commit behind")
+        : t("{count} commits behind", { count: git.behind })
+      : undefined,
+    git.dirty ? t("uncommitted changes") : undefined,
   ]
     .filter((part) => part !== undefined)
     .join(", ");
@@ -84,6 +91,7 @@ export function SpaceRow({
   chevron = false,
   className,
 }: SpaceRowProps) {
+  const tr = useT();
   const row = useRef<HTMLButtonElement | null>(null);
   const machine = hideMachine ? undefined : space.machine;
   const git = space.git === undefined ? undefined : gitText(space.git);
@@ -144,7 +152,7 @@ export function SpaceRow({
             {space.attention === undefined ? null : <StatusIndicator status={space.attention} className="size-3" />}
             <span
               data-numeric
-              aria-label={`${space.tabs} tabs`}
+              aria-label={tr("{count} tabs", { count: space.tabs })}
               className="min-w-4 text-right text-xs whitespace-nowrap text-muted-foreground"
             >
               {space.tabs}

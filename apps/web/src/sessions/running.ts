@@ -1,6 +1,6 @@
 import type { Terminal } from "@doriface/protocol";
 import type { AgentStatus } from "@doriface/ui";
-import { statusRank } from "@doriface/ui";
+import { statusRank, t } from "@doriface/ui";
 import { agentStatus } from "../workspace/attention.ts";
 import { capped, stripControls } from "./command-label.ts";
 import { machineOf, terminalTitle } from "../workspace/model.ts";
@@ -22,7 +22,7 @@ export function running(
     .filter((terminal) => terminal.state === "live")
     .map((terminal) => {
       const status = agentStatus(terminal);
-      const parts = [spaceOf(terminal.address), machineOf(terminal.address) ?? "this machine"].filter(Boolean);
+      const parts = [spaceOf(terminal.address), machineOf(terminal.address) ?? t("this machine")].filter(Boolean);
       return {
         address: terminal.address,
         title: capped(stripControls(terminalTitle(terminal))),

@@ -1,4 +1,4 @@
-import { Button, Notice } from "@doriface/ui";
+import { Button, Notice, useT } from "@doriface/ui";
 import { type AnswerPhase, dismissPromptAnswer, usePromptAnswer } from "./prompt-answer.ts";
 
 const SHOWN: Readonly<Record<AnswerPhase, { tone: "info" | "warning" | "error"; title: string; body: string }>> = {
@@ -24,6 +24,7 @@ const SHOWN: Readonly<Record<AnswerPhase, { tone: "info" | "warning" | "error"; 
 
 /** The state of an Allow tapped on a notification, over the workspace until it is dismissed. */
 export function PromptAnswerBanner() {
+  const tr = useT();
   const answer = usePromptAnswer();
   if (answer === null) return null;
   const shown = SHOWN[answer.phase];
@@ -37,16 +38,16 @@ export function PromptAnswerBanner() {
       >
         <Notice
           tone={shown.tone}
-          title={shown.title}
+          title={tr(shown.title)}
           actions={
             answer.phase === "waiting" || answer.phase === "sending" ? null : (
               <Button size="sm" onClick={dismissPromptAnswer}>
-                Dismiss
+                {tr("Dismiss")}
               </Button>
             )
           }
         >
-          {shown.body}
+          {tr(shown.body)}
         </Notice>
       </div>
     </div>

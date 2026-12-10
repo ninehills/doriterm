@@ -4,7 +4,9 @@ import { cancelLeave } from "./leave-motion.ts";
 import { motionsOf } from "./motion-target.ts";
 import { setSidebarMoving } from "./sidebar-moving.ts";
 
-const SIDEBAR = 'aside[aria-label="Workspace"]';
+const querySidebar = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>("aside[data-workspace-sidebar]") ??
+  document.querySelector<HTMLElement>('aside[aria-label="Workspace"]');
 const TABBAR = ":scope > [data-titlebar]";
 const BRAND = "[data-sidebar-brand]";
 const SLIDE_SOURCE = {};
@@ -100,7 +102,7 @@ export function useSidebarSlide(
       stopAll(element, shellEl);
       return;
     }
-    const aside = shown ? document.querySelector<HTMLElement>(SIDEBAR) : null;
+    const aside = shown ? querySidebar() : null;
     if (aside !== null) width.current = aside.getBoundingClientRect().width;
     const travel = width.current;
     if (travel <= 0) {
@@ -188,7 +190,7 @@ export function useSidebarSlide(
   // Runs after the toggle effect so a `shown` flip reads the pre-toggle resting geometry before it updates.
   useLayoutEffect(() => {
     if (sliding.current) return;
-    const aside = document.querySelector<HTMLElement>(SIDEBAR);
+    const aside = querySidebar();
     if (aside !== null) width.current = aside.getBoundingClientRect().width;
     const element = content.current;
     if (element === null) return;

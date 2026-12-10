@@ -1,5 +1,6 @@
-import { KEY_BY_NAME } from "./keys.ts";
+import { t } from "@doriface/ui";
 import type { TerminalConfig } from "./config.ts";
+import { KEY_BY_NAME } from "./keys.ts";
 import { checkValue } from "./values.ts";
 
 export type LineStatus = "applies" | "new-terminals" | "unsupported" | "invalid" | "unknown";
@@ -39,14 +40,14 @@ export function parseGhosttyConfig(text: string): ParsedConfig {
     const eq = trimmed.indexOf("=");
     const line = index + 1;
     if (eq === -1) {
-      lines.push({ line, key: trimmed, value: "", status: "invalid", reason: "expects key = value" });
+      lines.push({ line, key: trimmed, value: "", status: "invalid", reason: t("expects key = value") });
       return;
     }
     const key = trimmed.slice(0, eq).trim();
     const value = unquote(trimmed.slice(eq + 1).trim());
     const def = KEY_BY_NAME.get(key);
     if (def === undefined) {
-      lines.push({ line, key, value, status: "unknown", reason: "not a terminal setting Doriterm knows" });
+      lines.push({ line, key, value, status: "unknown", reason: t("not a terminal setting Doriterm knows") });
       return;
     }
     if (value === "") {
@@ -54,13 +55,13 @@ export function parseGhosttyConfig(text: string): ParsedConfig {
       touched.add(key);
       lines.push(
         def.support.level === "unsupported"
-          ? { line, key, value, status: "unsupported", reason: def.support.reason }
+          ? { line, key, value, status: "unsupported", reason: t(def.support.reason) }
           : {
               line,
               key,
               value,
               status: def.support.level === "live" ? "applies" : "new-terminals",
-              reason: "resets to the default",
+              reason: t("resets to the default"),
             },
       );
       return;
@@ -76,7 +77,7 @@ export function parseGhosttyConfig(text: string): ParsedConfig {
     const support = def.support;
     lines.push(
       support.level === "unsupported"
-        ? { line, key, value, status: "unsupported", reason: support.reason }
+        ? { line, key, value, status: "unsupported", reason: t(support.reason) }
         : { line, key, value, status: support.level === "live" ? "applies" : "new-terminals" },
     );
   });

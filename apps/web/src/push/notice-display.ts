@@ -1,4 +1,5 @@
 import { type NoticeContext, type NoticePrompt, noticeText, type PushNotice } from "@doriface/protocol";
+import { getLocale, t } from "@doriface/ui";
 
 /** The two answers a permission notice offers where the platform shows notification actions and the host names no rows. */
 export const ANSWER_ACTIONS = [
@@ -58,9 +59,13 @@ export function noticeDisplay(
 ): NoticeDisplay {
   const asks = notice.k === "permission" || notice.k === "input";
   const actions =
-    asks && prompt !== undefined ? rowActions(prompt, max) : notice.k === "permission" ? ANSWER_ACTIONS : [];
+    asks && prompt !== undefined
+      ? rowActions(prompt, max)
+      : notice.k === "permission"
+        ? ANSWER_ACTIONS.map((entry) => ({ action: entry.action, title: t(entry.title) }))
+        : [];
   return {
-    ...noticeText(notice.k, context),
+    ...noticeText(notice.k, context, getLocale()),
     tag: notice.n,
     data: notice,
     actions,

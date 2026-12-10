@@ -2,7 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import type { JsonObject } from "@doriface/protocol";
 import { DEVICES_MOD } from "@doriface/protocol/layout";
 import { PANEL_MODS } from "@doriface/protocol/panels";
-import { Button, IconButton } from "@doriface/ui";
+import { Button, IconButton, t, useT } from "@doriface/ui";
 import { ChevronLeft, X } from "lucide-react";
 import { type ReactNode, useMemo, useRef } from "react";
 import { type PanelActions, paneKindOf } from "./pane-kinds.tsx";
@@ -31,6 +31,7 @@ export function PhonePaneFrame(props: {
   readonly embedded?: boolean;
   readonly children: ReactNode;
 }) {
+  const tr = useT();
   const section = (
     <section
       data-pane-kind={props.kind}
@@ -40,7 +41,7 @@ export function PhonePaneFrame(props: {
       <header className="flex shrink-0 items-center gap-1 border-b border-border px-2 pt-[max(0.5rem,var(--safe-top))] pb-1">
         <Button
           variant="ghost"
-          aria-label={`Back to ${props.backTo}`}
+          aria-label={tr("Back to {name}", { name: props.backTo })}
           className="min-h-(--control) gap-1 px-2 text-foreground"
           onClick={props.onBack}
         >
@@ -52,7 +53,7 @@ export function PhonePaneFrame(props: {
           {props.title}
         </h1>
         {props.onClose === undefined ? null : (
-          <IconButton label="Close pane" icon={<X />} size="md" onClick={props.onClose} />
+          <IconButton label={tr("Close pane")} icon={<X />} size="md" onClick={props.onClose} />
         )}
       </header>
       {props.children}
@@ -93,6 +94,7 @@ export function PhonePaneScreen(props: {
   readonly footer?: ReactNode;
   readonly embedded?: boolean;
 }) {
+  useT();
   const { connection, place, mod, actions, sends } = props;
   const kind = paneKindOf(mod, props.props);
   const Icon = kind.icon;
@@ -188,7 +190,7 @@ export function phoneSectionView(view: {
       props={pane?.props ?? null}
       actions={view.actions}
       sends={{ typeWhenShown: holdTyping }}
-      backTo="Agents"
+      backTo={t("Agents")}
       arrive={false}
       onBack={view.onBack}
       footer={view.footer}

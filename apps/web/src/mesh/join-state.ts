@@ -1,5 +1,6 @@
 import { base64urlDecode, closeCodeOf } from "@doriface/crypto";
 import { JOIN_NO_COMMIT, JoinRefused, meshInviteOf, type MeshLines } from "@doriface/mesh/join";
+import { t } from "@doriface/ui";
 import type { BrowserIdentity } from "./identity.ts";
 import { BundleRefused, type MembershipStore } from "./membership.ts";
 import type { KeyValueStore } from "../storage/idb.ts";
@@ -111,9 +112,11 @@ export class BrowserJoin {
         this.#show({
           phase: "refused",
           reason: refusedResume
-            ? "Ask for a new invite"
+            ? t("Ask for a new invite")
             : reason === JOIN_NO_COMMIT
-              ? "This machine needs an update, or this invite is for a computer. Ask for one for a phone or browser in Connect a device."
+              ? t(
+                  "This machine needs an update, or this invite is for a computer. Ask for one for a phone or browser in Connect a device.",
+                )
               : reason,
         });
       }

@@ -1,4 +1,5 @@
 import type { MeshMemberStatus } from "@doriface/protocol";
+import { t } from "@doriface/ui";
 import { directTransportLabel, formatTransportWithRtt } from "../settings/session-path.ts";
 
 /** Whether this host is exchanging with a member right now, and whether the member is this host. */
@@ -21,9 +22,9 @@ export function memberReachLabel(
   member: Pick<MeshMemberStatus, "line" | "presence" | "transport" | "directRttMs">,
 ): string {
   const reach = reachOf(member);
-  if (reach === "this-host") return REACH_LABEL[reach];
+  if (reach === "this-host") return t(REACH_LABEL[reach]);
   if (member.presence && member.transport !== undefined) {
     return formatTransportWithRtt(directTransportLabel(member.transport), member.directRttMs);
   }
-  return REACH_LABEL[reach];
+  return t(REACH_LABEL[reach]);
 }

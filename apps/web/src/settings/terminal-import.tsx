@@ -1,9 +1,9 @@
-import { Badge, Button, Dialog } from "@doriface/ui";
+import { Badge, Button, Dialog, useT } from "@doriface/ui";
 import { useState } from "react";
 import { terminalConfigStore } from "../ghostty/config-store.ts";
 import { mergeConfig, parseGhosttyConfig, type LineStatus, type ParsedConfig } from "../ghostty/parse.ts";
-import { download } from "./download.ts";
 import { serializeGhosttyConfig } from "../ghostty/serialize.ts";
+import { download } from "./download.ts";
 
 const STATUS: Readonly<
   Record<LineStatus, { readonly label: string; readonly tone: "done" | "neutral" | "working" | "blocked" }>
@@ -20,7 +20,9 @@ function count(parsed: ParsedConfig, ...statuses: readonly LineStatus[]): number
 }
 
 export function ImportPreview({ parsed, onClose }: { readonly parsed: ParsedConfig; readonly onClose: () => void }) {
+  const tr = useT();
   const applied = count(parsed, "applies", "new-terminals");
+  const unsupportedCount = count(parsed, "unsupported");
   const skipped = count(parsed, "invalid", "unknown");
   return (
     <Dialog
@@ -28,13 +30,24 @@ export function ImportPreview({ parsed, onClose }: { readonly parsed: ParsedConf
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title="Import this Ghostty config?"
-      description={`${applied} ${applied === 1 ? "key applies" : "keys apply"}, ${count(parsed, "unsupported")} kept but not applied, ${skipped} skipped.`}
+      title={tr("Import this Ghostty config?")}
+      description={
+        applied === 1
+          ? tr("1 key applies, {unsupported} kept but not applied, {skipped} skipped.", {
+              unsupported: unsupportedCount,
+              skipped,
+            })
+          : tr("{applied} keys apply, {unsupported} kept but not applied, {skipped} skipped.", {
+              applied,
+              unsupported: unsupportedCount,
+              skipped,
+            })
+      }
       className="w-[min(36rem,calc(100%-2rem))]"
       actions={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            {tr("Cancel")}
           </Button>
           <Button
             variant="primary"
@@ -44,7 +57,7 @@ export function ImportPreview({ parsed, onClose }: { readonly parsed: ParsedConf
               onClose();
             }}
           >
-            Import
+            {tr("Import")}
           </Button>
         </>
       }
@@ -59,7 +72,7 @@ export function ImportPreview({ parsed, onClose }: { readonly parsed: ParsedConf
             <span title={`${line.key} = ${line.value}`} className="min-w-0 flex-1 truncate text-foreground">
               {line.key} = {line.value}
             </span>
-            <Badge tone={STATUS[line.status].tone}>{STATUS[line.status].label}</Badge>
+            <Badge tone={STATUS[line.status].tone}>{tr(STATUS[line.status].label)}</Badge>
             {line.reason === undefined ? null : (
               <span className="basis-full pl-9 font-sans text-prose text-muted-foreground">{line.reason}</span>
             )}
@@ -72,6 +85,7 @@ export function ImportPreview({ parsed, onClose }: { readonly parsed: ParsedConf
 
 /** Choose a Ghostty config file to preview, or download the current settings as one. */
 export function ImportExport({ readOnly }: { readonly readOnly: boolean }) {
+  const tr = useT();
   const [parsed, setParsed] = useState<ParsedConfig | null>(null);
   const pick = (): void => {
     const input = document.createElement("input");
@@ -85,7 +99,7 @@ export function ImportExport({ readOnly }: { readonly readOnly: boolean }) {
   return (
     <div className="contents">
       <Button size="sm" disabled={readOnly} onClick={pick}>
-        Import Ghostty config…
+        {tr("Import Ghostty config…")}
       </Button>
       <Button
         size="sm"
@@ -95,7 +109,7 @@ export function ImportExport({ readOnly }: { readonly readOnly: boolean }) {
           )
         }
       >
-        Export
+        {tr("Export")}
       </Button>
       {parsed === null ? null : <ImportPreview parsed={parsed} onClose={() => setParsed(null)} />}
     </div>

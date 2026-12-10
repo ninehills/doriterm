@@ -1,4 +1,4 @@
-import { Button, Input, Notice, Sheet } from "@doriface/ui";
+import { Button, Input, Notice, Sheet, useT } from "@doriface/ui";
 import { X } from "lucide-react";
 import { useState } from "react";
 import { MAX_TEXT_BYTES, parseKeyInput } from "../keybar/custom.ts";
@@ -29,6 +29,7 @@ export function describeBytes(bytes: string): string {
 
 /** The person's own keys: a label, what the key sends, and the bytes it will send before it is added. */
 export function CustomKeySheet({ open, onOpenChange, settings, readOnly }: CustomKeySheetProps) {
+  const tr = useT();
   const [label, setLabel] = useState("");
   const [keys, setKeys] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -37,16 +38,16 @@ export function CustomKeySheet({ open, onOpenChange, settings, readOnly }: Custo
     parsed === null
       ? null
       : parsed.kind === "ok"
-        ? `sends: ${describeBytes(parsed.key.bytes)}`
-        : `sends: ${parsed.reason}`;
+        ? tr("sends: {bytes}", { bytes: describeBytes(parsed.key.bytes) })
+        : tr("sends: {bytes}", { bytes: parsed.reason });
   const add = (): void => {
     const name = label.trim();
     if (name === "") {
-      setError("Give the key a label, e.g. Interrupt.");
+      setError(tr("Give the key a label, e.g. Interrupt."));
       return;
     }
     if (parsed === null) {
-      setError("Type what this key sends, e.g. Ctrl+C.");
+      setError(tr("Type what this key sends, e.g. Ctrl+C."));
       return;
     }
     if (parsed.kind === "error") {
@@ -65,10 +66,10 @@ export function CustomKeySheet({ open, onOpenChange, settings, readOnly }: Custo
     });
   };
   return (
-    <Sheet title="Your keys" side="bottom" open={open} onOpenChange={onOpenChange}>
+    <Sheet title={tr("Your keys")} side="bottom" open={open} onOpenChange={onOpenChange}>
       <div className="flex flex-col gap-4">
         {settings.favorites.length === 0 ? (
-          <p className="text-prose text-muted-foreground">No keys of your own yet.</p>
+          <p className="text-prose text-muted-foreground">{tr("No keys of your own yet.")}</p>
         ) : (
           <ul className="flex flex-col">
             {settings.favorites.map((entry) => (
@@ -76,12 +77,12 @@ export function CustomKeySheet({ open, onOpenChange, settings, readOnly }: Custo
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-base text-foreground">{entry.label}</p>
                   <p className="truncate font-mono text-xs text-muted-foreground">
-                    {entry.input} · sends: {describeBytes(entry.bytes)}
+                    {entry.input} · {tr("sends: {bytes}", { bytes: describeBytes(entry.bytes) })}
                   </p>
                 </div>
                 <Button
                   variant="ghost"
-                  aria-label={`Remove ${entry.label}`}
+                  aria-label={tr("Remove {name}", { name: entry.label })}
                   disabled={readOnly}
                   onClick={() => void keyBarStore.update((current) => removeFavorite(current, entry.id))}
                 >
@@ -93,15 +94,15 @@ export function CustomKeySheet({ open, onOpenChange, settings, readOnly }: Custo
         )}
         <div className="flex flex-col gap-2 rounded-md border border-border p-3">
           <Input
-            aria-label="Key label"
-            placeholder="Label, e.g. Interrupt"
+            aria-label={tr("Key label")}
+            placeholder={tr("Label, e.g. Interrupt")}
             value={label}
             disabled={readOnly}
             onValueChange={(next: string) => setLabel(next)}
           />
           <Input
-            aria-label="Keys it sends"
-            placeholder="Ctrl+X, Alt+Shift+A, F5, PgUp or text"
+            aria-label={tr("Keys it sends")}
+            placeholder={tr("Ctrl+X, Alt+Shift+A, F5, PgUp or text")}
             value={keys}
             disabled={readOnly}
             className="font-mono"
@@ -111,16 +112,18 @@ export function CustomKeySheet({ open, onOpenChange, settings, readOnly }: Custo
             {preview ?? ""}
           </p>
           <p className="text-xs text-muted-foreground">
-            A chord (Ctrl+X, Alt+Shift+A, Shift+Tab), a named key (F1 to F12, Home, End, PgUp, PgDn, Delete, Esc, Tab,
-            Enter) or text up to {MAX_TEXT_BYTES} characters. Nothing here runs as code.
+            {tr(
+              "A chord (Ctrl+X, Alt+Shift+A, Shift+Tab), a named key (F1 to F12, Home, End, PgUp, PgDn, Delete, Esc, Tab, Enter) or text up to {max} characters. Nothing here runs as code.",
+              { max: MAX_TEXT_BYTES },
+            )}
           </p>
           {error === null ? null : (
-            <Notice tone="error" title="That key was not added">
+            <Notice tone="error" title={tr("That key was not added")}>
               {error}
             </Notice>
           )}
           <Button className="self-start" disabled={readOnly} onClick={add}>
-            Add key
+            {tr("Add key")}
           </Button>
         </div>
       </div>

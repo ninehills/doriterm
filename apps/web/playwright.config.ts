@@ -65,6 +65,7 @@ export default defineConfig({
   // between Playwright releases would move them silently. e2eProjects() carries the same pin into every engine.
   use: {
     baseURL: `http://127.0.0.1:${E2E_WEB_PORT}`,
+    locale: "en-US",
     storageState: declinedTelemetry(`http://127.0.0.1:${E2E_WEB_PORT}`),
     trace: "retain-on-failure",
     viewport: { width: 1280, height: 720 },

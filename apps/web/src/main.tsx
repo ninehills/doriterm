@@ -28,6 +28,7 @@ import { desktopUpdateSetting } from "./desktop/update-setting.ts";
 import { bootConnection, startFailure } from "./desktop/local-host.ts";
 import { captureInstallPrompt } from "./device/install.ts";
 import { TerminalStyle } from "./ghostty/terminal-style.tsx";
+import { initWebI18n } from "./i18n/init.ts";
 import { PAIR_PATH, pairingLink } from "./pair/link-capture.ts";
 import { watchInteractions } from "./perf/interaction-watch.ts";
 import { watchPointerKind } from "./layout/pointer-kind.ts";
@@ -218,18 +219,20 @@ function Keys() {
 }
 
 // Outside every provider: a render error that reaches here, from a provider too, shows the crash screen, not a blank window.
-createRoot(container).render(
-  <StrictMode>
-    <RenderBoundary onError={reportCrash} fallback={(error) => <CrashScreen error={error} />}>
-      <CrashProbe region="app" />
-      <TooltipProvider>
-        <ToastProvider>
-          <TerminalStyle />
-          <Keys />
-          <RouterProvider router={router} />
-          <ToastViewport />
-        </ToastProvider>
-      </TooltipProvider>
-    </RenderBoundary>
-  </StrictMode>,
-);
+void initWebI18n().finally(() => {
+  createRoot(container).render(
+    <StrictMode>
+      <RenderBoundary onError={reportCrash} fallback={(error) => <CrashScreen error={error} />}>
+        <CrashProbe region="app" />
+        <TooltipProvider>
+          <ToastProvider>
+            <TerminalStyle />
+            <Keys />
+            <RouterProvider router={router} />
+            <ToastViewport />
+          </ToastProvider>
+        </TooltipProvider>
+      </RenderBoundary>
+    </StrictMode>,
+  );
+});

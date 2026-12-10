@@ -43,6 +43,7 @@ test.describe("Settings, Machines", () => {
     const nav = page.getByRole("navigation", { name: "Settings" });
     await expect(nav.getByRole("button", { name: "Machines" })).toHaveAttribute("aria-current", "page");
     await expect(nav.getByRole("button", { name: "Connect a machine" })).toHaveCount(0);
+    await expect(page.locator("#connect-a-machine")).toHaveAttribute("open", "");
     await expect(page.getByRole("heading", { name: "From a terminal", level: 2 })).toBeInViewport();
     await expect(page.getByText("Open an invite on your host")).toBeVisible();
     await expect(page.getByRole("heading", { name: "In your mesh", level: 2 })).toBeVisible();
@@ -81,6 +82,7 @@ test.describe("Settings, Machines", () => {
     test("the join page's From a terminal link opens Machines on that group", async ({ page }) => {
       await page.goto("/settings#connect");
       await expect(page.getByRole("heading", { name: "Machines", level: 1 })).toBeVisible();
+      await expect(page.locator("#connect-a-machine")).toHaveAttribute("open", "");
       await expect(page.getByRole("heading", { name: "From a terminal", level: 2 })).toBeInViewport();
       // The list of sections has Machines and no separate Connect a machine entry.
       await settingsBack(page).click();

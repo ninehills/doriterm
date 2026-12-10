@@ -1,4 +1,4 @@
-import { Button, type ButtonProps } from "@doriface/ui";
+import { Button, type ButtonProps, useT } from "@doriface/ui";
 import { useState } from "react";
 
 export interface RetryButtonProps extends Pick<ButtonProps, "size" | "className" | "variant"> {
@@ -8,13 +8,8 @@ export interface RetryButtonProps extends Pick<ButtonProps, "size" | "className"
 }
 
 /** Try again for a machine: busy until the dial and the re-read settle, so repeated clicks send one dial at a time. */
-export function RetryButton({
-  onRetry,
-  size,
-  className,
-  variant = "secondary",
-  label = "Try again",
-}: RetryButtonProps) {
+export function RetryButton({ onRetry, size, className, variant = "secondary", label }: RetryButtonProps) {
+  const t = useT();
   const [trying, setTrying] = useState(false);
   const tryAgain = (): void => {
     setTrying(true);
@@ -28,7 +23,7 @@ export function RetryButton({
       {...(size === undefined ? {} : { size })}
       {...(className === undefined ? {} : { className })}
     >
-      {label}
+      {label ?? t("Try again")}
     </Button>
   );
 }

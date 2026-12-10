@@ -1,4 +1,4 @@
-import { Badge, Button, cn, IconButton, skipMenuHandler, skipTouchMenu } from "@doriface/ui";
+import { Badge, Button, cn, IconButton, skipMenuHandler, skipTouchMenu, useT } from "@doriface/ui";
 import { Columns2, Maximize2, Minimize2, Rows2, X } from "lucide-react";
 import type { Axis } from "@doriface/protocol/layout";
 import {
@@ -29,6 +29,7 @@ const PaneButtons = memo(function PaneButtons({
   onZoom,
   onClose,
 }: Pick<PaneFrameActions, "zoomed" | "onSplit" | "onZoom" | "onClose">) {
+  const t = useT();
   const right = useActionKeys("pane.split:right");
   const down = useActionKeys("pane.split:down");
   const zoom = useActionKeys("pane.zoom");
@@ -37,21 +38,21 @@ const PaneButtons = memo(function PaneButtons({
   return (
     <span className="ml-auto flex shrink-0 items-center">
       <IconButton
-        label="Split right"
+        label={t("Split right")}
         icon={<Columns2 />}
         className={small}
         {...(right === undefined ? {} : { keys: right })}
         onClick={() => onSplit("row")}
       />
       <IconButton
-        label="Split down"
+        label={t("Split down")}
         icon={<Rows2 />}
         className={small}
         {...(down === undefined ? {} : { keys: down })}
         onClick={() => onSplit("column")}
       />
       <IconButton
-        label={zoomed ? "Show every pane" : "Zoom pane"}
+        label={zoomed ? t("Show every pane") : t("Zoom pane")}
         icon={zoomed ? <Minimize2 /> : <Maximize2 />}
         className={small}
         pressed={zoomed}
@@ -59,7 +60,7 @@ const PaneButtons = memo(function PaneButtons({
         onClick={onZoom}
       />
       <IconButton
-        label="Close pane"
+        label={t("Close pane")}
         icon={<X />}
         className={small}
         {...(close === undefined ? {} : { keys: close })}
@@ -104,6 +105,7 @@ export interface PaneFrameProps extends PaneFrameActions {
  * title, the drag grip and Split right, Split down, Zoom and Close. The kind draws only its body.
  */
 export function PaneFrame(props: PaneFrameProps) {
+  const t = useT();
   const { kind, title, icon, focused, split, label, zoomed, onSplit, onZoom, onClose, onGrab, children } = props;
   const driver = props.driver ?? null;
   const header = (
@@ -125,10 +127,10 @@ export function PaneFrame(props: PaneFrameProps) {
       </h2>
       {driver === null ? null : (
         <span role="status" data-slot="pane-driver" className="flex min-w-0 items-center gap-1.5">
-          <Badge tone="working">Agent</Badge>
-          <span className="min-w-0 truncate">{`${driver.name} is driving this pane`}</span>
+          <Badge tone="working">{t("Agent")}</Badge>
+          <span className="min-w-0 truncate">{t("{name} is driving this pane", { name: driver.name })}</span>
           <Button size="sm" variant="ghost" className="h-6 px-1.5 text-xs" onClick={driver.onTakeBack}>
-            Take back
+            {t("Take back")}
           </Button>
         </span>
       )}

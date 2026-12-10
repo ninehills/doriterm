@@ -1,5 +1,6 @@
 import { Keyboard } from "lucide-react";
 import type { ReactNode } from "react";
+import { useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import { keepFocus } from "./extra-key-button.tsx";
 
@@ -19,18 +20,12 @@ export interface KeyboardButtonProps {
   readonly pressed?: boolean;
 }
 
-export function KeyboardButton({
-  onPress,
-  onPressStart,
-  className,
-  label = "Show keyboard",
-  icon,
-  pressed,
-}: KeyboardButtonProps) {
+export function KeyboardButton({ onPress, onPressStart, className, label, icon, pressed }: KeyboardButtonProps) {
+  const t = useT();
   return (
     <button
       type="button"
-      aria-label={label}
+      aria-label={label ?? t("Show keyboard")}
       aria-pressed={pressed}
       onPointerDown={
         onPressStart === undefined

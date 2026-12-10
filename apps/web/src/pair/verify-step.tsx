@@ -1,4 +1,4 @@
-import { Button, Fingerprint, Notice } from "@doriface/ui";
+import { Button, Fingerprint, Notice, useT } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { connectionStore } from "../connection/store.ts";
@@ -24,6 +24,7 @@ export const MISMATCH: Readonly<Record<OfferSecret["mode"], string>> = {
 
 /** The person compares the host key with what the host printed; only a match runs the pairing handshake. */
 export function VerifyStep({ offer }: { readonly offer: PairingOffer }) {
+  const t = useT();
   const [outcome, setOutcome] = useState<Outcome>({ kind: "pending" });
   useEffect(() => trackOnboardingStep("key_check_shown"), []);
   const match = async (): Promise<void> => {
@@ -42,14 +43,15 @@ export function VerifyStep({ offer }: { readonly offer: PairingOffer }) {
     <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-6 py-10">
       <Steps current={2} />
       <div className="text-center">
-        <h1 className="text-2xl font-semibold text-balance text-foreground">Check the host's key</h1>
+        <h1 className="text-2xl font-semibold text-balance text-foreground">{t("Check the host's key")}</h1>
         <p className="mx-auto mt-1.5 max-w-measure text-base text-muted-foreground">
-          The host prints the same groups when you run{" "}
-          <code className="text-foreground">doriface-host fingerprint</code>.
+          {t("The host prints the same groups when you run")}{" "}
+          <code className="text-foreground">doriface-host fingerprint</code>
+          {t(".")}
         </p>
       </div>
       <div className="rounded-lg bg-raised p-4">
-        <Fingerprint label="Host key (SHA-256)" value={offer.fingerprint.replaceAll(" ", "")} />
+        <Fingerprint label={t("Host key (SHA-256)")} value={offer.fingerprint.replaceAll(" ", "")} />
       </div>
       <Result
         mode={offer.secret.mode}
@@ -76,47 +78,50 @@ function Result({
   readonly onMatch: () => void;
   readonly onReject: () => void;
 }) {
+  const t = useT();
   switch (outcome.kind) {
     case "pending":
     case "pairing":
       return (
         <div className="flex flex-col gap-2">
           <Button variant="primary" size="lg" loading={outcome.kind === "pairing"} onClick={onMatch}>
-            They match
+            {t("They match")}
           </Button>
           <Button variant="ghost" size="lg" disabled={outcome.kind === "pairing"} onClick={onReject}>
-            They don't match
+            {t("They don't match")}
           </Button>
         </div>
       );
     case "paired":
       return (
         <>
-          <Notice title="Paired">This device now reaches the host through the relay, end to end encrypted.</Notice>
+          <Notice title={t("Paired")}>
+            {t("This device now reaches the host through the relay, end to end encrypted.")}
+          </Notice>
           <Button variant="primary" size="lg" render={<Link to="/" />}>
-            Open terminals
+            {t("Open terminals")}
           </Button>
         </>
       );
     case "failed":
       return (
         <>
-          <Notice tone="error" title="Pairing did not finish">
+          <Notice tone="error" title={t("Pairing did not finish")}>
             {outcome.reason}
           </Notice>
           <Button variant="secondary" size="lg" render={<a href="/pair" />}>
-            Try again
+            {t("Try again")}
           </Button>
         </>
       );
     case "rejected":
       return (
         <>
-          <Notice tone="error" title="Do not pair with this host">
-            {MISMATCH[mode]}
+          <Notice tone="error" title={t("Do not pair with this host")}>
+            {t(MISMATCH[mode])}
           </Notice>
           <Button variant="secondary" size="lg" render={<Link to="/" />}>
-            Back
+            {t("Back")}
           </Button>
         </>
       );

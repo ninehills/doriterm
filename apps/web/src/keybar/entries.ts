@@ -1,3 +1,4 @@
+import { t } from "@doriface/ui";
 import { keySequence } from "../terminal/keys.ts";
 import type { HostPlatform } from "../terminal/keys.ts";
 import { type BarIcon, specialKey } from "./catalog.ts";
@@ -54,6 +55,7 @@ export function activeEntries(settings: KeyBarSettings): readonly BarEntry[] {
 }
 
 export function packName(id: string): string {
-  if (id === FAVORITES_PACK_ID) return "Favorites";
-  return pack(id)?.name ?? id;
+  if (id === FAVORITES_PACK_ID) return t("Favorites");
+  const found = pack(id);
+  return found === undefined ? id : t(found.name);
 }

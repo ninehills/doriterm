@@ -1,5 +1,5 @@
 import type { MachineView } from "@doriface/protocol";
-import { Button, type ButtonProps, Dialog, Notice } from "@doriface/ui";
+import { Button, type ButtonProps, Dialog, Notice, t, useT } from "@doriface/ui";
 import { useState } from "react";
 import { meshLineHostId } from "../mesh/groups.ts";
 
@@ -10,7 +10,7 @@ import { meshLineHostId } from "../mesh/groups.ts";
 export const removable = (view: MachineView | undefined): view is MachineView =>
   view !== undefined && meshLineHostId(view) === undefined;
 
-export const removeLabel = (name: string): string => `Remove ${name}\u2026`;
+export const removeLabel = (name: string): string => t("Remove {name}…", { name });
 
 const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
 
@@ -23,6 +23,7 @@ export interface RemoveMachineDialogProps {
 
 /** The one confirmation: what leaves and what keeps running. A refusal stays in the question, with hc's reason. */
 export function RemoveMachineDialog({ name, onClose, onRemove }: RemoveMachineDialogProps) {
+  const tr = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asked, setAsked] = useState<string | null>(name);
@@ -47,21 +48,21 @@ export function RemoveMachineDialog({ name, onClose, onRemove }: RemoveMachineDi
         // A remove on its way cannot be taken back: the question stays until hc answers.
         if (!open && !busy) onClose();
       }}
-      title={`Remove ${name}?`}
-      description="Its spaces leave this list; anything running there keeps running."
+      title={tr("Remove {name}?", { name })}
+      description={tr("Its spaces leave this list; anything running there keeps running.")}
       actions={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
+            {tr("Cancel")}
           </Button>
           <Button variant="destructive" loading={busy} onClick={submit}>
-            Remove
+            {tr("Remove")}
           </Button>
         </>
       }
     >
       {error === null ? undefined : (
-        <Notice tone="error" title={`${name} was not removed`}>
+        <Notice tone="error" title={tr("{name} was not removed", { name })}>
           {error}
         </Notice>
       )}
@@ -79,6 +80,7 @@ export interface RemoveMachineButtonProps extends Pick<ButtonProps, "size" | "cl
  * Remove… and keeps the name in its accessible name: a long name would push it past a phone's width (#2456).
  */
 export function RemoveMachineButton({ name, onRemove, size, className }: RemoveMachineButtonProps) {
+  const tr = useT();
   const [asking, setAsking] = useState(false);
   return (
     <>
@@ -89,7 +91,7 @@ export function RemoveMachineButton({ name, onRemove, size, className }: RemoveM
         {...(size === undefined ? {} : { size })}
         {...(className === undefined ? {} : { className })}
       >
-        Remove…
+        {tr("Remove…")}
       </Button>
       <RemoveMachineDialog name={asking ? name : null} onClose={() => setAsking(false)} onRemove={onRemove} />
     </>

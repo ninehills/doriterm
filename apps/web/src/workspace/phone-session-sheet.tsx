@@ -1,4 +1,4 @@
-import { Button, IconButton, Sheet, cn } from "@doriface/ui";
+import { Button, IconButton, Sheet, cn, useT } from "@doriface/ui";
 import { CircleAlert, Copy, Ellipsis, Pencil, Power, Search, TextSelect } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useConnection } from "../connection/store.ts";
@@ -72,13 +72,14 @@ export function SessionPlace({
  * before it acts.
  */
 export function PhoneSessionSheet({ terminal, terminals, title, where, onOpen }: PhoneSessionSheetProps) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const state = useConnection();
   const ask = useAskSession();
   const transport =
     state.phase === "open"
       ? formatTransportWithRtt(
-          transportShortLabel(state.path, state.directKind),
+          t(transportShortLabel(state.path, state.directKind)),
           state.path === "direct" ? state.directRttMs : undefined,
         )
       : undefined;
@@ -100,14 +101,21 @@ export function PhoneSessionSheet({ terminal, terminals, title, where, onOpen }:
       side="bottom"
       open={open}
       onOpenChange={setOpen}
-      trigger={<IconButton data-session-actions label={`Session actions for ${title}`} icon={<Ellipsis />} size="md" />}
+      trigger={
+        <IconButton
+          data-session-actions
+          label={t("Session actions for {title}", { title })}
+          icon={<Ellipsis />}
+          size="md"
+        />
+      }
     >
       <SessionPlace where={where} dir={terminal.foreground?.cwd ?? terminal.cwd} transport={transport} />
       {tabs === null ? null : (
         // The header's tabs chip, where the header leaves it no room: the mic keeps its place at every width.
         <div className="flex flex-col border-t border-border pt-1 min-[430px]:hidden">
           <Row icon={<Copy aria-hidden />} label={tabs.label} onClick={act(tabs.openSwitch)}>
-            Tabs
+            {t("Tabs")}
             <span data-numeric className="text-muted-foreground">{`${tabs.at + 1}/${tabs.count}`}</span>
           </Row>
         </div>
@@ -116,12 +124,12 @@ export function PhoneSessionSheet({ terminal, terminals, title, where, onOpen }:
         <div className="flex flex-col border-t border-border pt-1">
           {nextAgent === null ? null : (
             <Row icon={<CircleAlert aria-hidden />} onClick={act(() => onOpen(nextAgent))}>
-              Open the next agent that needs you ({waiting})
+              {t("Open the next agent that needs you ({count})", { count: waiting })}
             </Row>
           )}
           {offline ? null : (
             <Row icon={<Search aria-hidden />} onClick={act(() => runAction("terminal.search", "menu"))}>
-              Find in terminal
+              {t("Find in terminal")}
             </Row>
           )}
           {offline || browse === null ? null : (
@@ -130,17 +138,17 @@ export function PhoneSessionSheet({ terminal, terminals, title, where, onOpen }:
               pressed={browse.browsing}
               onClick={act(() => browse.setBrowsing(!browse.browsing))}
             >
-              Read-only
+              {t("Read-only")}
             </Row>
           )}
         </div>
       )}
       <div className="flex flex-col border-t border-border pt-1">
         <Row icon={<Pencil aria-hidden />} onClick={act(() => ask({ kind: "rename", address }))}>
-          Rename…
+          {t("Rename…")}
         </Row>
         <Row icon={<Power aria-hidden />} destructive onClick={act(() => ask({ kind: "end", address }))}>
-          End session…
+          {t("End session…")}
         </Row>
       </div>
     </Sheet>

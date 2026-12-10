@@ -1,4 +1,4 @@
-import { Sheet } from "@doriface/ui";
+import { Sheet, useT } from "@doriface/ui";
 import { Check } from "lucide-react";
 import { useState } from "react";
 import { languageName, languageShortName, recognitionLanguages, VOICE_LANGUAGES } from "../voice/voice-settings.ts";
@@ -35,6 +35,7 @@ function LanguageOption({
  * of them at once; a browser or on-device recognizer takes one language, the first. None picked follows the browser.
  */
 export function VoiceLanguages() {
+  const tr = useT();
   const settings = useVoiceSettings();
   const { languages } = settings;
   const [open, setOpen] = useState(false);
@@ -46,17 +47,18 @@ export function VoiceLanguages() {
       languages: languages.includes(tag) ? languages.filter((picked) => picked !== tag) : [...languages, tag],
     });
   return (
-    <Subgroup title="Language" id="voice-language">
-      <LinkRow title="Languages" value={shown.join(", ")} onClick={() => setOpen(true)} />
-      <Sheet title="Languages" side="bottom" open={open} onOpenChange={setOpen}>
+    <Subgroup title={tr("Language")} id="voice-language">
+      <LinkRow title={tr("Languages")} value={shown.join(", ")} onClick={() => setOpen(true)} />
+      <Sheet title={tr("Languages")} side="bottom" open={open} onOpenChange={setOpen}>
         <div className="mx-auto flex w-full max-w-lg flex-col gap-3">
           <p className={`text-pretty ${rowDetailClass}`}>
-            Soniox listens for every language picked here. The browser's recognizer and the one on this device take one
-            language, the first.
+            {tr(
+              "Soniox listens for every language picked here. The browser's recognizer and the one on this device take one language, the first.",
+            )}
           </p>
           <div className="flex flex-col">
             <LanguageOption
-              label={`Browser language: ${languageName(browser)}`}
+              label={tr("Browser language: {language}", { language: languageName(browser) })}
               place={null}
               onClick={() => voiceStore.update({ languages: [] })}
             />

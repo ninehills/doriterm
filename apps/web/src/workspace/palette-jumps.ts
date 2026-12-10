@@ -1,4 +1,4 @@
-import type { Command } from "@doriface/ui";
+import { t, type Command } from "@doriface/ui";
 import { SECTIONS } from "../settings/settings-sections.tsx";
 import type { ListedSpace } from "./model.ts";
 import type { PaletteChoice } from "./palette-commands.ts";
@@ -8,15 +8,17 @@ const SETTINGS = "settings:";
 
 /** The palette's jumps: each space as the sidebar names it, then each Settings section, so typing a place goes there. */
 export function jumpCommands(spaces: readonly ListedSpace[]): Command[] {
+  const spacesGroup = t("Spaces");
+  const settingsGroup = t("Settings");
   return [
     ...spaces.map((space): Command => {
-      const row = { id: `${SPACE}${space.id}`, label: space.name, group: "Spaces" };
+      const row = { id: `${SPACE}${space.id}`, label: space.name, group: spacesGroup };
       return space.machine === undefined ? row : { ...row, hint: space.machine };
     }),
     ...SECTIONS.map((section): Command => ({
       id: `${SETTINGS}${section.id}`,
-      label: section.label,
-      group: "Settings",
+      label: t(section.label),
+      group: settingsGroup,
     })),
   ];
 }

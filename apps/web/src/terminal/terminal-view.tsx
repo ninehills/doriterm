@@ -1,5 +1,5 @@
 import type { TerminalStream } from "@doriface/client";
-import { cn } from "@doriface/ui";
+import { cn, useT } from "@doriface/ui";
 import { Terminal, type TerminalHandle, type WTerm } from "@wterm/react";
 import { TERMINAL_RENDERER } from "./renderer-choice.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -66,9 +66,10 @@ const MOVES = [DIVIDER_DRAG, WINDOW_RESIZE, LAYOUT_MOVE] as const;
 
 /** One libghostty terminal attached to one hc channel; output credit returns once it is written. */
 export function TerminalView(props: TerminalViewProps) {
+  const t = useT();
   const { connection, address, pid, live, focused, label, className, transformInput, onPort, onEnd } = props;
   const {
-    closeLabel = "Close tab",
+    closeLabel = t("Close tab"),
     onEnded,
     jumpClearance,
     claimed = true,
@@ -249,7 +250,7 @@ export function TerminalView(props: TerminalViewProps) {
   if (attachment.restarting) {
     return (
       <p role="status" className={cn("min-h-0 flex-1 bg-term-bg p-4 text-prose text-term-fg", className)}>
-        The program in this terminal is restarting…
+        {t("The program in this terminal is restarting…")}
       </p>
     );
   }
@@ -323,8 +324,8 @@ export function TerminalView(props: TerminalViewProps) {
         <QuietBusy
           busy={attachment.opening}
           surface="terminal"
-          label="Opening terminal"
-          text="Opening…"
+          label={t("Opening terminal")}
+          text={t("Opening…")}
           className="absolute inset-0 z-10 bg-term-bg"
         />
         {wt === null ? null : (

@@ -1,4 +1,4 @@
-import { cn } from "@doriface/ui";
+import { cn, useT } from "@doriface/ui";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import {
   DEFAULT_SIDEBAR_WIDTH,
@@ -34,6 +34,7 @@ export interface SidebarEdgeProps {
  * window splitter it takes the keyboard too: arrows step 16 px, Enter turns the rail on or off. A double-click resets it.
  */
 export function SidebarEdge({ width, rail, railWidth, showWordmark, onChange, onDragging }: SidebarEdgeProps) {
+  const t = useT();
   const start = useRef<number | null>(null);
   const dragSource = useRef({});
   const [active, setActive] = useState(false);
@@ -69,13 +70,15 @@ export function SidebarEdge({ width, rail, railWidth, showWordmark, onChange, on
   return (
     <div
       role="separator"
-      aria-label="Resize sidebar"
+      aria-label={t("Resize sidebar")}
       aria-orientation="vertical"
       aria-valuemin={railWidth}
       aria-valuemax={MAX_SIDEBAR_WIDTH}
       aria-valuenow={rail ? railWidth : width}
-      aria-valuetext={rail ? "Icon rail" : `${width} pixels`}
-      aria-description={`Narrower than ${RAIL_BELOW} pixels it becomes an icon rail. Enter toggles the rail.`}
+      aria-valuetext={rail ? t("Icon rail") : t("{width} pixels", { width })}
+      aria-description={t("Narrower than {pixels} pixels it becomes an icon rail. Enter toggles the rail.", {
+        pixels: RAIL_BELOW,
+      })}
       tabIndex={0}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

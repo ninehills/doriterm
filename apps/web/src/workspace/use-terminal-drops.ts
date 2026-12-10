@@ -1,4 +1,5 @@
 import { freshId, moveTabToSpace } from "@doriface/protocol/layout";
+import { t } from "@doriface/ui";
 import { useCallback } from "react";
 import type { Zone } from "../layout/drop-zone.ts";
 import { tabKey } from "../layout/view.ts";
@@ -60,8 +61,9 @@ export interface TerminalDropsContext {
   readonly told: (message: string) => void;
 }
 
-const OTHER_MACHINE = "this space is on another machine, and a tab only moves between spaces of its own machine.";
-const NOT_SAVED = "this tab's layout cannot be changed right now.";
+const OTHER_MACHINE = () =>
+  t("this space is on another machine, and a tab only moves between spaces of its own machine.");
+const NOT_SAVED = () => t("this tab's layout cannot be changed right now.");
 
 export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }: TerminalDropsContext): TerminalDrops {
   const writableIn = useCallback(
@@ -154,7 +156,7 @@ export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }
       if (!written || createdTab === null || createdPane === null) return null;
       const made = tabKey(layout.machineId, createdTab);
       if (hadFocus) show(made, createdPane);
-      told("Moved to a new tab");
+      told(t("Moved to a new tab"));
       return made;
     },
     [focused, layoutOf, show, tabs, told],
@@ -167,9 +169,13 @@ export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }
       const there = tabs.filter((each) => each.spaceKey === space && !each.transient);
       const elsewhere = there.find((each) => each.machine !== tab.machine);
       if (there.length === 0 || elsewhere !== undefined)
-        return { kind: "refused", reason: OTHER_MACHINE, line: `on ${elsewhere?.machine ?? "another machine"}` };
+        return {
+          kind: "refused",
+          reason: OTHER_MACHINE(),
+          line: t("on {machine}", { machine: elsewhere?.machine ?? t("another machine") }),
+        };
       if (tab.transient || tab.readOnly !== null || layoutOf(tab.machine)?.readOnly !== null)
-        return { kind: "refused", reason: NOT_SAVED, line: "this tab's layout cannot change right now" };
+        return { kind: "refused", reason: NOT_SAVED(), line: t("this tab's layout cannot change right now") };
       // As moveTabToSpace places it: last, or a pinned tab last of the pinned ones.
       return { kind: "lands", index: tab.pinned ? there.filter((each) => each.pinned).length : there.length };
     },
@@ -184,7 +190,9 @@ export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }
       const layout = tab === undefined ? undefined : layoutOf(tab.machine);
       if (drop === null || tab === undefined) return false;
       if (drop.kind === "refused" || docSpace === undefined || layout === undefined) {
-        told(`Can't move to ${name}: ${drop.kind === "refused" ? drop.reason : NOT_SAVED}`);
+        told(
+          t("Can't move to {name}: {reason}", { name, reason: drop.kind === "refused" ? drop.reason : NOT_SAVED() }),
+        );
         return false;
       }
       const hadFocus = active === key;
@@ -193,7 +201,7 @@ export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }
       );
       if (!written) return false;
       if (hadFocus) show(key, landingPane(tabs, focused, key));
-      told(`Moved to ${name}`);
+      told(t("Moved to {name}", { name }));
       return true;
     },
     [active, focused, layoutOf, show, spaceDrop, tabs, told],

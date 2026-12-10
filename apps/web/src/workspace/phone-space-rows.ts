@@ -1,4 +1,4 @@
-import { statusRank, type Agent } from "@doriface/ui";
+import { statusRank, t, type Agent } from "@doriface/ui";
 import { agentStatus } from "./attention.ts";
 import { type ListedSpace, liveAddresses, liveTabsOf, type Session, terminalTitle, toAgent } from "./model.ts";
 
@@ -49,7 +49,8 @@ export function spaceTabRows(space: ListedSpace, terminals: readonly Session[], 
     );
     if (lead === undefined) return [];
     const { detail: _where, machine: _machine, ...agent } = toAgent(lead, nowMs);
-    const detail = shown.length > 1 ? `${shown.length} panes` : rowDetail(space.tabNames[at] ?? "", lead);
+    const detail =
+      shown.length > 1 ? t("{count} panes", { count: shown.length }) : rowDetail(space.tabNames[at] ?? "", lead);
     return [
       {
         ...agent,
@@ -105,7 +106,7 @@ export function switchTabRows(
     at,
     shown,
     name,
-    closes: twins(name) ? `${name}, tab ${at + 1}` : name,
+    closes: twins(name) ? t("{name}, tab {index}", { name, index: at + 1 }) : name,
   }));
 }
 
@@ -114,7 +115,8 @@ export function switchTabRows(
  * that shows no terminal), and how many of its terminal rows need the person.
  */
 export function spaceSummary(place: string, listed: number, rows: readonly Agent[]): string {
-  const tabs = listed === 0 ? "no running tabs" : `${listed} ${listed === 1 ? "tab" : "tabs"}`;
+  const tabs = listed === 0 ? t("no running tabs") : listed === 1 ? t("1 tab") : t("{count} tabs", { count: listed });
   const needs = rows.filter((row) => row.status === "blocked").length;
-  return [place, tabs, ...(needs === 0 ? [] : [`${needs} ${needs === 1 ? "needs" : "need"} you`])].join(" · ");
+  const needsLabel = needs === 0 ? [] : [needs === 1 ? t("1 needs you") : t("{count} need you", { count: needs })];
+  return [place, tabs, ...needsLabel].join(" · ");
 }

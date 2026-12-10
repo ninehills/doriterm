@@ -1,3 +1,4 @@
+import { t } from "@doriface/ui";
 import { actionFor, actionFromGhostty, decodeZigString } from "./actions.ts";
 import { defaultKeymap, type Keymap } from "./defaults.ts";
 import { normalizeTrigger, triggerKeys, type Platform } from "./trigger.ts";
@@ -36,8 +37,9 @@ export type Checked = { readonly ok: true; readonly trigger: string } | { readon
 /** A write is refused unless the trigger parses and the action exists; the normalized trigger is returned. */
 export function checkBinding(trigger: string, action: string | null): Checked {
   const normalized = normalizeTrigger(trigger);
-  if (normalized === null) return { ok: false, reason: `"${trigger}" is not a key combination` };
-  if (action !== null && actionFor(action) === null) return { ok: false, reason: `"${action}" is not an action` };
+  if (normalized === null) return { ok: false, reason: t('"{trigger}" is not a key combination', { trigger }) };
+  if (action !== null && actionFor(action) === null)
+    return { ok: false, reason: t('"{action}" is not an action', { action }) };
   return { ok: true, trigger: normalized };
 }
 
@@ -108,12 +110,22 @@ export function parseKeybinds(text: string): ParsedKeybinds {
     const [trigger, ghostty] = split === -1 ? [body, ""] : [body.slice(0, split), body.slice(split + 1)];
     const name = ghostty.trim();
     if (name.startsWith("text:") && decodeZigString(name.slice(5)) === null) {
-      lines.push({ line, text: body, status: "invalid", reason: "the text has an escape Ghostty does not define" });
+      lines.push({
+        line,
+        text: body,
+        status: "invalid",
+        reason: t("the text has an escape Ghostty does not define"),
+      });
       return;
     }
     const action = actionFromGhostty(name);
     if (action === undefined) {
-      lines.push({ line, text: body, status: "unknown", reason: `"${ghostty.trim()}" is not an action Doriterm has` });
+      lines.push({
+        line,
+        text: body,
+        status: "unknown",
+        reason: t('"{name}" is not an action Doriterm has', { name: ghostty.trim() }),
+      });
       return;
     }
     const checked = checkBinding(trigger.replace(/^(global|all|unconsumed|performable):/, ""), action);

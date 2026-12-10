@@ -1,4 +1,24 @@
 export { cn } from "./lib/cn.ts";
+export {
+  ensureLocaleLoaded,
+  getLocale,
+  getLocalePreference,
+  initI18n,
+  LOCALE_STORAGE_KEY,
+  onLocaleChange,
+  registerLocaleLoader,
+  registerTranslations,
+  resolveLocale,
+  setLocalePreference,
+  t,
+  useLocale,
+  useLocalePreference,
+  useT,
+  type Locale,
+  type LocaleLoader,
+  type LocalePreference,
+  type TranslationDict,
+} from "./i18n.ts";
 export { ROW_FEEL } from "./lib/row-feel.ts";
 export {
   DURATION,

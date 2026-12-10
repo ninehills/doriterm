@@ -1,4 +1,4 @@
-import { Button, Notice } from "@doriface/ui";
+import { Button, Notice, useT } from "@doriface/ui";
 import type { ReactNode } from "react";
 import { CopyDetails } from "./copy-details.tsx";
 
@@ -14,6 +14,7 @@ export interface RegionCrashProps {
  * phone with no developer tools can still report it; everything around it keeps working.
  */
 export function RegionCrash({ title, error, children, onRetry }: RegionCrashProps) {
+  const t = useT();
   return (
     <div className="p-3">
       <Notice
@@ -21,7 +22,7 @@ export function RegionCrash({ title, error, children, onRetry }: RegionCrashProp
         title={title}
         actions={
           <Button size="sm" onClick={onRetry}>
-            Try again
+            {t("Try again")}
           </Button>
         }
       >

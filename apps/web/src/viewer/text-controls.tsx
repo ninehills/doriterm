@@ -1,4 +1,4 @@
-import { Button, IconButton } from "@doriface/ui";
+import { Button, IconButton, useT } from "@doriface/ui";
 import { Check, Copy, WrapText } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
@@ -21,11 +21,12 @@ export function ViewerFooter({ start, end }: { readonly start: ReactNode; readon
 
 /** Wrap long lines, pressed while they wrap; the choice lives in the pane's props so an agent sees it. */
 export function WrapToggle({ wrap, onWrap }: { readonly wrap: boolean; readonly onWrap: (wrap: boolean) => void }) {
+  const t = useT();
   return (
     <IconButton
       size="sm"
       variant="ghost"
-      label="Wrap lines"
+      label={t("Wrap lines")}
       icon={<WrapText aria-hidden />}
       pressed={wrap}
       onClick={() => onWrap(!wrap)}
@@ -37,7 +38,8 @@ export function WrapToggle({ wrap, onWrap }: { readonly wrap: boolean; readonly 
  * Copies `text` (the whole file unless `label` says otherwise, e.g. "Copy patch") and says so for a moment. An icon, as
  * Wrap is, so a viewer header beside a terminal and the inspector keeps all its controls in view.
  */
-export function CopyButton({ text, label = "Copy file" }: { readonly text: string; readonly label?: string }) {
+export function CopyButton({ text, label }: { readonly text: string; readonly label?: string }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -52,7 +54,7 @@ export function CopyButton({ text, label = "Copy file" }: { readonly text: strin
     <IconButton
       size="sm"
       variant="ghost"
-      label={copied ? "Copied" : label}
+      label={copied ? t("Copied") : (label ?? t("Copy file"))}
       icon={copied ? <Check aria-hidden /> : <Copy aria-hidden />}
       onClick={() => void copy()}
     />
@@ -75,10 +77,11 @@ export function MarkdownModes({
   readonly mode: MarkdownMode;
   readonly onMode: (mode: MarkdownMode) => void;
 }) {
+  const t = useT();
   return (
     <span
       role="group"
-      aria-label="Markdown view"
+      aria-label={t("Markdown view")}
       className="flex shrink-0 items-center gap-0.5 rounded-md bg-muted p-0.5"
     >
       {MODES.map((option) => (
@@ -90,7 +93,7 @@ export function MarkdownModes({
           className={`h-6 px-2 ${PRESSED}`}
           onClick={() => onMode(option.mode)}
         >
-          {option.label}
+          {t(option.label)}
         </Button>
       ))}
     </span>

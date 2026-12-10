@@ -1,4 +1,4 @@
-import { VoiceStrip, type VoiceState } from "@doriface/ui";
+import { VoiceStrip, type VoiceState, useT } from "@doriface/ui";
 import type { CSSProperties } from "react";
 import { useNow } from "../workspace/use-now.ts";
 import type { DictationState } from "./dictation.ts";
@@ -16,11 +16,15 @@ const WHY: Readonly<Record<Unavailable, string>> = {
     "The Windows app can't dictate yet. For dictation, use Doriterm in Chrome or Edge; here, type instead.",
 };
 
-function shown(state: Exclude<DictationState, { kind: "idle" }>, now: number): VoiceState {
+function shown(
+  state: Exclude<DictationState, { kind: "idle" }>,
+  now: number,
+  translate: (text: string) => string,
+): VoiceState {
   const seconds = (since: number) => Math.max(0, Math.floor((now - since) / 1000));
   switch (state.kind) {
     case "unavailable":
-      return { kind: "unavailable", why: WHY[state.why] };
+      return { kind: "unavailable", why: translate(WHY[state.why]) };
     case "listening":
       return { kind: "listening", seconds: seconds(state.since), heard: state.heard, text: state.text };
     case "transcribing":
@@ -51,13 +55,14 @@ export function VoiceDock(props: VoiceDockProps) {
 }
 
 function ActiveVoiceDock({ voice, target, onType, onClose, className, style }: VoiceDockProps) {
+  const t = useT();
   const settings = useVoiceSettings();
   const now = useNow(1_000);
   const { dictation, state } = voice;
   if (state.kind === "idle") return null;
   return (
     <VoiceStrip
-      state={shown(state, now)}
+      state={shown(state, now, t)}
       target={target}
       language={languageName(recognitionLanguage(settings, navigator.language))}
       focusTranscript

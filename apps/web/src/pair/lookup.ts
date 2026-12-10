@@ -1,5 +1,6 @@
 import { isPairSlotExpiry, PAIR_SLOT_SIGNATURE_BYTES } from "@doriface/relay-client/wire";
 import { type PairSlotRecord, pairSlotRefusal, pairSlotVerdict } from "@doriface/relay-client";
+import { t } from "@doriface/ui";
 import { slotOf } from "./code.ts";
 import { fromBase64Url, offerFrom, type PairingParse } from "./fragment.ts";
 
@@ -31,27 +32,29 @@ export async function lookupSlot(slot: string, relayUrl: string, signal?: AbortS
   try {
     response = await fetch(`${relayHttpOrigin(relayUrl)}/v1/pair/${slot}`, signal === undefined ? {} : { signal });
   } catch {
-    return { ok: false, reason: "The relay cannot be reached. Check the network and try again." };
+    return { ok: false, reason: t("The relay cannot be reached. Check the network and try again.") };
   }
-  if (response.status === 404) return { ok: false, reason: "No host is pairing with this code. It may have expired." };
-  if (!response.ok) return { ok: false, reason: `The relay answered ${response.status}. Try a new code.` };
+  if (response.status === 404)
+    return { ok: false, reason: t("No host is pairing with this code. It may have expired.") };
+  if (!response.ok)
+    return { ok: false, reason: t("The relay answered {status}. Try a new code.", { status: response.status }) };
   const body: unknown = await response.json().catch(() => null);
   const hostId = field(body, "hostId");
   const noise = field(body, "noiseStaticPub");
   const sign = field(body, "signPub");
   if (typeof hostId !== "string" || typeof noise !== "string" || typeof sign !== "string") {
-    return { ok: false, reason: "The relay's answer is malformed." };
+    return { ok: false, reason: t(MALFORMED) };
   }
   const noiseStaticPub = fromBase64Url(noise);
   const signPub = fromBase64Url(sign);
-  if (noiseStaticPub === null || signPub === null) return { ok: false, reason: MALFORMED };
+  if (noiseStaticPub === null || signPub === null) return { ok: false, reason: t(MALFORMED) };
   const expiresAt = field(body, "expiresAt");
   const sig = field(body, "slotSig");
   const slotSig = typeof sig === "string" ? fromBase64Url(sig) : null;
   // The signed form's two fields come together; one alone, or either out of shape, is a malformed answer.
   const signed = expiresAt !== undefined || sig !== undefined;
   if (signed && (!isPairSlotExpiry(expiresAt) || slotSig?.byteLength !== PAIR_SLOT_SIGNATURE_BYTES)) {
-    return { ok: false, reason: MALFORMED };
+    return { ok: false, reason: t(MALFORMED) };
   }
   const record =
     signed && slotSig !== null && isPairSlotExpiry(expiresAt)

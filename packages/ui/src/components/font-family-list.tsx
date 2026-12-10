@@ -1,4 +1,5 @@
 import { Plus, X } from "lucide-react";
+import { useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import { Button } from "./button.tsx";
 import { IconButton } from "./icon-button.tsx";
@@ -17,9 +18,10 @@ export interface FontFamilyListProps {
  * An ordered font stack, as Ghostty's repeated font-family key: each family by name and position, a missing family named as missing instead of silently skipped.
  */
 export function FontFamilyList({ families, missing = [], onRemove, onAdd, className }: FontFamilyListProps) {
+  const t = useT();
   return (
     <div className={cn("flex flex-col gap-1", className)}>
-      <ol aria-label="Font families, in fallback order" className="flex flex-col rounded-md border border-input">
+      <ol aria-label={t("Font families, in fallback order")} className="flex flex-col rounded-md border border-input">
         {families.map((family, index) => {
           const absent = missing.includes(family);
           const repeat = families.slice(0, index).filter((entry) => entry === family).length;
@@ -39,10 +41,10 @@ export function FontFamilyList({ families, missing = [], onRemove, onAdd, classN
               >
                 {family}
               </span>
-              {index === 0 ? <span className="shrink-0 text-xs text-muted-foreground">Primary</span> : null}
-              {absent ? <span className="shrink-0 text-xs text-muted-foreground">Not installed</span> : null}
+              {index === 0 ? <span className="shrink-0 text-xs text-muted-foreground">{t("Primary")}</span> : null}
+              {absent ? <span className="shrink-0 text-xs text-muted-foreground">{t("Not installed")}</span> : null}
               {onRemove === undefined ? null : (
-                <IconButton label={`Remove ${family}`} icon={<X />} onClick={() => onRemove(family)} />
+                <IconButton label={t("Remove {family}", { family })} icon={<X />} onClick={() => onRemove(family)} />
               )}
             </li>
           );
@@ -51,7 +53,7 @@ export function FontFamilyList({ families, missing = [], onRemove, onAdd, classN
       {onAdd === undefined ? null : (
         <Button variant="ghost" size="sm" onClick={onAdd} className="self-start">
           <Plus />
-          Add fallback
+          {t("Add fallback")}
         </Button>
       )}
     </div>

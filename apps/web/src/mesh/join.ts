@@ -9,6 +9,7 @@ import {
 } from "@doriface/crypto";
 import { JoinRefused, type JoinTarget, type MeshInvite, meshInviteOf } from "@doriface/mesh/join";
 import { CloseCode, connectRelayClient } from "@doriface/relay-client";
+import { t } from "@doriface/ui";
 import { BROWSER_DEPS, deviceKeyFor, type RelayDeps } from "../connection/relay-deps.ts";
 import { resolveRelayTraffic } from "../connection/relay-traffic.ts";
 import type { SuitePins } from "../connection/suite-pins.ts";
@@ -62,9 +63,11 @@ function refusalOf(mode: OfferSecret["mode"], error: unknown): JoinRefused | und
   const code = error instanceof Error ? closeCodeOf(error) : undefined;
   const base = code === undefined ? undefined : REASONS[mode][code];
   const reason =
-    base !== undefined && mode === "link" && code === CloseCode.UnknownDevice
-      ? base + usedInSafariHint(isIos() && runsInstalled())
-      : base;
+    base === undefined
+      ? undefined
+      : mode === "link" && code === CloseCode.UnknownDevice
+        ? t(base) + usedInSafariHint(isIos() && runsInstalled())
+        : t(base);
   return reason === undefined ? undefined : new JoinRefused(reason, { cause: error });
 }
 
@@ -103,7 +106,7 @@ const joinTargetOf = (offer: PairingOffer): JoinTarget =>
 export async function refuseEarly(offer: PairingOffer, membership: MembershipStore): Promise<MeshInvite> {
   const invite = meshInviteOf(joinTargetOf(offer));
   const held = await membership.read();
-  if (held !== undefined) throw new JoinRefused(`this browser is in mesh ${held.meshId} already`);
+  if (held !== undefined) throw new JoinRefused(t("this browser is in mesh {meshId} already", { meshId: held.meshId }));
   return invite;
 }
 
@@ -128,7 +131,7 @@ async function dialInviter(offer: PairingOffer, name: string, deps: JoinDeps): P
     // One socket: the join's session closes once the welcome is stored (#1418).
     bestOf: 1,
   }).catch((error: unknown) => {
-    throw refusalOf(secret.mode, error) ?? new JoinRefused(UNREACHABLE, { cause: error });
+    throw refusalOf(secret.mode, error) ?? new JoinRefused(t(UNREACHABLE), { cause: error });
   });
   const device = await deviceKeyFor(link, deps);
   const sign = await deps.loadSignKey().catch((error: unknown) => {

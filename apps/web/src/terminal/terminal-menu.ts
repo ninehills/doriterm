@@ -1,3 +1,4 @@
+import { t } from "@doriface/ui";
 import type { WTerm } from "@wterm/react";
 import { useEffect } from "react";
 import { actionKeys } from "../keys/keymap.ts";
@@ -60,8 +61,11 @@ export function terminalMenuEntries(state: TerminalMenuState): TerminalMenuEntry
     if (state.readOnly && WRITES.has(action)) continue;
     const keys = actionKeys(state.keymap, action, state.platform);
     const enabled = action !== "terminal.copy" || state.selection !== "";
+    const translated = t(label);
     entries.push(
-      keys === undefined ? { kind: "item", action, label, enabled } : { kind: "item", action, label, enabled, keys },
+      keys === undefined
+        ? { kind: "item", action, label: translated, enabled }
+        : { kind: "item", action, label: translated, enabled, keys },
     );
   }
   return entries;

@@ -1,4 +1,4 @@
-import { Input } from "@doriface/ui";
+import { Input, useT } from "@doriface/ui";
 import { useEffect, useRef, useState } from "react";
 
 /**
@@ -29,12 +29,13 @@ export function FilesFilterField({
   readonly value: string;
   readonly onChange: (next: string) => void;
 }) {
+  const t = useT();
   return (
     <div className="shrink-0 px-2 pt-2 pb-1">
       <Input
         type="search"
-        aria-label="Filter files"
-        placeholder="Filter files"
+        aria-label={t("Filter files")}
+        placeholder={t("Filter files")}
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
         onKeyDown={(event) => {

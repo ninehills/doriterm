@@ -1,4 +1,4 @@
-import { Badge, Button, IconButton, Kbd, SettingRow } from "@doriface/ui";
+import { Badge, Button, IconButton, Kbd, SettingRow, useT } from "@doriface/ui";
 import { Plus, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { actionFor, displayActionId, type ActionDef } from "../keys/actions.ts";
@@ -32,6 +32,7 @@ function Recorder({
   readonly onCancel: () => void;
   readonly onLeave: () => void;
 }) {
+  const tr = useT();
   const self = useRef<HTMLSpanElement>(null);
   useEffect(() => self.current?.focus(), []);
   useEffect(() => {
@@ -63,7 +64,7 @@ function Recorder({
       }}
       className="inline-flex h-(--control) items-center rounded-md border border-ring px-2.5 text-sm text-foreground"
     >
-      Press keys…
+      {tr("Press keys…")}
     </span>
   );
 }
@@ -78,6 +79,7 @@ export function KeybindingRow({
   onReset,
   disabled,
 }: KeybindingRowProps) {
+  const tr = useT();
   const [recording, setRecording] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const recordButton = useRef<HTMLButtonElement>(null);
@@ -91,7 +93,8 @@ export function KeybindingRow({
   }, [recording, pending]);
   const triggers = [...keymap].filter(([, bound]) => bound === action.id).map(([trigger]) => trigger);
   const conflict = pending === null ? undefined : keymap.get(pending);
-  const conflictLabel = conflict === undefined ? null : (actionFor(conflict)?.label ?? conflict);
+  const actionLabel = tr(action.label);
+  const conflictLabel = conflict === undefined ? null : tr(actionFor(conflict)?.label ?? conflict);
   const finish = (): void => {
     returnFocus.current = true;
     setRecording(false);
@@ -115,8 +118,8 @@ export function KeybindingRow({
       id={`keybinding-${action.id}`}
       title={
         <span className="flex flex-wrap items-center gap-2">
-          {action.label}
-          {changed ? <Badge>Changed</Badge> : null}
+          {actionLabel}
+          {changed ? <Badge>{tr("Changed")}</Badge> : null}
         </span>
       }
       description={
@@ -135,7 +138,8 @@ export function KeybindingRow({
               keep();
             }}
           >
-            <Kbd keys={triggerKeys(pending, platform)} persistent /> is {conflictLabel}.
+            <Kbd keys={triggerKeys(pending, platform)} persistent />{" "}
+            {tr("is {action}.", { action: conflictLabel ?? "" })}
             <Button
               variant="primary"
               onClick={() => {
@@ -144,10 +148,10 @@ export function KeybindingRow({
                 setPending(null);
               }}
             >
-              Replace
+              {tr("Replace")}
             </Button>
             <Button ref={keepButton} variant="ghost" onClick={keep}>
-              Keep
+              {tr("Keep")}
             </Button>
           </span>
         )
@@ -158,7 +162,7 @@ export function KeybindingRow({
             <span key={trigger} className="inline-flex items-center gap-0.5">
               <Kbd keys={triggerKeys(trigger, platform)} persistent />
               <IconButton
-                label={`Remove ${trigger} from ${action.label}`}
+                label={tr("Remove {trigger} from {action}", { trigger, action: actionLabel })}
                 disabled={disabled}
                 icon={<X />}
                 onClick={() => onUnbind(trigger)}
@@ -170,14 +174,14 @@ export function KeybindingRow({
           ) : (
             <IconButton
               ref={recordButton}
-              label={`Record a shortcut for ${action.label}`}
+              label={tr("Record a shortcut for {action}", { action: actionLabel })}
               disabled={disabled}
               icon={<Plus />}
               onClick={() => setRecording(true)}
             />
           )}
           <IconButton
-            label={`Reset ${action.label}`}
+            label={tr("Reset {action}", { action: actionLabel })}
             disabled={disabled}
             icon={<RotateCcw />}
             className={changed ? "" : "invisible"}

@@ -1,18 +1,18 @@
 import type { HcConnection } from "@doriface/client";
 import type { MeshStatus } from "@doriface/protocol";
-import { Notice, SettingRow, Skeleton } from "@doriface/ui";
+import { Notice, SettingRow, Skeleton, useT } from "@doriface/ui";
 import { type ReactNode, useSyncExternalStore } from "react";
 import type { ConnectionSettings } from "../connection/settings.ts";
 import { connectionStore, useConnection } from "../connection/store.ts";
 import { ExpiredJoinRow, MeshBanners, PendingRow, RemovedRows } from "../mesh/attention.tsx";
 import { disagreement, joinGroups, meshGroups } from "../mesh/groups.ts";
-import { MemberRow } from "../mesh/mesh-rows.tsx";
-import { BrowserMemberList } from "./browser-members.tsx";
 import { holderOf } from "../mesh/mesh-reader.ts";
+import { MemberRow } from "../mesh/mesh-rows.tsx";
 import { useMesh } from "../mesh/use-mesh.ts";
 import { useMeshRevoke } from "../mesh/use-mesh-revoke.ts";
-import { MeshPicker } from "./mesh-picker.tsx";
 import { useNow } from "../workspace/use-now.ts";
+import { BrowserMemberList } from "./browser-members.tsx";
+import { MeshPicker } from "./mesh-picker.tsx";
 import { Subgroup, sectionStackClass } from "./settings-layout.tsx";
 
 interface MeshGroupProps {
@@ -69,10 +69,14 @@ export function usePairedHost(store: PairedHostStore = connectionStore): string 
 export function MeshBody({
   connection,
   attentionOnly,
+  deduplicateMachines = false,
 }: {
   readonly connection: HcConnection;
   readonly attentionOnly: boolean;
+  /** When true, omits the Online/Offline machine groups already rendered in the Machines card above. */
+  readonly deduplicateMachines?: boolean;
 }) {
+  const tr = useT();
   // Above the early returns, so the hooks run in the same order whatever the mesh read's phase.
   const pairedHost = usePairedHost();
   const { read, answer, refresh } = useMesh(connection);
@@ -84,21 +88,21 @@ export function MeshBody({
       return <Skeleton className="h-16 rounded-md" />;
     case "failed":
       return (
-        <Notice tone="error" title="Could not read the mesh status">
+        <Notice tone="error" title={tr("Could not read the mesh status")}>
           {read.message}
         </Notice>
       );
     case "unreadable":
       return (
-        <Notice tone="warning" title="This mesh status is from another version">
-          Update doriface-host or this app. Until then, run doriface-host mesh status on the host.
+        <Notice tone="warning" title={tr("This mesh status is from another version")}>
+          {tr("Update doriface-host or this app. Until then, run doriface-host mesh status on the host.")}
         </Notice>
       );
     case "none": {
       const joins = joinGroups(read.requests, now);
       return (
         <div className={sectionStackClass}>
-          <MeshGroup id="pending" title="Waiting for approval" count={joins.pending.length}>
+          <MeshGroup id="pending" title={tr("Waiting for approval")} count={joins.pending.length}>
             {joins.pending.map((request) => (
               <PendingRow
                 key={request.join.nonce}
@@ -111,8 +115,11 @@ export function MeshBody({
             ))}
           </MeshGroup>
           <SettingRow
-            title="No machine in this mesh yet"
-            description={`${host} is in no mesh, so no other machine is reachable from it yet. On ${host}, run doriface-host mesh pair to open an invite, then doriface-host mesh join with that link on the machine to connect.`}
+            title={tr("No machine in this mesh yet")}
+            description={tr(
+              "{host} is in no mesh, so no other machine is reachable from it yet. On {host}, run doriface-host mesh pair to open an invite, then doriface-host mesh join with that link on the machine to connect.",
+              { host },
+            )}
             control={null}
           />
         </div>
@@ -125,15 +132,19 @@ export function MeshBody({
   const nameOf = namesIn(status);
   const groups = meshGroups(status, requests, now);
   const self = nameOf(status.self);
+  const showMachines = !attentionOnly && !deduplicateMachines;
   return (
     <div className={sectionStackClass}>
       <MeshBanners status={status} nameOf={nameOf} disagreement={disagreement(status, machines, pairedHost)} />
       {!attentionOnly ? (
         <p className="max-w-measure text-prose text-muted-foreground">
-          {`${self} reaches the other machines over encrypted direct links when available and falls back through its relay automatically. A machine row shows the active transport.`}
+          {tr(
+            "{self} reaches the other machines over encrypted direct links when available and falls back through its relay automatically. A machine row shows the active transport.",
+            { self },
+          )}
         </p>
       ) : null}
-      <MeshGroup id="pending" title="Waiting for approval" count={groups.pending.length}>
+      <MeshGroup id="pending" title={tr("Waiting for approval")} count={groups.pending.length}>
         {groups.pending.map((request) => (
           <PendingRow
             key={request.join.nonce}
@@ -147,22 +158,24 @@ export function MeshBody({
       </MeshGroup>
       {unread.length === 0 ? null : (
         <p data-mesh-unread className="text-prose text-muted-foreground">
-          {`Join requests on ${unread.join(", ")} could not be read; any waiting there are not shown.`}
+          {tr("Join requests on {hosts} could not be read; any waiting there are not shown.", {
+            hosts: unread.join(", "),
+          })}
         </p>
       )}
       {groups.removed.map((removal) => (
         <MeshGroup
           key={removal.revokedKey.hostId}
           id={`removed-${removal.revokedKey.hostId}`}
-          title="Removed by an undecidable revoke"
+          title={tr("Removed by an undecidable revoke")}
           count={removal.members.length}
         >
           <RemovedRows removal={removal} />
         </MeshGroup>
       ))}
-      {!attentionOnly ? (
+      {showMachines ? (
         <>
-          <MeshGroup id="online" title="Online" count={groups.online.length}>
+          <MeshGroup id="online" title={tr("Online")} count={groups.online.length}>
             {groups.online.map((member) => (
               <MemberRow
                 key={member.hostId}
@@ -174,7 +187,7 @@ export function MeshBody({
               />
             ))}
           </MeshGroup>
-          <MeshGroup id="offline" title="Offline" count={groups.offline.length}>
+          <MeshGroup id="offline" title={tr("Offline")} count={groups.offline.length}>
             {groups.offline.map((member) => (
               <MemberRow
                 key={member.hostId}
@@ -186,6 +199,10 @@ export function MeshBody({
               />
             ))}
           </MeshGroup>
+        </>
+      ) : null}
+      {!attentionOnly ? (
+        <>
           {groups.clients.length === 0 ? null : (
             <BrowserMemberList
               clients={groups.clients.map((member) => ({ hostId: member.hostId, name: member.name ?? member.hostId }))}
@@ -199,12 +216,14 @@ export function MeshBody({
           )}
           {groups.revokedCount === 0 ? null : (
             <p data-mesh-revoked className="text-prose text-muted-foreground tabular-nums">
-              {groups.revokedCount} removed {groups.revokedCount === 1 ? "machine" : "machines"}
+              {groups.revokedCount === 1
+                ? tr("1 removed machine")
+                : tr("{count} removed machines", { count: groups.revokedCount })}
             </p>
           )}
         </>
       ) : null}
-      <MeshGroup id="expired" title="Expired join requests" count={groups.expired.length}>
+      <MeshGroup id="expired" title={tr("Expired join requests")} count={groups.expired.length}>
         {groups.expired.map((request) => (
           <ExpiredJoinRow key={request.join.nonce} join={request.join} holder={holderOf(request, status)} now={now} />
         ))}
@@ -214,26 +233,43 @@ export function MeshBody({
 }
 
 /** Every machine in this host's mesh, with the joins that need the owner, from the host's advisory status document. */
-export function MeshSection({ attentionOnly = false }: { readonly attentionOnly?: boolean }) {
+export function MeshSection({
+  attentionOnly = false,
+  deduplicateMachines = false,
+}: {
+  readonly attentionOnly?: boolean;
+  readonly deduplicateMachines?: boolean;
+}) {
   return (
     <>
       <MeshPicker />
-      <ShownMesh attentionOnly={attentionOnly} />
+      <ShownMesh attentionOnly={attentionOnly} deduplicateMachines={deduplicateMachines} />
     </>
   );
 }
 
-function ShownMesh({ attentionOnly }: { readonly attentionOnly: boolean }) {
+function ShownMesh({
+  attentionOnly,
+  deduplicateMachines,
+}: {
+  readonly attentionOnly: boolean;
+  readonly deduplicateMachines: boolean;
+}) {
+  const tr = useT();
   const state = useConnection();
   if (state.phase !== "open") {
     if (attentionOnly) return null;
     return (
       <SettingRow
-        title="Not connected"
-        description="This app is not connected to a host yet, so there is no mesh to show. Set the connection up under This device."
+        title={tr("Not connected")}
+        description={tr(
+          "This app is not connected to a host yet, so there is no mesh to show. Set the connection up under Connection.",
+        )}
         control={null}
       />
     );
   }
-  return <MeshBody connection={state.connection} attentionOnly={attentionOnly} />;
+  return (
+    <MeshBody connection={state.connection} attentionOnly={attentionOnly} deduplicateMachines={deduplicateMachines} />
+  );
 }

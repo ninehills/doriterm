@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
+import { useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import { Button } from "./button.tsx";
 import { Dialog } from "./dialog.tsx";
@@ -38,6 +39,7 @@ export function TelemetryConsentDialog({
   onSubmit,
   onDeclineAll,
 }: TelemetryConsentDialogProps) {
+  const t = useT();
   // Both start off: sharing is something the person turns on, never something they have to find and turn off.
   const [usageOn, setUsageOn] = useState(false);
   const [crashOn, setCrashOn] = useState(false);
@@ -47,7 +49,7 @@ export function TelemetryConsentDialog({
 
   const effectiveUsage = usageDisabledReason === undefined && usageOn;
   const effectiveCrash = crashDisabledReason === undefined && crashOn;
-  const primaryLabel = effectiveUsage || effectiveCrash ? "Allow selected" : "Continue without sending";
+  const primaryLabel = effectiveUsage || effectiveCrash ? t("Allow selected") : t("Continue without sending");
 
   const linkProps = (href: string) =>
     onOpenLink === undefined
@@ -67,13 +69,15 @@ export function TelemetryConsentDialog({
       onOpenChange={(next) => {
         if (!next) setRefused(true);
       }}
-      title="Diagnostics and usage analytics"
-      description="Choose what Doriterm may share to improve reliability. Terminal output, commands, file paths, keys, and secrets are never collected."
+      title={t("Diagnostics and usage analytics")}
+      description={t(
+        "Choose what Doriterm may share to improve reliability. Terminal output, commands, file paths, keys, and secrets are never collected.",
+      )}
       className="w-[min(32rem,calc(100%-2rem))]"
       actions={
         <>
           <Button variant="secondary" onClick={onDeclineAll}>
-            Decline all
+            {t("Decline all")}
           </Button>
           <Button
             variant="primary"
@@ -93,17 +97,19 @@ export function TelemetryConsentDialog({
         <div className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
           <div className="flex items-start justify-between gap-4 p-3.5">
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-foreground">Usage analytics</p>
+              <p className="text-sm font-medium text-foreground">{t("Usage analytics")}</p>
               <p className="mt-0.5 text-xs leading-5 text-pretty text-muted-foreground">
-                Anonymous app launch, pairing, session, and mesh events sent over OTLP to {endpointHost} using a random
-                install ID.
+                {t(
+                  "Anonymous app launch, pairing, session, and mesh events sent over OTLP to {host} using a random install ID.",
+                  { host: endpointHost },
+                )}
               </p>
               {usageDisabledReason === undefined ? null : (
                 <p className="mt-1 text-xs text-muted-foreground">{usageDisabledReason}</p>
               )}
             </div>
             <Switch
-              aria-label="Usage analytics"
+              aria-label={t("Usage analytics")}
               checked={effectiveUsage}
               disabled={usageDisabledReason !== undefined}
               onCheckedChange={(checked) => setUsageOn(checked)}
@@ -111,16 +117,18 @@ export function TelemetryConsentDialog({
           </div>
           <div className="flex items-start justify-between gap-4 p-3.5">
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-foreground">Crash reports</p>
+              <p className="text-sm font-medium text-foreground">{t("Crash reports")}</p>
               <p className="mt-0.5 text-xs leading-5 text-pretty text-muted-foreground">
-                Error and crash diagnostics only. Performance traces, terminal buffers, and IP addresses are never sent.
+                {t(
+                  "Error and crash diagnostics only. Performance traces, terminal buffers, and IP addresses are never sent.",
+                )}
               </p>
               {crashDisabledReason === undefined ? null : (
                 <p className="mt-1 text-xs text-muted-foreground">{crashDisabledReason}</p>
               )}
             </div>
             <Switch
-              aria-label="Crash reports"
+              aria-label={t("Crash reports")}
               checked={effectiveCrash}
               disabled={crashDisabledReason !== undefined}
               onCheckedChange={(checked) => setCrashOn(checked)}
@@ -128,21 +136,33 @@ export function TelemetryConsentDialog({
           </div>
         </div>
         <p className="text-xs leading-5 text-muted-foreground">
-          Read our{" "}
-          <a
-            {...linkProps(privacyUrl)}
-            className="text-foreground underline underline-offset-2 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            Privacy Policy
-          </a>{" "}
-          and{" "}
-          <a
-            {...linkProps(telemetryUrl)}
-            className="text-foreground underline underline-offset-2 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            Telemetry Notice
-          </a>
-          .
+          {t("Read our {privacyPolicy} and {telemetryNotice}.")
+            .split(/(\{privacyPolicy\}|\{telemetryNotice\})/)
+            .map((part, index) => {
+              if (part === "{privacyPolicy}") {
+                return (
+                  <a
+                    key={index}
+                    {...linkProps(privacyUrl)}
+                    className="text-foreground underline underline-offset-2 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  >
+                    {t("Privacy Policy")}
+                  </a>
+                );
+              }
+              if (part === "{telemetryNotice}") {
+                return (
+                  <a
+                    key={index}
+                    {...linkProps(telemetryUrl)}
+                    className="text-foreground underline underline-offset-2 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  >
+                    {t("Telemetry Notice")}
+                  </a>
+                );
+              }
+              return <Fragment key={index}>{part}</Fragment>;
+            })}
         </p>
         <p
           data-consent-hint=""
@@ -151,8 +171,9 @@ export function TelemetryConsentDialog({
             refused ? "font-medium text-foreground" : "text-muted-foreground",
           )}
         >
-          Nothing is sent until you choose. You can change your choice or delete your data anytime in Settings &gt;
-          Privacy.
+          {t(
+            "Nothing is sent until you choose. You can change your choice or delete your data anytime in Settings > Privacy.",
+          )}
         </p>
       </div>
     </Dialog>

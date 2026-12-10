@@ -1,4 +1,4 @@
-import { ROW_FEEL, ScrollArea, cn } from "@doriface/ui";
+import { ROW_FEEL, ScrollArea, cn, useT } from "@doriface/ui";
 import { useId, type ReactNode } from "react";
 import { captionClass } from "./settings-layout.tsx";
 import { groupSections, type SectionId, type SettingsSection } from "./settings-sections.tsx";
@@ -29,10 +29,11 @@ function NavGroup({
   readonly onSection: (id: SectionId) => void;
 }) {
   const id = useId();
+  const tr = useT();
   return (
     <div role="group" aria-labelledby={id} className="flex flex-col gap-px pt-3 first:pt-0">
       <div id={id} className={cn(captionClass, "px-2.5")}>
-        {group}
+        {tr(group)}
       </div>
       {entries.map((entry) => {
         const current = entry.id === section;
@@ -64,7 +65,7 @@ function NavGroup({
             >
               {entry.icon}
             </span>
-            {entry.label}
+            {tr(entry.label)}
           </button>
         );
       })}
@@ -97,9 +98,10 @@ export function SettingsNav({
   readonly section: SectionId;
   readonly onSection: (id: SectionId) => void;
 }) {
+  const tr = useT();
   return (
     <nav
-      aria-label="Settings"
+      aria-label={tr("Settings")}
       className={cn(
         "hidden shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-2.5 pb-2 md:flex",
         dialog
@@ -115,7 +117,7 @@ export function SettingsNav({
         )}
       >
         {back}
-        <SettingsTitle>Settings</SettingsTitle>
+        <SettingsTitle>{tr("Settings")}</SettingsTitle>
       </div>
       <div className="shrink-0 pb-2">{search}</div>
       {/* The viewport's padding, taken back by the margins, is room for each button's focus ring, which the scroller

@@ -1,3 +1,4 @@
+import { useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 
 export interface FingerprintProps {
@@ -14,6 +15,7 @@ export interface FingerprintProps {
  * mismatched group stays fully legible: bold, in destructive ink, with the word "differs" under it.
  */
 export function Fingerprint({ value, label, mismatched = [], className }: FingerprintProps) {
+  const t = useT();
   const groups = value.toUpperCase().match(/.{1,4}/g) ?? [];
   return (
     <figure className={cn("flex flex-col gap-1.5", className)}>
@@ -26,7 +28,7 @@ export function Fingerprint({ value, label, mismatched = [], className }: Finger
               <span className={cn(bad && "font-bold text-destructive")}>{group}</span>
               {bad ? (
                 <span className="font-sans text-2xs leading-none font-semibold tracking-normal text-destructive">
-                  differs
+                  {t("differs")}
                 </span>
               ) : null}
             </span>

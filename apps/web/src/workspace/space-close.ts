@@ -1,5 +1,6 @@
 import type { Terminal } from "@doriface/protocol";
 import { removeSpace as removedSpace } from "@doriface/protocol/layout";
+import { t } from "@doriface/ui";
 import { liveTabs, type ListedSpace } from "./model.ts";
 import { endSession, isGone, type SessionCalls } from "./session-actions.ts";
 import { spacePlace } from "./space-place.ts";
@@ -8,9 +9,9 @@ import type { MachineLayout } from "./use-layout-docs.ts";
 /** Why space `id` cannot be closed now: its layout takes no edits (or it is gone); null when it can. */
 export function closeRefusal(layouts: readonly MachineLayout[], id: string): string | null {
   const place = spacePlace(layouts, id);
-  if (place === undefined) return "This space is no longer in the layout.";
+  if (place === undefined) return t("This space is no longer in the layout.");
   const { readOnly } = place.layout;
-  return readOnly === null ? null : `The layout cannot take changes now: ${readOnly}`;
+  return readOnly === null ? null : t("The layout cannot take changes now: {reason}", { reason: readOnly });
 }
 
 /** How a space close reports what it did to the page's drop-once rule (use-drop-once.ts). */
@@ -66,7 +67,7 @@ export async function closeSpace(
 ): Promise<void> {
   const refusal = closeRefusal(layouts, id);
   const place = spacePlace(layouts, id);
-  if (refusal !== null || place === undefined) throw new Error(refusal ?? "This space is no longer in the layout.");
+  if (refusal !== null || place === undefined) throw new Error(refusal ?? t("This space is no longer in the layout."));
   const addresses = new Set(spaces.find((space) => space.id === id)?.addresses ?? []);
   const members = terminals.filter((terminal) => terminal.state === "live" && addresses.has(terminal.address));
   drops.closing(members.map((terminal) => terminal.address));

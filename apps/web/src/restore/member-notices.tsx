@@ -1,6 +1,6 @@
 import { base64urlEncode } from "@doriface/crypto";
 import { parseReadmit, readmitApprovalMessage, readmitCode, type ReadmitSubject, verifyReadmit } from "@doriface/mesh";
-import { Button, Notice } from "@doriface/ui";
+import { Button, Notice, getLocale, useT } from "@doriface/ui";
 import { useEffect, useState } from "react";
 import { loadBrowserIdentity } from "../mesh/identity.ts";
 import { slotKeys } from "../mesh/identity-slots.ts";
@@ -19,6 +19,7 @@ interface Prompt {
 }
 
 export function RestoreMemberNotices() {
+  const t = useT();
   const mesh = useBrowserMembership();
   const slot = inViewSlot();
   const [prompt, setPrompt] = useState<Prompt>();
@@ -81,12 +82,12 @@ export function RestoreMemberNotices() {
         ? { by: self, sig: base64urlEncode(await identity.card.sign(readmitApprovalMessage(mesh.mesh, proof))) }
         : null;
       if ((await restoreOwner(relayUrl, holder, identity, { t: "answer", proof, approval })) !== true)
-        throw new Error("The machine no longer has this restore request.");
+        throw new Error(t("The machine no longer has this restore request."));
       setIgnored(proof.newSig);
       setPrompt(undefined);
       setCode("");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The machine did not accept the answer.");
+      setError(cause instanceof Error ? cause.message : t("The machine did not accept the answer."));
     } finally {
       setBusy(false);
     }
@@ -94,19 +95,22 @@ export function RestoreMemberNotices() {
   return (
     <>
       {readmission === undefined ? null : (
-        <Notice title={`${readmission.name} was restored on a new device`}>
-          Readmitted at{" "}
-          <time dateTime={new Date(readmission.at).toISOString()}>{new Date(readmission.at).toLocaleString()}</time>.
+        <Notice title={t("{name} was restored on a new device", { name: readmission.name })}>
+          {t("Readmitted at")}{" "}
+          <time dateTime={new Date(readmission.at).toISOString()}>
+            {new Date(readmission.at).toLocaleString(getLocale() === "zh-CN" ? "zh-CN" : undefined)}
+          </time>
+          {t(".")}
           <Button variant="ghost" onClick={() => dismiss(new Set([...dismissed, readmission.newSig]))}>
-            Dismiss
+            {t("Dismiss")}
           </Button>
         </Notice>
       )}
       {current === undefined ? null : (
-        <Notice title={`Allow ${current.proof.name} to restore on a new device?`}>
-          <p>Ask for the code shown on the new device to confirm that this is the request you expect.</p>
+        <Notice title={t("Allow {name} to restore on a new device?", { name: current.proof.name })}>
+          <p>{t("Ask for the code shown on the new device to confirm that this is the request you expect.")}</p>
           <label>
-            Restore comparison code
+            {t("Restore comparison code")}
             <input
               className="ml-2 rounded border p-1"
               inputMode="numeric"
@@ -117,10 +121,10 @@ export function RestoreMemberNotices() {
           </label>
           <div className="flex gap-2">
             <Button disabled={busy || code !== readmitCode(mesh.mesh, current.proof)} onClick={() => void answer(true)}>
-              Allow restore
+              {t("Allow restore")}
             </Button>
             <Button variant="secondary" disabled={busy} onClick={() => void answer(false)}>
-              Deny restore
+              {t("Deny restore")}
             </Button>
           </div>
           {error === undefined ? null : <p role="status">{error}</p>}

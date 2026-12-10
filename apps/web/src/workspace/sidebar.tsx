@@ -1,5 +1,5 @@
 import type { Terminal } from "@doriface/protocol";
-import { DURATION, IconButton, MOTION, reducedMotion, SidebarFooter, SidebarFooterItem, cn } from "@doriface/ui";
+import { DURATION, IconButton, MOTION, reducedMotion, SidebarFooter, SidebarFooterItem, cn, useT } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { reachableMachines } from "../devices/devices-model.ts";
 import { MonitorSmartphone, PanelLeftOpen, Plus, Search, Settings } from "lucide-react";
@@ -23,7 +23,9 @@ import { currentWidthTier, useWidthTier } from "../layout/width-tier.ts";
 
 /** Hidden by its toggle on a wide screen (no sidebar left, not a tier change): slides out beneath the titlebar shield (#3586). */
 const hiddenByToggle = (): boolean =>
-  currentWidthTier() === "wide" && document.querySelector('aside[aria-label="Workspace"]') === null;
+  currentWidthTier() === "wide" &&
+  document.querySelector("aside[data-workspace-sidebar]") === null &&
+  document.querySelector('aside[aria-label="Workspace"]') === null;
 const SLIDE_OUT: LeaveMotion = {
   keyframes: [{ transform: "none" }, { transform: "translateX(-100%)" }],
   timing: () => MOTION.layout,
@@ -61,6 +63,7 @@ export function Sidebar({
   onExpand,
   drawer = false,
 }: SidebarProps) {
+  const t = useT();
   const paletteKeys = useActionKeys("app.palette");
   const { showWordmark } = useAppearance();
   const filter = useSidebarFilter();
@@ -116,7 +119,8 @@ export function Sidebar({
   return (
     <aside
       ref={aside}
-      aria-label="Workspace"
+      data-workspace-sidebar=""
+      aria-label={t("Workspace")}
       data-rail={rail || undefined}
       style={style}
       onTransitionEnd={(event) => {
@@ -160,7 +164,7 @@ export function Sidebar({
               ) : null}
             </div>
             <IconButton
-              label="Command palette"
+              label={t("Command palette")}
               {...(paletteKeys === undefined ? {} : { keys: paletteKeys })}
               icon={<Search />}
               onClick={onPalette}
@@ -171,8 +175,8 @@ export function Sidebar({
       {rail ? null : <SidebarFilterField />}
       <RegionBoundary
         region="sidebar"
-        title="The sidebar could not be drawn"
-        detail="Your terminals keep running and take input."
+        title={t("The sidebar could not be drawn")}
+        detail={t("Your terminals keep running and take input.")}
       >
         <RovingLists className="flex min-h-0 flex-1 flex-col">
           <SidebarLists terminals={terminals} active={active} onOpen={onOpen} rail={rail} query={query} />
@@ -183,28 +187,28 @@ export function Sidebar({
           <SidebarFooterItem
             rail
             icon={<PanelLeftOpen aria-hidden />}
-            label="Expand sidebar"
+            label={t("Expand sidebar")}
             onClick={onExpand ?? (() => setSize({ rail: false }))}
           />
         ) : null}
         <SidebarFooterItem
           rail={rail}
           icon={<MonitorSmartphone aria-hidden />}
-          label="Devices"
+          label={t("Devices")}
           {...(machines.machinesListed ? { count: reachableMachines(machines.entries) } : {})}
           onClick={machines.openDevices}
         />
         <SidebarFooterItem
           rail={rail}
           icon={<Settings aria-hidden />}
-          label="Settings"
-          {...(update === null ? {} : { dot: "update ready" })}
+          label={t("Settings")}
+          {...(update === null ? {} : { dot: t("update ready") })}
           render={<Link to="/settings" />}
         />
         <SidebarFooterItem
           rail={rail}
           icon={<Plus aria-hidden />}
-          label="Connect a device"
+          label={t("Connect a device")}
           onClick={() => machines.openConnect()}
         />
       </SidebarFooter>

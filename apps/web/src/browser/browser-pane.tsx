@@ -1,5 +1,5 @@
 import type { BrowserEndpoint } from "@doriface/protocol/panels";
-import { Button, EmptyState } from "@doriface/ui";
+import { Button, EmptyState, useT } from "@doriface/ui";
 import { Globe, Unplug } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import { openTerminalLink } from "../desktop/bridge.ts";
@@ -146,6 +146,7 @@ export function BrowserPane({
   readonly grant?: PaneGrant | null;
   readonly onGranted?: (key: string, endpoint: BrowserEndpoint) => void;
 }) {
+  const t = useT();
   const browser = useMemo(() => desktopBrowser(), []);
   const [page, setPage] = useState<PageState | null>(null);
   const [typed, setTyped] = useState(() => shownAddress(url));
@@ -187,7 +188,7 @@ export function BrowserPane({
   const loading = page?.loading === true;
   return (
     <section
-      aria-label={`${page?.title || shownAddress(current) || "New page"} browser`}
+      aria-label={t("{title} browser", { title: page?.title || shownAddress(current) || t("New page") })}
       data-slot="browser"
       data-browser-keys=""
       onKeyDown={keys.onKeyDown}
@@ -218,32 +219,35 @@ export function BrowserPane({
       {body.kind === "needs-forward" ? (
         <EmptyState
           icon={<Unplug aria-hidden />}
-          title="Needs a newer core"
-          description={`Showing ${body.machine}'s localhost:${body.port} here needs herdr-core with port forwarding on ${body.machine}.`}
+          title={t("Needs a newer core")}
+          description={t(
+            "Showing {machine}'s localhost:{port} here needs herdr-core with port forwarding on {machine}.",
+            { machine: body.machine, port: body.port },
+          )}
           actions={
             <Button variant="secondary" onClick={() => void navigator.clipboard.writeText(current)}>
-              Copy address
+              {t("Copy address")}
             </Button>
           }
         />
       ) : body.kind === "blank" ? (
         <EmptyState
           icon={<Globe aria-hidden />}
-          title="Enter an address"
+          title={t("Enter an address")}
           description={
             browser === null
-              ? "Pages open inside Doriterm in the desktop app; here one opens in a new tab."
-              : "The page opens here."
+              ? t("Pages open inside Doriterm in the desktop app; here one opens in a new tab.")
+              : t("The page opens here.")
           }
         />
       ) : body.kind === "new-tab" ? (
         <EmptyState
           icon={<Globe aria-hidden />}
-          title="Pages open inside Doriterm in the desktop app"
-          description={`${shownAddress(current)} opens in a new tab here.`}
+          title={t("Pages open inside Doriterm in the desktop app")}
+          description={t("{address} opens in a new tab here.", { address: shownAddress(current) })}
           actions={
             <Button variant="primary" onClick={() => openTerminalLink(current)}>
-              Open in new tab
+              {t("Open in new tab")}
             </Button>
           }
         />

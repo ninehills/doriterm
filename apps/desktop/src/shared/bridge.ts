@@ -32,6 +32,8 @@ export const Channel = {
   runAction: "doriface:run-action",
   /** Renderer to main: the page's current trigger for each Shell menu action, so the menu shows the live shortcuts. */
   setMenuKeys: "doriface:set-menu-keys",
+  /** Renderer to main: the page's active UI locale (`en` or `zh-CN`), so native menus, dialogs and notices match. */
+  setLocale: "doriface:set-locale",
   /** Renderer to main: pick herdr-core's hc in a file dialog and keep it for every later start. */
   chooseHc: "doriface:choose-hc",
   /** Main to renderer: an update is downloaded and staged; it carries no data. */
@@ -172,6 +174,17 @@ export function isDictationStartAnswer(value: unknown): value is DictationStartA
 }
 
 export type DesktopPlatform = "darwin" | "linux" | "win32";
+
+export const DESKTOP_LOCALES = ["en", "zh-CN"] as const;
+export type DesktopLocale = (typeof DESKTOP_LOCALES)[number];
+
+export const isDesktopLocale = (value: unknown): value is DesktopLocale =>
+  DESKTOP_LOCALES.some((known) => known === value);
+
+/** Resolves an OS locale tag (e.g. `app.getLocale()`) to a supported desktop locale. */
+export function desktopLocaleOf(raw: string | undefined): DesktopLocale {
+  return raw !== undefined && /^zh\b/i.test(raw.trim()) ? "zh-CN" : "en";
+}
 
 /** What a native notification says happened, as the web app's notices name it; `test` comes from Send test. */
 export const NOTICE_KINDS = ["input", "permission", "done", "error", "test"] as const;
@@ -479,6 +492,8 @@ export interface DorifaceBridge
   onRunAction(listener: (action: string) => void): void;
   /** Tells the menu the page's trigger (Ghostty syntax) for each of its actions. */
   setMenuKeys(keys: Readonly<Record<string, string>>): Promise<boolean>;
+  /** Tells the main process the page's active UI locale, so native menus, dialogs and notices match. */
+  setLocale(locale: DesktopLocale): void;
   /** Asks for herdr-core's hc in a file dialog and keeps it; resolves with its path, or null when cancelled. */
   chooseHc(): Promise<string | null>;
   /** Downloads, verifies and installs herdr-core for this user, calling `onPhase` as it goes; later starts use it. */

@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import type { MachineView, Terminal } from "@doriface/protocol";
-import { Button, Dialog, useToastManager } from "@doriface/ui";
+import { Button, Dialog, t, useT, useToastManager } from "@doriface/ui";
 import { useEffect, useRef, useState } from "react";
 import { useTerminalConfig } from "../ghostty/config-store.ts";
 import { single } from "../ghostty/config.ts";
@@ -29,7 +29,8 @@ export interface CloseTabDialogProps {
   readonly onKept: (address: string) => void;
 }
 
-const counted = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
+const countedTabs = (count: number): string => (count === 1 ? t("1 tab") : t("{count} tabs", { count }));
+const countedTerminals = (count: number): string => (count === 1 ? t("1 terminal") : t("{count} terminals", { count }));
 
 /**
  * Why the Ends that failed did not, and where the sessions they kept are shown again: the tab is gone as they fail, so
@@ -40,12 +41,16 @@ function endsFailed(failed: number, cause: unknown): { readonly title: string; r
   const why = (cause instanceof Error ? cause.message : String(cause)).replace(/\.$/, "");
   return failed === 1
     ? {
-        title: "The session did not end",
-        description: `${why}. It keeps running outside any tab, and opens as a tab again within a few seconds.`,
+        title: t("The session did not end"),
+        description: t("{reason}. It keeps running outside any tab, and opens as a tab again within a few seconds.", {
+          reason: why,
+        }),
       }
     : {
-        title: `${failed} sessions did not end`,
-        description: `${why}. They keep running outside any tab, and open as tabs again within a few seconds.`,
+        title: t("{count} sessions did not end", { count: failed }),
+        description: t("{reason}. They keep running outside any tab, and open as tabs again within a few seconds.", {
+          reason: why,
+        }),
       };
 }
 
@@ -67,6 +72,7 @@ export function CloseTabDialog({
   onDone,
   onKept,
 }: CloseTabDialogProps) {
+  const tr = useT();
   const toasts = useToastManager();
   // Asked with focus on the page body (a terminal whose renderer had not started yet), or from an element gone by now,
   // the question gives focus to the focused pane's terminal, as the session's own question does.
@@ -128,21 +134,31 @@ export function CloseTabDialog({
         if (!open) onDone();
       }}
       finalFocus={backTo}
-      title={space !== undefined ? "Close space?" : tabs > 1 ? `Close ${tabs} tabs?` : "Close this tab?"}
+      title={
+        space !== undefined
+          ? tr("Close space?")
+          : tabs > 1
+            ? tr("Close {count} tabs?", { count: tabs })
+            : tr("Close this tab?")
+      }
       description={
         space !== undefined
-          ? `${space.name} \u2014 ${counted(1, "tab")}, ${counted(shown.size, "terminal")}`
+          ? tr("{name} — {tabs}, {terminals}", {
+              name: space.name,
+              tabs: countedTabs(1),
+              terminals: countedTerminals(shown.size),
+            })
           : count === 1
-            ? "The running program will end."
-            : `Its ${count} sessions will end.`
+            ? tr("The running program will end.")
+            : tr("Its {count} sessions will end.", { count })
       }
       actions={
         <>
           <Button variant="ghost" onClick={onDone}>
-            Cancel
+            {tr("Cancel")}
           </Button>
           <Button variant="destructive" onClick={end}>
-            Close
+            {tr("Close")}
           </Button>
         </>
       }

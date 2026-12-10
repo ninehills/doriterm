@@ -1,6 +1,6 @@
 import { WEB_ORIGINS } from "../config/origin.ts";
 
-/** The agents set up by hand, in the order the tab and the docs list them; OmO leads the tab with its own prompt. */
+/** The agents set up by hand, in the order the tab and the docs list them. */
 export const AGENTS = ["claude-code", "codex", "cursor", "other"] as const;
 
 export type AgentId = (typeof AGENTS)[number];
@@ -12,7 +12,7 @@ export interface AgentSnippet {
 }
 
 /**
- * The JSON MCP config shared by OmO, Cursor and other JSON-configured clients, laid out as people write it by hand: the
+ * The JSON MCP config shared by Cursor and other JSON-configured clients, laid out as people write it by hand: the
  * args array on one line, so the block stays short and no token breaks across lines on a phone.
  */
 export function mcpConfig(hostId: string): string {
@@ -54,20 +54,13 @@ export function agentSnippet(agent: AgentId, hostId: string): AgentSnippet {
   }
 }
 
-/** Where OmO keeps its MCP servers: its prompt names the file, so OmO edits that one. */
-export const OMO_MCP_FILE = "~/.omo/agent/mcp.json";
-
-/**
- * The one natural-language prompt a person pastes into an agent that can run a command: OmO's names its own MCP
- * settings file; any other agent's says "your own MCP settings".
- */
-export function agentPrompt(link: string, hostId: string, agent: "omo" | "any" = "any"): string {
-  const where = agent === "omo" ? OMO_MCP_FILE : "your own MCP settings";
+/** The natural-language prompt a person pastes into any agent that can run a command. */
+export function agentPrompt(link: string, hostId: string): string {
   return [
     "Connect yourself to my Doriterm. Run these in a terminal on this computer:",
     `1. If doriface-host is not installed: curl -fsSL ${WEB_ORIGINS.getOrigin} | sh -s -- --no-service --no-pair`,
     `2. Pair this computer once: ${connectCommand(link)} < /dev/null`,
-    `3. Add an MCP server named doriterm to ${where} that runs: doriface-host connect --mcp ${hostId}`,
+    `3. Add an MCP server named doriterm to your own MCP settings that runs: doriface-host connect --mcp ${hostId}`,
     "Then tell me it is connected.",
   ].join("\n");
 }

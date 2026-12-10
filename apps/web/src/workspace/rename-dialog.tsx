@@ -1,4 +1,4 @@
-import { Button, Dialog, Field, Input } from "@doriface/ui";
+import { Button, Dialog, Field, Input, useT } from "@doriface/ui";
 import { useId, useState } from "react";
 import { NotNowLine } from "./not-now-line.tsx";
 
@@ -21,10 +21,11 @@ export function RenameDialog({
   busy,
   error,
   refused = null,
-  description = "Every device shows the new name. Leave it empty to show the program's own title again.",
+  description,
   onRename,
   onCancel,
 }: RenameDialogProps) {
+  const t = useT();
   const id = useId();
   const [name, setName] = useState(value);
   /** Why the name waits, while it does: a write in flight shows its own busy state instead. */
@@ -36,8 +37,10 @@ export function RenameDialog({
         // A rename that is writing cannot be taken back: its question stays until the write settles (#1498).
         if (!open && !busy) onCancel();
       }}
-      title={`Rename ${title}`}
-      description={description}
+      title={t("Rename {title}", { title })}
+      description={
+        description ?? t("Every device shows the new name. Leave it empty to show the program's own title again.")
+      }
     >
       <form
         onSubmit={(event) => {
@@ -47,16 +50,16 @@ export function RenameDialog({
         }}
         className="flex flex-col gap-5"
       >
-        <Field label="Name" htmlFor={id} {...(error === null ? {} : { error })}>
+        <Field label={t("Name")} htmlFor={id} {...(error === null ? {} : { error })}>
           <Input id={id} value={name} maxLength={80} autoFocus onValueChange={(next: string) => setName(next)} />
         </Field>
-        {waiting === null ? null : <NotNowLine action="Rename" why={waiting} />}
+        {waiting === null ? null : <NotNowLine action={t("Rename")} why={waiting} />}
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" onClick={onCancel} disabled={busy}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button variant="primary" type="submit" loading={busy} disabled={waiting !== null}>
-            Rename
+            {t("Rename")}
           </Button>
         </div>
       </form>

@@ -1,4 +1,5 @@
 import { Check, Copy } from "lucide-react";
+import { useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import { Button } from "./button.tsx";
 
@@ -18,7 +19,8 @@ const COPIED_LABEL = "Copied";
  * Its ghost copy button keeps one width between the idle and copied states.
  */
 export function CopyBlock({ text, label, copyLabel, copied = false, onCopy, className }: CopyBlockProps) {
-  const actionLabel = copyLabel ?? "Copy";
+  const t = useT();
+  const actionLabel = copyLabel ?? t("Copy");
   return (
     <div
       className={cn(
@@ -43,7 +45,7 @@ export function CopyBlock({ text, label, copyLabel, copied = false, onCopy, clas
             {actionLabel}
           </span>
           <span className={cn("col-start-1 row-start-1", !copied && "invisible")} aria-hidden={!copied || undefined}>
-            {COPIED_LABEL}
+            {t(COPIED_LABEL)}
           </span>
         </span>
       </Button>

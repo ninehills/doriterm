@@ -1,9 +1,9 @@
-import { Notice, SegmentedControl } from "@doriface/ui";
+import { Notice, SegmentedControl, useT } from "@doriface/ui";
 import { desktopDictation } from "../voice/desktop-recognizer.ts";
 import type { Engine } from "../voice/voice-settings.ts";
+import { useVoiceSettings, voiceStore } from "../voice/voice-store.ts";
 import { DesktopRecognizerNote } from "./desktop-recognizer-note.tsx";
 import { engineChoices, type ShownEngine, shownEngine } from "./engine-choices.ts";
-import { useVoiceSettings, voiceStore } from "../voice/voice-store.ts";
 import { captionClass, rowDetailClass, SectionHeader, sectionStackClass } from "./settings-layout.tsx";
 import { SonioxSettings } from "./soniox-settings.tsx";
 import { TestDictation } from "./test-dictation.tsx";
@@ -34,6 +34,7 @@ const noteClass = `max-w-measure px-(--settings-caption-inset) text-pretty ${row
  * is chosen, the languages, and a test take. Where the page cannot listen at all it says so instead (#391).
  */
 export function VoiceSection() {
+  const tr = useT();
   const settings = useVoiceSettings();
   const blocked = voiceBlocked(window);
   const native = blocked === null ? desktopDictation() : null;
@@ -42,15 +43,15 @@ export function VoiceSection() {
   const listens = blocked === null || settings.engine === "soniox";
   const notice =
     blocked === null ? null : (
-      <Notice tone="info" title="Dictation isn't available here">
-        {BLOCKED[blocked]}
+      <Notice tone="info" title={tr("Dictation isn't available here")}>
+        {tr(BLOCKED[blocked])}
       </Notice>
     );
   return (
     <div className={sectionStackClass}>
       {/* On a phone the page's own title names the section; wide, this heading does. */}
       <div className="max-md:hidden">
-        <SectionHeader title="Voice input" />
+        <SectionHeader title={tr("Voice input")} />
       </div>
       {blocked === "insecure" ? (
         notice
@@ -58,11 +59,11 @@ export function VoiceSection() {
         <>
           <section aria-labelledby="voice-engine" className="flex flex-col gap-3">
             <h3 id="voice-engine" className={captionClass}>
-              Speech engine
+              {tr("Speech engine")}
             </h3>
             <SegmentedControl<ShownEngine>
-              label="Speech engine"
-              options={engineChoices(desktop)}
+              label={tr("Speech engine")}
+              options={engineChoices(desktop).map((option) => ({ value: option.value, label: tr(option.label) }))}
               value={shown}
               onValueChange={(next) => voiceStore.update({ engine: next })}
               className="w-full rounded-full [&>button]:rounded-full"
@@ -70,7 +71,7 @@ export function VoiceSection() {
             {/* The app's own recognizer is the system's, which the note under it names; the browser's notes do not apply. */}
             {desktop && shown === "device" ? null : (
               <p data-engine-note className={noteClass}>
-                {ENGINE_NOTE[settings.engine]}
+                {tr(ENGINE_NOTE[settings.engine])}
               </p>
             )}
             {native !== null && shown === "device" ? (

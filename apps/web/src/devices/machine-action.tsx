@@ -1,4 +1,4 @@
-import { Button } from "@doriface/ui";
+import { Button, useT } from "@doriface/ui";
 import { useState } from "react";
 import { useMachinesContext } from "../workspace/use-machines.ts";
 import { useSpaceSelection } from "../workspace/space-selection.ts";
@@ -23,10 +23,11 @@ export function MachineActionButton({
   readonly verb?: boolean;
   readonly variant?: "primary";
 }) {
+  const t = useT();
   const machines = useMachinesContext();
   const { select } = useSpaceSelection();
   const [busy, setBusy] = useState(false);
-  const text = verb ? VERB[row.action] : "Open";
+  const text = t(verb ? VERB[row.action] : "Open");
   const label = row.name;
   switch (row.action) {
     case "open":
@@ -34,7 +35,7 @@ export function MachineActionButton({
         <Button
           size="sm"
           variant={variant}
-          aria-label={`Open ${label}`}
+          aria-label={t("Open {name}", { name: label })}
           onClick={() => {
             if (row.space !== undefined) select(row.space);
             else if (row.machine === null) machines.start({});
@@ -46,7 +47,7 @@ export function MachineActionButton({
       );
     case "wait":
       return (
-        <Button size="sm" variant={variant} disabled aria-label={`Open ${label}, connecting`}>
+        <Button size="sm" variant={variant} disabled aria-label={t("Open {name}, connecting", { name: label })}>
           {text}
         </Button>
       );
@@ -55,7 +56,7 @@ export function MachineActionButton({
         <Button
           size="sm"
           variant={variant}
-          aria-label={`Open ${label}: sign in`}
+          aria-label={t("Open {name}: sign in", { name: label })}
           onClick={() => machines.start({ argv: ["hc", "machine", "login", row.name] })}
         >
           {text}
@@ -67,7 +68,7 @@ export function MachineActionButton({
           size="sm"
           variant={variant}
           loading={busy}
-          aria-label={`Open ${label}: try to reach it again`}
+          aria-label={t("Open {name}: try to reach it again", { name: label })}
           onClick={() => {
             if (row.machine === null) return;
             setBusy(true);

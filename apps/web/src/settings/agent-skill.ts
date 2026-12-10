@@ -11,6 +11,7 @@ import {
   type SkillStatus,
   skillsOf,
 } from "@doriface/protocol";
+import { t } from "@doriface/ui";
 import type { DocHeard } from "../roster/roster.ts";
 
 type Action = "install" | "update" | null;
@@ -21,36 +22,47 @@ export interface SkillLine {
   readonly action: Action;
 }
 
-const versioned = (word: string, version: string | undefined): string =>
-  version === undefined ? word : `${word} v${version}`;
-
 /** How a person knows each skill: `doriterm` is the agent skill. */
-export const skillLabel = (name: string): string => (name === "doriterm" ? "Agent skill" : `${name} skill`);
+export const skillLabel = (name: string): string =>
+  name === "doriterm" ? t("Agent skill") : t("{name} skill", { name });
 
 /** One skill's line and the action it asks for; a copy changed by hand is named, since no update will touch it. */
 function oneLine({ name, bundled, dirs }: NamedSkillStatus): { readonly text: string; readonly action: Action } | null {
   const label = skillLabel(name);
   if (bundled === null)
-    return name === "doriterm" ? { text: "This host build has no agent skill", action: null } : null;
+    return name === "doriterm" ? { text: t("This host build has no agent skill"), action: null } : null;
   const edited = dirs.filter((dir) => dir.kept === "edited").map((dir) => dir.dir);
   const unmanaged = dirs.filter((dir) => dir.state === "foreign" && dir.kept !== "edited").map((dir) => dir.dir);
-  const note = [
-    edited.length === 0 ? "" : `; changed by you in ${edited.join(", ")}, so not updated`,
-    unmanaged.length === 0 ? "" : `; not installed by Doriterm in ${unmanaged.join(", ")}, so left alone`,
-  ].join("");
+  const editedNote =
+    edited.length === 0 ? "" : t("; changed by you in {dirs}, so not updated", { dirs: edited.join(", ") });
+  const unmanagedNote =
+    unmanaged.length === 0
+      ? ""
+      : t("; not installed by Doriterm in {dirs}, so left alone", { dirs: unmanaged.join(", ") });
+  const note = `${editedNote}${unmanagedNote}`;
   const outdated = dirs.find((dir) => dir.state === "outdated");
   if (outdated !== undefined)
     return {
-      text: `${label} outdated${outdated.version === undefined ? "" : ` (v${outdated.version})`}${note}`,
+      text:
+        outdated.version === undefined
+          ? `${t("{label} outdated", { label })}${note}`
+          : `${t("{label} outdated (v{version})", { label, version: outdated.version })}${note}`,
       action: "update",
     };
-  if (dirs.some((dir) => dir.state === "missing")) return { text: `${label} not installed${note}`, action: "install" };
+  if (dirs.some((dir) => dir.state === "missing"))
+    return { text: `${t("{label} not installed", { label })}${note}`, action: "install" };
   const installed = dirs.find((dir) => dir.state === "installed");
   if (installed !== undefined)
-    return { text: `${versioned(`${label} installed`, installed.version)}${note}`, action: null };
+    return {
+      text:
+        installed.version === undefined
+          ? `${t("{label} installed", { label })}${note}`
+          : `${t("{label} installed v{version}", { label, version: installed.version })}${note}`,
+      action: null,
+    };
   if (edited.length > 0)
-    return { text: `${label} changed by you, so not updated${note.replace(/^; changed[^;]*/, "")}`, action: null };
-  if (dirs.length > 0) return { text: `${label} not managed by Doriterm`, action: null };
+    return { text: `${t("{label} changed by you, so not updated", { label })}${unmanagedNote}`, action: null };
+  if (dirs.length > 0) return { text: t("{label} not managed by Doriterm", { label }), action: null };
   return null;
 }
 
@@ -61,7 +73,7 @@ function oneLine({ name, bundled, dirs }: NamedSkillStatus): { readonly text: st
  */
 export function skillLine(skill: SkillStatus | undefined): SkillLine | null {
   if (skill === undefined)
-    return { lines: ["Agent skill not reported (its host is older than the skill)"], action: null };
+    return { lines: [t("Agent skill not reported (its host is older than the skill)")], action: null };
   const each = skillsOf(skill).flatMap((named) => oneLine(named) ?? []);
   if (each.length === 0) return null;
   const action: Action = each.some((line) => line.action === "update")
@@ -159,7 +171,7 @@ export function requestSkill(
       link.onDoc((on, name) => (on === (machine ?? null) && name === SKILL_REQUEST_DOC ? void check() : undefined)),
       link.onGap(() => void check()),
     ];
-    const timer = setTimeout(() => fail("The host did not answer. Try again."), timeoutMs);
+    const timer = setTimeout(() => fail(t("The host did not answer. Try again.")), timeoutMs);
     writeRequest(link, machine, request).then(() => {
       written = true;
       return check();

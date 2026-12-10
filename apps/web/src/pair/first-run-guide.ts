@@ -1,3 +1,4 @@
+import { t } from "@doriface/ui";
 import { useSyncExternalStore } from "react";
 import { guardedLocalStorage, type StorageLike } from "../storage/guarded.ts";
 import { trackOnboardingStep } from "../telemetry/track.ts";
@@ -131,9 +132,9 @@ export function guideSteps(state: GuideState, facts: GuideFacts): readonly Guide
   const done = [true, state.opened, state.opened && facts.listVisible && listed];
   const current = done.indexOf(false);
   const labels = [
-    ["pair", "Pair this device"],
-    ["agent", "Start an agent, or open one"],
-    ["list", "See it in the agents list"],
+    ["pair", t("Pair this device")],
+    ["agent", t("Start an agent, or open one")],
+    ["list", t("See it in the agents list")],
   ] as const;
   return labels.map(([id, label], index) => ({
     id,

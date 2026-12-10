@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import type { FilesState } from "@doriface/protocol/panels";
-import { Button, DelayedSpinner, EmptyState } from "@doriface/ui";
+import { Button, DelayedSpinner, EmptyState, useT } from "@doriface/ui";
 import { Unplug, WifiOff } from "lucide-react";
 import { type KeyboardEvent, type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RetryButton } from "../workspace/retry-button.tsx";
@@ -54,6 +54,7 @@ export interface FilesViewProps {
 
 /** Multi-machine Files explorer: machine rail/chip, width-folded breadcrumbs, filter, and lazy tree (#3421). */
 export function FilesView({ connection, folder, on, saved, save, openPanel }: FilesViewProps) {
+  const t = useT();
   const containerRef = useRef<HTMLDivElement>(null);
   const paneWidth = usePaneWidth(containerRef);
   const wide = paneWidth !== null && paneWidth >= RAIL_MIN_WIDTH;
@@ -112,7 +113,8 @@ export function FilesView({ connection, folder, on, saved, save, openPanel }: Fi
   const unavailable = machineUnavailable(currentOn, entries, views, machinesListed);
   const machines = useMemo(
     () => filesMachines(entries, connection.hello.core, currentOn),
-    [entries, connection.hello.core, currentOn],
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- recompute translated labels when locale changes
+    [entries, connection.hello.core, currentOn, t],
   );
   const homes = useMachineHome(connection, currentOn, unavailable === null);
 
@@ -199,12 +201,12 @@ export function FilesView({ connection, folder, on, saved, save, openPanel }: Fi
                   <RetryButton
                     size="sm"
                     variant="primary"
-                    label="Reconnect"
+                    label={t("Reconnect")}
                     onRetry={() => retry(unavailable.machine)}
                   />
                 ) : (
                   <Button size="sm" onClick={() => void openPanel("doriterm.devices", "Devices", {})}>
-                    Open Devices
+                    {t("Open Devices")}
                   </Button>
                 )
               }

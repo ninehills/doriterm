@@ -1,5 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import type { Terminal } from "@doriface/protocol";
+import { useT } from "@doriface/ui";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { ListedSpace } from "./model.ts";
 import { RenameDialog } from "./rename-dialog.tsx";
@@ -25,6 +26,7 @@ const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.me
 
 /** Renaming spaces for everything inside it (SpaceRenameContext), and the Rename question for the space asked about. */
 export function SpaceRename({ connection, terminals, layouts, spaces, ask, onAsk, children }: SpaceRenameProps) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The name the question asks with, read as it opens: it stays while the rename it starts reaches the list.
@@ -75,7 +77,7 @@ export function SpaceRename({ connection, terminals, layouts, spaces, ask, onAsk
           busy={busy}
           error={error}
           refused={renaming.refusal(ask)}
-          description="Every device of this machine shows the new name."
+          description={t("Every device of this machine shows the new name.")}
           onRename={(name) => submit(ask, name)}
           onCancel={() => onAsk(null)}
         />

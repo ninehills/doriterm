@@ -1,4 +1,5 @@
 import type { Terminal } from "@doriface/protocol";
+import { t } from "@doriface/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { actionChosen, useActionHandler, type ActionHandler } from "../keys/dispatcher.ts";
 import { toggleShortcuts } from "../keys/shortcuts-store.ts";
@@ -264,10 +265,10 @@ export function desktopActions(
         openSettings();
         return true;
       case "app.devices":
-        void layout.openPanel(DEVICES_MOD, "Devices");
+        void layout.openPanel(DEVICES_MOD, t("Devices"));
         return true;
       case "app.sessions":
-        void layout.openPanel(PANEL_MODS.sessions, "Sessions");
+        void layout.openPanel(PANEL_MODS.sessions, t("Sessions"));
         return true;
       case "app.open_file":
         return onOpenFile();

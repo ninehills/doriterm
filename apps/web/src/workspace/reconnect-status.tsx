@@ -1,5 +1,5 @@
 import type { DirectTransport } from "@doriface/protocol";
-import { INDICATOR_MIN_MS, type ShowTiming, Spinner, StatusBarItem, useShownAfter } from "@doriface/ui";
+import { INDICATOR_MIN_MS, type ShowTiming, Spinner, StatusBarItem, t, useShownAfter, useT } from "@doriface/ui";
 import { Cable, Globe, WifiOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ConnectionPath } from "../connection/connect.ts";
@@ -45,8 +45,12 @@ export const reconnectingTo = (settings: Pick<ConnectionSettings, "members" | "h
 
 /** The short words while the link is redialed: `Reconnecting to studio in 4 s`, or without a name or a countdown. */
 export function reconnectingLabel(machine: string, seconds: number | null): string {
-  const to = machine === "" ? "" : ` to ${machine}`;
-  return seconds === null ? `Reconnecting${to}…` : `Reconnecting${to} in ${seconds} s`;
+  if (machine === "") {
+    return seconds === null ? t("Reconnecting…") : t("Reconnecting in {seconds} s", { seconds });
+  }
+  return seconds === null
+    ? t("Reconnecting to {machine}…", { machine })
+    : t("Reconnecting to {machine} in {seconds} s", { machine, seconds });
 }
 
 /**
@@ -112,21 +116,29 @@ function useOutageShown(kind: "link" | "machine", key: string | null): boolean {
 }
 
 function useCurrentNotice(): ConnectionNotice | null {
+  const tr = useT();
   const state = useConnection();
   const online = useOnline();
   const failed = state.phase === "failed" ? state : null;
   const seconds = useSecondsUntil(failed?.retryAt ?? null, Math.ceil((failed?.retryInMs ?? 0) / 1000));
   if (!online && !staysOnThisComputer(connectionStore.settings))
-    return { label: "Offline", detail: "Offline. Reconnects when the network is back.", offline: true };
+    return {
+      label: tr("Offline"),
+      detail: tr("Offline. Reconnects when the network is back."),
+      offline: true,
+    };
   // The session's socket dropped and the session is carried on over a new one: the workspace stays as it is meanwhile.
   // A dial that failed meanwhile says why and what to do, in the words Settings uses (#2426), never a socket's message.
   if (state.phase === "open" && state.resuming === true) {
     const why =
-      state.resumeFailure === undefined ? "the session carries on where it was." : hostFailure(state.resumeFailure);
+      state.resumeFailure === undefined ? tr("the session carries on where it was.") : hostFailure(state.resumeFailure);
     const to = reconnectingTo(connectionStore.settings);
     return {
       label: reconnectingLabel(to, null),
-      detail: `Reconnecting${to === "" ? "" : ` to ${to}`}: ${why}`,
+      detail:
+        to === ""
+          ? tr("Reconnecting: {reason}", { reason: why })
+          : tr("Reconnecting to {machine}: {reason}", { machine: to, reason: why }),
       offline: false,
     };
   }
@@ -143,7 +155,7 @@ function useCurrentNotice(): ConnectionNotice | null {
  * #1489). Said beside the terminal, in the status bar or the phone's line, never drawn over its output (#2464).
  */
 const machineNotice = (machine: string, why: string | null): ConnectionNotice => {
-  const sentence = `Reconnecting to ${machine}. Your typing will be sent.`;
+  const sentence = t("Reconnecting to {name}. Your typing will be sent.", { name: machine });
   return { label: sentence, detail: why ?? sentence, offline: false };
 };
 
@@ -174,6 +186,7 @@ export function ReconnectStatus() {
  * grace its tooltip says why it is not back yet (`why`, machine-down.tsx), while hc keeps redialing by itself.
  */
 export function MachineLineStatus({ machine, why }: { readonly machine: string; readonly why: string | null }) {
+  useT();
   const notice = machineNotice(machine, why);
   return (
     <span role="status" className="flex min-w-0" title={notice.detail}>
@@ -186,7 +199,9 @@ export function MachineLineStatus({ machine, why }: { readonly machine: string; 
 
 /** The status bar item while the focused terminal's machine is offline; its pane offers Try again in place. */
 export function MachineOfflineStatus({ machine }: { readonly machine: string }) {
-  const notice: ConnectionNotice = { label: `${machine} is offline`, detail: `${machine} is offline`, offline: true };
+  const tr = useT();
+  const text = tr("{name} is offline", { name: machine });
+  const notice: ConnectionNotice = { label: text, detail: text, offline: true };
   return (
     <span role="status" data-machine-offline className="flex min-w-0" title={notice.detail}>
       <StatusBarItem icon={glyph(notice, "size-3.5")}>
@@ -205,13 +220,14 @@ export const showsConnected = (phase: string, notice: ConnectionNotice | null): 
  * then reads against it. Exactly one connection item shows at a time, since this one gives way to ReconnectStatus.
  */
 export function ConnectedStatus() {
+  const tr = useT();
   const state = useConnection();
   const notice = useConnectionNotice();
   if (!showsConnected(state.phase, notice)) return null;
   return (
     <span data-connected className="flex shrink-0">
       <StatusBarItem icon={<span aria-hidden className="size-1.5 shrink-0 rounded-full bg-online" />}>
-        Connected
+        {tr("Connected")}
       </StatusBarItem>
     </span>
   );
@@ -250,12 +266,13 @@ function effectivePath(first: ConnectionPath, remote?: DirectTransport): Connect
  * with tooltip detailing the exact direct class, measured RTT, and remote Mesh hop when focusing another machine.
  */
 export function ConnectionPathItem({ state: overrideState, rttMs, remoteHop }: ConnectionPathItemProps = {}) {
+  const tr = useT();
   const liveState = useConnection();
   const state = overrideState ?? liveState;
   if (state.phase !== "open") return null;
 
-  const firstWord = transportWord(state.path, state.directKind);
-  const firstShort = transportShortLabel(state.path, state.directKind);
+  const firstWord = tr(transportWord(state.path, state.directKind));
+  const firstShort = tr(transportShortLabel(state.path, state.directKind));
   const firstRtt = state.path === "direct" ? (state.directRttMs ?? rttMs) : rttMs;
   const firstWithRtt = formatTransportWithRtt(firstShort, firstRtt);
 
@@ -266,14 +283,19 @@ export function ConnectionPathItem({ state: overrideState, rttMs, remoteHop }: C
   let label = firstWord;
   let detail: string;
   if (remoteHop !== undefined && remoteTransport !== undefined) {
-    const hopShort = directTransportLabel(remoteTransport);
+    const hopShort = tr(directTransportLabel(remoteTransport));
     const hopWithRtt = formatTransportWithRtt(hopShort, remoteHop.rttMs);
-    const hopWord = remoteTransport === "relay" ? "Relay" : remoteTransport === "local" ? "Local" : hopShort;
+    const hopWord = remoteTransport === "relay" ? tr("Relay") : remoteTransport === "local" ? tr("Local") : hopShort;
     label = hopWord === firstWord ? firstWord : `${firstWord} · ${hopWord}`;
-    detail = `This device → ${remoteHop.hostName}: ${firstWithRtt} · ${remoteHop.hostName} → ${remoteHop.machineName}: ${hopWithRtt}`;
+    detail = tr("This device → {host}: {first} · {host} → {machine}: {hop}", {
+      host: remoteHop.hostName,
+      first: firstWithRtt,
+      machine: remoteHop.machineName,
+      hop: hopWithRtt,
+    });
   } else {
     const reason = state.path === "relay" ? state.directReason : undefined;
-    detail = reason === undefined ? firstWithRtt : `${firstWithRtt} · ${DIRECT_REASONS[reason]}`;
+    detail = reason === undefined ? firstWithRtt : `${firstWithRtt} · ${tr(DIRECT_REASONS[reason])}`;
   }
 
   return (

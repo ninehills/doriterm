@@ -1,5 +1,6 @@
 import type { MachineView, MeshMemberStatus, MeshPendingJoin, MeshRemovedStatus, MeshStatus } from "@doriface/protocol";
 import { HOST_ID_PATTERN } from "@doriface/relay-client";
+import { t } from "@doriface/ui";
 import type { Answered, JoinRequest } from "./mesh-reader.ts";
 
 /**
@@ -59,10 +60,13 @@ export const isOnline = (member: MeshMemberStatus): boolean =>
  * #942, section 4). A machine joining is the ordinary case and gets no line of its own.
  */
 export function approvalConsequence(kind: "machine" | "client" | "agent", name: string): string | undefined {
-  if (kind === "client") return `Approving gives ${name} control of every machine in this mesh.`;
+  if (kind === "client") return t("Approving gives {name} control of every machine in this mesh.", { name });
   // An agent pairs as a device of the inviting host (#2939): what a paired device gets there, it gets.
   if (kind === "agent")
-    return `Approving lets the agent ${name} read and type into your terminals, run commands and write files on this computer.`;
+    return t(
+      "Approving lets the agent {name} read and type into your terminals, run commands and write files on this computer.",
+      { name },
+    );
   return undefined;
 }
 

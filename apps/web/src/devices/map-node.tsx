@@ -1,4 +1,4 @@
-import { cn } from "@doriface/ui";
+import { cn, useT } from "@doriface/ui";
 import { Monitor } from "lucide-react";
 import type { ReactNode } from "react";
 import type { MapPoint, OrbitNode } from "./map-layout.ts";
@@ -124,6 +124,7 @@ export function HubNode({
   readonly selected: boolean;
   readonly onSelect: () => void;
 }) {
+  const t = useT();
   return (
     <>
       <button
@@ -131,7 +132,7 @@ export function HubNode({
         data-slot="dmap-node"
         data-id="self"
         aria-pressed={selected}
-        aria-label={`This device, ${line}`}
+        aria-label={t("This device, {line}", { line })}
         onClick={onSelect}
         className="dmap-node dmap-self"
         style={{
@@ -150,7 +151,7 @@ export function HubNode({
         data-anchor="middle"
         style={{ left: center.x, top: center.y - center.r - 19 }}
       >
-        <span className="dmap-name">This device</span>
+        <span className="dmap-name">{t("This device")}</span>
       </span>
     </>
   );

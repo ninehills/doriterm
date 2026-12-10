@@ -1,4 +1,4 @@
-import { BUILTIN_PALETTES, LIBRARY_CREDITS, LIBRARY_PALETTES, type Palette } from "@doriface/ui";
+import { BUILTIN_PALETTES, LIBRARY_CREDITS, LIBRARY_PALETTES, t, type Palette } from "@doriface/ui";
 import type { Kind } from "./schema.ts";
 
 export const THEME_NAMES = ["Night", "Day", "Graphite", "Paper"] as const;
@@ -108,42 +108,49 @@ export function checkValue(kind: Kind, value: string): Checked {
       return OK;
     case "number":
     case "integer": {
-      if (!NUMBER.test(value)) return bad("expects a number");
+      if (!NUMBER.test(value)) return bad(t("expects a number"));
       const number = Number(value);
-      if (kind.type === "integer" && !Number.isInteger(number)) return bad("expects a whole number");
-      return number < kind.min || number > kind.max ? bad(`expects ${kind.min} to ${kind.max}`) : OK;
+      if (kind.type === "integer" && !Number.isInteger(number)) return bad(t("expects a whole number"));
+      return number < kind.min || number > kind.max
+        ? bad(t("expects {min} to {max}", { min: kind.min, max: kind.max }))
+        : OK;
     }
     case "bool":
-      return value === "true" || value === "false" ? OK : bad("expects true or false");
+      return value === "true" || value === "false" ? OK : bad(t("expects true or false"));
     case "optional-bool":
-      return value === "" || value === "true" || value === "false" ? OK : bad("expects true, false or nothing");
+      return value === "" || value === "true" || value === "false" ? OK : bad(t("expects true, false or nothing"));
     case "enum":
-      return kind.values.includes(value) ? OK : bad(`expects one of ${kind.values.join(", ")}`);
+      return kind.values.includes(value) ? OK : bad(t("expects one of {values}", { values: kind.values.join(", ") }));
     case "color":
       if (kind.cellColors && (value === "cell-foreground" || value === "cell-background")) return OK;
-      return parseColor(value) === null ? bad("expects #RRGGBB (named X11 colors are not supported here)") : OK;
+      return parseColor(value) === null ? bad(t("expects #RRGGBB (named X11 colors are not supported here)")) : OK;
     case "metric":
-      return parseMetric(value) === null ? bad("expects a number of pixels or a percentage") : OK;
+      return parseMetric(value) === null ? bad(t("expects a number of pixels or a percentage")) : OK;
     case "palette": {
       const entry = parsePaletteEntry(value);
-      if (entry === null) return bad("expects N=#RRGGBB with N from 0 to 255");
-      return entry.index > 15 ? bad("this renderer themes palette 0-15 only") : OK;
+      if (entry === null) return bad(t("expects N=#RRGGBB with N from 0 to 255"));
+      return entry.index > 15 ? bad(t("this renderer themes palette 0-15 only")) : OK;
     }
     case "feature":
       return value.split(",").every((part) => featureToCss(part) !== null)
         ? OK
-        : bad("expects features like -calt or ss01");
+        : bad(t("expects features like -calt or ss01"));
     case "variation":
-      return variationToCss(value) === null ? bad("expects id=value, e.g. wght=600") : OK;
+      return variationToCss(value) === null ? bad(t("expects id=value, e.g. wght=600")) : OK;
     case "theme": {
       const theme = parseTheme(value);
-      if (theme === null) return bad("expects a theme name or light:X,dark:Y");
+      if (theme === null) return bad(t("expects a theme name or light:X,dark:Y"));
       const missing = [theme.light, theme.dark].find((name) => builtinTheme(name) === null);
       return missing === undefined
         ? OK
-        : bad(`"${missing}" is not a theme Doriterm has: one of ${THEME_NAMES.join(", ")} or a theme from Appearance`);
+        : bad(
+            t('"{name}" is not a theme Doriterm has: one of {themes} or a theme from Appearance', {
+              name: missing,
+              themes: THEME_NAMES.join(", "),
+            }),
+          );
     }
     case "padding":
-      return parsePadding(value) === null ? bad("expects pixels, or two values like 4,8") : OK;
+      return parsePadding(value) === null ? bad(t("expects pixels, or two values like 4,8")) : OK;
   }
 }

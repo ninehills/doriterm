@@ -27,7 +27,7 @@ import {
 import { groupSpans, multipartBody, multipartFraming, type PartGroup } from "../../get/src/multi-range.ts";
 import { IMMUTABLE, parseMultiRange, parseRange, resolveRange } from "../../get/src/serve-release.ts";
 import type { DayRow, DownloadStats } from "../../get/src/stats.ts";
-import { GET_PAGE_CSP, renderGetPage } from "./get-page.ts";
+import { GET_PAGE_CSP, renderGetPage, resolveGetPageLocale } from "./get-page.ts";
 import { hasSuspiciousRawPath, methodNotAllowed, safeResolvePath, textResponse } from "./http-utils.ts";
 
 const RELEASE_PATH = /^\/v\/([^/]+)\/([^/]+)$/;
@@ -580,13 +580,15 @@ export function createDistributionService(options: DistributionServiceOptions): 
   function serveGetPage(request: Request): Response {
     const version = resolveChannel("stable")?.version ?? null;
     const availableFiles = listAvailableReleaseFiles(version);
-    const html = renderGetPage(options.origin, version, availableFiles);
+    const locale = resolveGetPageLocale(request);
+    const html = renderGetPage(options.origin, version, availableFiles, locale);
     return new Response(request.method === "HEAD" ? null : html, {
       status: 200,
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-cache",
         "CDN-Cache-Control": "no-store",
+        Vary: "Accept-Language",
         "X-Content-Type-Options": "nosniff",
         "X-Frame-Options": "DENY",
         "Referrer-Policy": "no-referrer",

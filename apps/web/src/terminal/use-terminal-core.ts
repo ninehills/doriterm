@@ -1,4 +1,5 @@
 import { loadGhosttyCore } from "@doriface/ghostty-wasm";
+import { t } from "@doriface/ui";
 import type { GhosttyCore } from "@wterm/ghostty";
 import { useEffect, useState } from "react";
 import { terminalConfigStore } from "../ghostty/config-store.ts";
@@ -15,7 +16,7 @@ export function useTerminalCore(): { readonly core: GhosttyCore | null; readonly
       .then(() => loadGhosttyCore({ scrollbackLimit: rendererOptions(terminalConfigStore.config).scrollbackBytes }))
       .then(
         (loaded) => (mounted ? setCore(loaded) : loaded.dispose()),
-        (cause: unknown) => setError(`The terminal renderer failed to load: ${String(cause)}`),
+        (cause: unknown) => setError(t("The terminal renderer failed to load: {cause}", { cause: String(cause) })),
       );
     return () => {
       mounted = false;

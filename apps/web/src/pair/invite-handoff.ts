@@ -1,3 +1,4 @@
+import { t } from "@doriface/ui";
 import { bridgeMethod } from "../desktop/bridge.ts";
 
 const UNREADABLE =
@@ -27,7 +28,7 @@ export function desktopPasteInvite(scope: object = globalThis): (() => Promise<s
       typeof answer === "object" && answer !== null ? Reflect.get(answer, key) : undefined;
     const link = field("link");
     if (typeof link === "string") return link;
-    throw new Error(field("refused") === "gesture" ? NO_GESTURE : NOT_INVITE);
+    throw new Error(t(field("refused") === "gesture" ? NO_GESTURE : NOT_INVITE));
   };
 }
 
@@ -35,7 +36,7 @@ async function readClipboard(clipboard: Pick<Clipboard, "readText">): Promise<st
   try {
     return await clipboard.readText();
   } catch {
-    throw new Error(UNREADABLE);
+    throw new Error(t(UNREADABLE));
   }
 }
 

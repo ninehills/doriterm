@@ -1,3 +1,4 @@
+import { t } from "@doriface/ui";
 import { createContext, useContext } from "react";
 
 /** Renaming spaces, for the sidebar: ask with the dialog, or check and write a name typed in place. */
@@ -14,9 +15,9 @@ export interface SpaceRenaming {
 
 const NOT_PROVIDED: SpaceRenaming = {
   ask: () => undefined,
-  refusal: () => "Spaces cannot be renamed here.",
-  problem: () => "Spaces cannot be renamed here.",
-  rename: () => Promise.reject(new Error("Spaces cannot be renamed here.")),
+  refusal: () => t("Spaces cannot be renamed here."),
+  problem: () => t("Spaces cannot be renamed here."),
+  rename: () => Promise.reject(new Error(t("Spaces cannot be renamed here."))),
 };
 
 export const SpaceRenameContext = createContext<SpaceRenaming>(NOT_PROVIDED);

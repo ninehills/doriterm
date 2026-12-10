@@ -1,5 +1,6 @@
 import { END_LABEL, type JsonObject, type Terminal } from "@doriface/protocol";
 import { panesOf, tabsOf } from "@doriface/protocol/layout";
+import { getLocale } from "@doriface/ui";
 
 /**
  * How long a terminal first seen in no tab waits before it is adopted, the time herdr-app gives a terminal that was
@@ -11,8 +12,21 @@ export const ADOPT_GRACE_MS = 5_000;
 /** The longest wait before a refused adoption is written again: each refusal doubles the wait from the grace up to it. */
 export const MAX_RETRY_MS = 60_000;
 
+const collators = new Map<string, Intl.Collator>();
+
+function addressCollator(): Intl.Collator {
+  const locale = getLocale();
+  const cached = collators.get(locale);
+  if (cached !== undefined) return cached;
+  const created = new Intl.Collator(locale, { numeric: true });
+  collators.set(locale, created);
+  return created;
+}
+
 /** Addresses by their numbers (`t9` before `t10`), for terminals started in the same millisecond. */
-export const BY_ADDRESS = new Intl.Collator("en", { numeric: true });
+export const BY_ADDRESS = {
+  compare: (a: string, b: string): number => addressCollator().compare(a, b),
+};
 
 /** A terminal as its own machine's document names it: `t7` for `build-box/t7`. */
 const local = (address: string): string => address.slice(address.indexOf("/") + 1);

@@ -1,4 +1,5 @@
 import { DEVICES_MOD } from "@doriface/protocol/layout";
+import { t } from "@doriface/ui";
 import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { viaOf } from "../browser/browser-route.ts";
 import { CHANGES_MOD } from "../changes/changes-kind.ts";
@@ -25,7 +26,7 @@ export interface OpenPanes {
 const where = (on: string | null) => (on === null ? {} : { on });
 
 export function useOpenPanes(layout: Layout): OpenPanes {
-  const openDevices = useStableCallback(() => void layout.openPanel(DEVICES_MOD, "Devices"));
+  const openDevices = useStableCallback(() => void layout.openPanel(DEVICES_MOD, t("Devices")));
   const openUrl = useStableCallback((url: string, on: string | null) => {
     const via = viaOf(url, on);
     void layout.openPanel(BROWSER_MOD, new URL(url).host, via === null ? { url } : { url, via }, { beside: true });

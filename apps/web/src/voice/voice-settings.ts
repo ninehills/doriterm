@@ -1,3 +1,5 @@
+import { getLocale } from "@doriface/ui";
+
 /**
  * Where speech becomes text. soniox: Soniox's service, with the key from the mesh vault. ask: on first use, say the browser's speech service may hear the audio and wait for
  * a yes; device: only the browser's on-device recognizer; service: the browser's speech service, already allowed.
@@ -69,7 +71,7 @@ export const recognitionLanguage = (settings: VoiceSettings, browser: string | u
 /** A language tag as its language alone, e.g. "Korean" for ko-KR; the tag itself when it names no language. */
 export function languageShortName(tag: string): string {
   try {
-    return new Intl.DisplayNames(["en"], { type: "language" }).of(new Intl.Locale(tag).language) ?? tag;
+    return new Intl.DisplayNames([getLocale()], { type: "language" }).of(new Intl.Locale(tag).language) ?? tag;
   } catch (cause) {
     if (cause instanceof RangeError) return tag;
     throw cause;
@@ -85,8 +87,11 @@ export function languageName(tag: string): string {
     if (cause instanceof RangeError) return tag;
     throw cause;
   }
-  const language = new Intl.DisplayNames(["en"], { type: "language" }).of(locale.language) ?? tag;
+  const displayLocale = getLocale();
+  const language = new Intl.DisplayNames([displayLocale], { type: "language" }).of(locale.language) ?? tag;
   const region =
-    locale.region === undefined ? undefined : new Intl.DisplayNames(["en"], { type: "region" }).of(locale.region);
+    locale.region === undefined
+      ? undefined
+      : new Intl.DisplayNames([displayLocale], { type: "region" }).of(locale.region);
   return region === undefined ? language : `${language} (${region})`;
 }

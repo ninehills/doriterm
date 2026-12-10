@@ -1,4 +1,4 @@
-import { cn, StatusIndicator, type AgentStatus } from "@doriface/ui";
+import { cn, StatusIndicator, useT, type AgentStatus } from "@doriface/ui";
 import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 import type { AgentGroup } from "./sidebar-model.ts";
@@ -31,9 +31,15 @@ export function PhoneFilterPills(props: {
   readonly filter: PhoneAgentFilter;
   readonly onFilter: (next: PhoneAgentFilter) => void;
 }) {
+  const t = useT();
   const countOf = (value: PhoneAgentFilter): number => props.groups.find((group) => group.key === value)?.count ?? 0;
   return (
-    <div role="radiogroup" aria-label="Show agents" data-agent-filter className="flex gap-1.5 overflow-x-auto px-3">
+    <div
+      role="radiogroup"
+      aria-label={t("Show agents")}
+      data-agent-filter
+      className="flex gap-1.5 overflow-x-auto px-3"
+    >
       {PILLS.filter((pill) => pill.value === "all" || pill.value === props.filter || countOf(pill.value) > 0).map(
         (pill) => {
           const on = props.filter === pill.value;
@@ -56,7 +62,7 @@ export function PhoneFilterPills(props: {
                 )}
               >
                 {pill.value === "blocked" ? <StatusIndicator status="blocked" decorative /> : null}
-                {pill.label}
+                {t(pill.label)}
                 {count === undefined ? null : <span data-numeric>{count}</span>}
               </span>
             </button>
@@ -102,7 +108,14 @@ export function PhoneAgentSection(props: { readonly group: AgentGroup; readonly 
 
 /** The idle agents folded under All: one button that says how many, and opens them in place. */
 export function IdleFold(props: { readonly count: number; readonly open: boolean; readonly onToggle: () => void }) {
-  const noun = props.count === 1 ? "terminal" : "terminals";
+  const t = useT();
+  const label = props.open
+    ? props.count === 1
+      ? t("Hide 1 idle terminal")
+      : t("Hide {count} idle terminals", { count: props.count })
+    : props.count === 1
+      ? t("Show 1 idle terminal")
+      : t("Show {count} idle terminals", { count: props.count });
   return (
     <button
       type="button"
@@ -114,7 +127,7 @@ export function IdleFold(props: { readonly count: number; readonly open: boolean
         "hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
       )}
     >
-      {props.open ? `Hide ${props.count} idle ${noun}` : `Show ${props.count} idle ${noun}`}
+      {label}
       <ChevronDown aria-hidden className={cn("size-4", props.open && "rotate-180")} />
     </button>
   );

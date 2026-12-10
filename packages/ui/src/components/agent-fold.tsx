@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { CSSProperties } from "react";
+import { t, useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import { StatusIndicator, type AgentStatus } from "./status.tsx";
 
@@ -28,14 +29,25 @@ const COUNT_TONE: Readonly<Record<AgentStatus, string>> = {
   unknown: "text-muted-foreground",
 };
 
-const childSessions = (count: number): string => `${count} ${count === 1 ? "child session" : "child sessions"}`;
+const childSessions = (count: number): string =>
+  count === 1 ? t("1 child session") : t("{count} child sessions", { count });
+
+const blockedNeeds = (blocked: number): string =>
+  blocked === 1 ? t("1 needs you") : t("{count} need you", { count: blocked });
 
 /** Accessible name for the fold toggle, announcing hidden count and any blocked child sessions. */
 export function agentFoldLabel(name: string, folded: boolean, count: number, blocked: number): string {
-  if (!folded) return `Hide ${childSessions(count)} of ${name}`;
-  const base = `Show ${childSessions(count)} of ${name}`;
+  if (!folded) {
+    return count === 1
+      ? t("Hide 1 child session of {name}", { name })
+      : t("Hide {count} child sessions of {name}", { count, name });
+  }
+  const base =
+    count === 1
+      ? t("Show 1 child session of {name}", { name })
+      : t("Show {count} child sessions of {name}", { count, name });
   if (blocked <= 0) return base;
-  return `${base}, ${blocked} ${blocked === 1 ? "needs you" : "need you"}`;
+  return t("{base}, {needs}", { base, needs: blockedNeeds(blocked) });
 }
 
 /**
@@ -54,12 +66,14 @@ export function AgentFold({
   style,
   className,
 }: AgentFoldProps) {
+  const tr = useT();
   // The card's disclosure row reads as Settings' does: "15 child sessions, collapsed"; the bare fold names its parent.
-  const needs = blocked > 0 && folded ? `, ${blocked} ${blocked === 1 ? "needs you" : "need you"}` : "";
-  const baseLabel = labeled
-    ? `${childSessions(count)}, ${folded ? "collapsed" : "expanded"}${needs}`
-    : agentFoldLabel(name, folded, count, blocked);
-  const label = disabled ? `${baseLabel} (unavailable while one of them is open)` : baseLabel;
+  const sessions = childSessions(count);
+  const labeledBase = folded ? tr("{sessions}, collapsed", { sessions }) : tr("{sessions}, expanded", { sessions });
+  const labeledFull =
+    blocked > 0 && folded ? tr("{base}, {needs}", { base: labeledBase, needs: blockedNeeds(blocked) }) : labeledBase;
+  const baseLabel = labeled ? labeledFull : agentFoldLabel(name, folded, count, blocked);
+  const label = disabled ? tr("{label} (unavailable while one of them is open)", { label: baseLabel }) : baseLabel;
   const neutralTone = !folded || (urgency !== "blocked" && urgency !== "working");
   return (
     <button

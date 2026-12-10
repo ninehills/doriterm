@@ -1,5 +1,5 @@
 import type { ChangeStatus } from "@doriface/protocol/panels";
-import { Badge } from "@doriface/ui";
+import { Badge, useT } from "@doriface/ui";
 import { FileImage, FileText, type LucideIcon } from "lucide-react";
 import { createContext, useContext, type ReactNode } from "react";
 import { MARK_WORDS } from "../files/file-tree-view.tsx";
@@ -19,6 +19,7 @@ export const ViewerMachine = createContext<string | null>(null);
 const capital = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
 
 function PlaceTitle({ path, place }: { readonly path: string; readonly place: ViewerPlace }) {
+  const t = useT();
   const crumbs = crumbsOf(path, place.root);
   const named = useContext(ViewerNamesFile);
   return (
@@ -33,12 +34,12 @@ function PlaceTitle({ path, place }: { readonly path: string; readonly place: Vi
       ) : null}
       {place.git === undefined ? null : (
         <Badge tone="working" className="shrink-0">
-          {capital(MARK_WORDS[place.git])}
+          {t(capital(MARK_WORDS[place.git]))}
         </Badge>
       )}
       <span className="min-w-0 flex-1" />
       <span data-slot="viewer-meta" className="min-w-0 shrink truncate text-xs text-muted-foreground">
-        {place.on === null ? "Read-only" : `Read-only · ${place.on}`}
+        {place.on === null ? t("Read-only") : t("Read-only · {machine}", { machine: place.on })}
       </span>
     </>
   );
@@ -64,6 +65,7 @@ export function ViewerHeader({
   readonly place?: ViewerPlace | null;
   readonly children?: ReactNode;
 }) {
+  const t = useT();
   const Icon = ICONS[kind];
   const named = useContext(ViewerNamesFile);
   const machine = useContext(ViewerMachine);
@@ -82,7 +84,7 @@ export function ViewerHeader({
           </span>
           {machine === null ? null : (
             <span data-slot="viewer-machine" className="shrink-0 text-xs text-muted-foreground">
-              Read-only · {machine}
+              {t("Read-only · {machine}", { machine })}
             </span>
           )}
         </>

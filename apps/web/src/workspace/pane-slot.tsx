@@ -2,6 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import type { Axis } from "@doriface/protocol/layout";
 import type { PaneGrant } from "../browser/use-agent-grant.ts";
 import type { JsonObject } from "@doriface/protocol";
+import { useT } from "@doriface/ui";
 import { memo, useCallback, useRef, type ReactNode } from "react";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
 import type { Session } from "./model.ts";
@@ -51,6 +52,7 @@ export interface PaneSlotProps {
 }
 
 function PaneSlot(props: PaneSlotProps) {
+  const t = useT();
   const {
     connection,
     machine,
@@ -104,13 +106,13 @@ function PaneSlot(props: PaneSlotProps) {
   if (mod === null)
     return (
       <section
-        aria-label="Starting terminal"
+        aria-label={t("Starting terminal")}
         data-focused={focused}
         tabIndex={-1}
         onFocus={onFocus}
         className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center rounded-lg border border-border bg-card p-4 text-center text-sm text-muted-foreground"
       >
-        <p className="max-w-measure">Waiting for this terminal to start…</p>
+        <p className="max-w-measure">{t("Waiting for this terminal to start…")}</p>
       </section>
     );
   const take = (): void => {

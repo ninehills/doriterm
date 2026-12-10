@@ -1,4 +1,4 @@
-import { Button, EmptyState, StatusIndicator } from "@doriface/ui";
+import { Button, EmptyState, StatusIndicator, useT } from "@doriface/ui";
 import { History } from "lucide-react";
 import type { Restorable } from "./restorable.ts";
 import type { Running } from "./running.ts";
@@ -24,6 +24,7 @@ function RestorableRow({
   now,
   onRestore,
 }: { readonly row: Restorable } & Pick<SessionsPaneProps, "now" | "onRestore">) {
+  const t = useT();
   const full = stripControls(row.command.join(" "));
   return (
     <li className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2 last:border-b-0 md:flex-nowrap">
@@ -37,7 +38,7 @@ function RestorableRow({
         <p className="truncate text-sm text-muted-foreground">
           {homePath(row.folder)}
           {row.place === undefined ? "" : ` \u00b7 ${row.place}`}
-          {row.rerun ? "" : " · typed at the prompt, not run"}
+          {row.rerun ? "" : ` · ${t("typed at the prompt, not run")}`}
         </p>
       </div>
       <span className="hidden w-20 text-sm text-muted-foreground tabular-nums md:block">
@@ -50,7 +51,7 @@ function RestorableRow({
           className="coarse:h-11 coarse:px-4"
           onClick={() => onRestore([row.address])}
         >
-          Restore
+          {t("Restore")}
         </Button>
       </div>
     </li>
@@ -68,10 +69,11 @@ function RunningNow({
   readonly onShow: (address: string) => void;
   readonly onPeek?: ((address: string) => void) | undefined;
 }) {
+  const t = useT();
   return (
     <div className="flex flex-col gap-2">
       <p className="flex justify-between px-4 text-sm text-muted-foreground">
-        <span>Running now</span>
+        <span>{t("Running now")}</span>
         <span className="tabular-nums">{rows.length}</span>
       </p>
       <ul className="rounded-lg border border-border bg-card">
@@ -90,7 +92,7 @@ function RunningNow({
             </span>
             {onPeek === undefined ? null : (
               <Button variant="ghost" size="sm" className="coarse:h-11" onClick={() => onPeek(row.address)}>
-                Peek
+                {t("Peek")}
               </Button>
             )}
             <Button
@@ -99,7 +101,7 @@ function RunningNow({
               className="coarse:h-11 coarse:px-4"
               onClick={() => onShow(row.address)}
             >
-              Show
+              {t("Show")}
             </Button>
           </li>
         ))}
@@ -118,33 +120,34 @@ export function SessionsPane({
   onShow,
   heading = true,
 }: SessionsPaneProps) {
+  const t = useT();
   if (rows.length === 0) {
     return (
       <EmptyState
         icon={<History aria-hidden />}
-        title="Nothing to restore"
-        description="Terminals that stop when a machine restarts show up here, with their folder, command and place in the layout."
+        title={t("Nothing to restore")}
+        description={t(
+          "Terminals that stop when a machine restarts show up here, with their folder, command and place in the layout.",
+        )}
       />
     );
   }
   const addresses = rows.map((row) => row.address);
-  const machine = rows[0]?.machine ?? "A machine";
+  const machine = rows[0]?.machine ?? t("A machine");
   const newest = Math.max(...rows.map((row) => row.endedMs ?? 0));
   return (
     <section aria-labelledby="sessions-title" className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-8">
       <header className="flex flex-col gap-1">
         <h1 id="sessions-title" className={heading ? "text-2xl font-semibold text-foreground" : "sr-only"}>
-          Sessions
+          {t("Sessions")}
         </h1>
         <p className="text-base text-muted-foreground">
-          Terminals that stopped when a machine restarted. Restore brings back the folder, command and layout.
+          {t("Terminals that stopped when a machine restarted. Restore brings back the folder, command and layout.")}
         </p>
       </header>
       <div className="flex flex-col gap-2">
         <p className="flex justify-between px-4 text-sm text-muted-foreground">
-          <span>
-            Restorable · {machine} restarted {restartedAgo(newest, now)}
-          </span>
+          <span>{t("Restorable · {machine} restarted {ago}", { machine, ago: restartedAgo(newest, now) })}</span>
           <span className="tabular-nums">{rows.length}</span>
         </p>
         <ul className="rounded-lg border border-border bg-card">
@@ -154,10 +157,10 @@ export function SessionsPane({
         </ul>
         <div className="flex gap-2 pt-2">
           <Button variant="primary" className="coarse:h-11" onClick={() => onRestore(addresses)}>
-            Restore all {rows.length}
+            {t("Restore all {count}", { count: rows.length })}
           </Button>
           <Button variant="ghost" className="coarse:h-11" onClick={() => onDismiss(addresses)}>
-            Dismiss
+            {t("Dismiss")}
           </Button>
         </div>
       </div>

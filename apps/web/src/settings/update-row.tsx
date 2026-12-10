@@ -1,22 +1,23 @@
-import { Button, SettingRow } from "@doriface/ui";
+import { Button, SettingRow, useT } from "@doriface/ui";
 import type { PendingUpdate } from "../update/update-store.ts";
 
 export function UpdateRow({ update }: { readonly update: PendingUpdate }) {
+  const tr = useT();
   const download = update.apply === "download";
   const restart = update.apply === "restart";
   const title = download
     ? update.version === undefined
-      ? "A new version is available"
-      : `Doriterm ${update.version} is available`
+      ? tr("A new version is available")
+      : tr("Doriterm {version} is available", { version: update.version })
     : update.version === undefined
-      ? "A new version is ready"
-      : `Doriterm ${update.version} is ready`;
+      ? tr("A new version is ready")
+      : tr("Doriterm {version} is ready", { version: update.version });
   const description = download
-    ? "Download the new installer to update."
+    ? tr("Download the new installer to update.")
     : restart
-      ? "Doriterm restarts to install it."
-      : "This page reloads to use it.";
-  const action = download ? "Download update" : restart ? "Restart to update" : "Reload to update";
+      ? tr("Doriterm restarts to install it.")
+      : tr("This page reloads to use it.");
+  const action = download ? tr("Download update") : restart ? tr("Restart to update") : tr("Reload to update");
   return (
     <SettingRow
       inline

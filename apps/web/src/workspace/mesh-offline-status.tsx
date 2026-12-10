@@ -1,5 +1,5 @@
 import type { MeshUplink } from "@doriface/protocol";
-import { Spinner, StatusBarItem } from "@doriface/ui";
+import { Spinner, StatusBarItem, t, useT } from "@doriface/ui";
 import { CloudOff } from "lucide-react";
 import type { MeshRecovery } from "./mesh-recovery.ts";
 import { formatAge } from "./model.ts";
@@ -16,15 +16,23 @@ export function useMeshOffline(uplink: MeshUplink | undefined): MeshUplink | nul
 }
 
 export function meshOfflineDetail(uplink: MeshUplink, now: number): string {
-  const why = uplink.reason === null ? "" : ` (${uplink.reason})`;
-  const head = `This machine has had no link to the relay for ${formatAge(Date.parse(uplink.since), now)}${why}, so the other devices in your mesh see it offline.`;
+  const age = formatAge(Date.parse(uplink.since), now);
+  const head =
+    uplink.reason === null
+      ? t("This machine has had no link to the relay for {age}, so the other devices in your mesh see it offline.", {
+          age,
+        })
+      : t(
+          "This machine has had no link to the relay for {age} ({reason}), so the other devices in your mesh see it offline.",
+          { age, reason: uplink.reason },
+        );
   switch (uplink.state) {
     case "reconnecting":
-      return `${head} It keeps reconnecting.`;
+      return t("{head} It keeps reconnecting.", { head });
     case "stopped":
     case "unknown":
     case "up":
-      return `${head} It will not reconnect by itself: quit and reopen Doriterm, or restart doriface-host.`;
+      return t("{head} It will not reconnect by itself: quit and reopen Doriterm, or restart doriface-host.", { head });
   }
 }
 
@@ -39,8 +47,12 @@ export function MeshOfflineStatus({
   readonly uplink: MeshUplink;
   readonly recovery: MeshRecovery;
 }) {
-  const failed = recovery.failure === null ? "" : ` Restarting it failed: ${recovery.failure}`;
-  const detail = `${meshOfflineDetail(uplink, Date.now())}${failed}`;
+  const tr = useT();
+  const base = meshOfflineDetail(uplink, Date.now());
+  const detail =
+    recovery.failure === null
+      ? base
+      : tr("{detail} Restarting it failed: {failure}", { detail: base, failure: recovery.failure });
   const restarting = recovery.step === "restarting";
   return (
     <span
@@ -52,7 +64,7 @@ export function MeshOfflineStatus({
     >
       <StatusBarItem icon={restarting ? <Spinner /> : <CloudOff aria-hidden />}>
         <span className="text-foreground">
-          {restarting ? "Mesh offline · restarting this computer's host" : "Mesh offline"}
+          {restarting ? tr("Mesh offline · restarting this computer's host") : tr("Mesh offline")}
         </span>
       </StatusBarItem>
       {recovery.step === "retry" ? <RetryButton size="sm" onRetry={recovery.retry} /> : null}

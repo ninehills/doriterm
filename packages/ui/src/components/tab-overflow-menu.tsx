@@ -1,8 +1,14 @@
 import { Check, ChevronDown } from "lucide-react";
+import { useT } from "../i18n.ts";
 import { IconButton } from "./icon-button.tsx";
 import { Menu, MenuItem } from "./menu.tsx";
 import { StatusIndicator } from "./status.tsx";
 import type { WorkspaceTab } from "./tab-item.tsx";
+
+function AllTabsTrigger() {
+  const t = useT();
+  return <IconButton label={t("All tabs")} icon={<ChevronDown />} />;
+}
 
 /** Overflow menu listing every tab with its status glyph and active mark. */
 export function TabOverflowMenu({
@@ -15,7 +21,7 @@ export function TabOverflowMenu({
   readonly onSelect: ((id: string) => void) | undefined;
 }) {
   return (
-    <Menu align="end" trigger={<IconButton label="All tabs" icon={<ChevronDown />} />}>
+    <Menu align="end" trigger={<AllTabsTrigger />}>
       {tabs.map((tab) => {
         const active = tab.id === activeId;
         return (

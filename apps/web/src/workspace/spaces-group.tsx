@@ -1,4 +1,13 @@
-import { IconButton, MachineHeader, RowWithActions, SidebarSection, SpaceRow, cn, type Space } from "@doriface/ui";
+import {
+  IconButton,
+  MachineHeader,
+  RowWithActions,
+  SidebarSection,
+  SpaceRow,
+  cn,
+  type Space,
+  useT,
+} from "@doriface/ui";
 import { Plus } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { desktopBridge } from "../desktop/bridge.ts";
@@ -40,6 +49,7 @@ const ALARM = new Set(["unreachable", "needs_login"]);
  * disabled state dims with them, never a fade over its label (#1243).
  */
 function NewSpaceThere({ disabled, onClick }: { readonly disabled: boolean; readonly onClick: () => void }) {
+  const t = useT();
   return (
     <button
       type="button"
@@ -52,7 +62,7 @@ function NewSpaceThere({ disabled, onClick }: { readonly disabled: boolean; read
       )}
     >
       <Plus aria-hidden className="size-4 shrink-0" />
-      <span className="truncate">New space there</span>
+      <span className="truncate">{t("New space there")}</span>
     </button>
   );
 }
@@ -72,14 +82,15 @@ export function SpacesGroup({ onOpen, rail = false, query = "", filterable = fal
 
 /** Holds the spaces' place, labeled, until the first machine.list answer: one row, where the first machine row goes. */
 function SpacesLoading({ rail }: { readonly rail: boolean }) {
+  const t = useT();
   return (
-    <SidebarSection title="Spaces" className={rail ? "[&>header]:sr-only" : "pt-2"}>
+    <SidebarSection title={t("Spaces")} className={rail ? "[&>header]:sr-only" : "pt-2"}>
       <div
         role="status"
-        aria-label="Loading machines and spaces"
+        aria-label={t("Loading machines and spaces")}
         className={cn("flex h-(--row) items-center text-xs text-muted-foreground", rail ? "justify-center" : "px-2")}
       >
-        {rail ? <span aria-hidden className="size-1.5 rounded-full bg-dim" /> : "Loading machines…"}
+        {rail ? <span aria-hidden className="size-1.5 rounded-full bg-dim" /> : t("Loading machines…")}
       </div>
     </SidebarSection>
   );
@@ -99,6 +110,7 @@ function SpacesLists({
   readonly phone: boolean;
   readonly machines: ReturnType<typeof useMachinesContext>;
 }) {
+  const t = useT();
   const settings = useConnectionSettings();
   const ownComputer = desktopBridge() !== null && settings.mode === "loopback";
   // The layout documents' spaces (#404): picking one shows it on the tab it showed last.
@@ -176,7 +188,7 @@ function SpacesLists({
   const newHere =
     // The phone's Spaces screen hides this header under its own title, whose + already starts one.
     allGrouped !== undefined || local === undefined || rail || phone ? undefined : (
-      <IconButton label="New space" icon={<Plus />} onClick={() => machines.start({})} />
+      <IconButton label={t("New space")} icon={<Plus />} onClick={() => machines.start({})} />
     );
   // While this device's own link is down, the machine list it last read is not news: no row claims a live link (#476).
   const notice = useConnectionNotice();
@@ -186,7 +198,9 @@ function SpacesLists({
       {...(button === undefined ? {} : { buttonProps: button })}
       name={machine.name}
       local={machine.local && ownComputer}
-      state={linkDown !== null ? linkDown : machine.local && ownComputer ? "this machine" : stateLabel(machine.state)}
+      state={
+        linkDown !== null ? t(linkDown) : machine.local && ownComputer ? t("this machine") : stateLabel(machine.state)
+      }
       alarm={linkDown === null && ALARM.has(machine.state)}
       tabs={tabs}
       connected={linkDown === null && machine.state === "connected"}
@@ -200,7 +214,7 @@ function SpacesLists({
   );
   return (
     <SidebarSection
-      title="Spaces"
+      title={t("Spaces")}
       {...(grouped === undefined ? { count: shownSpaces.length } : {})}
       {...(showFilter || newHere !== undefined
         ? {
@@ -220,7 +234,7 @@ function SpacesLists({
         <MachinesListError cause={machines.listError} className="mx-1 mt-1" />
       )}
       {grouped === undefined ? (
-        <section aria-label={ownComputer ? "Spaces on this machine" : "Spaces on connected machine"}>
+        <section aria-label={ownComputer ? t("Spaces on this machine") : t("Spaces on connected machine")}>
           {listOf(shownSpaces, false)}
         </section>
       ) : (

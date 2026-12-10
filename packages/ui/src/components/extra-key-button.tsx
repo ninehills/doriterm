@@ -1,4 +1,5 @@
 import { type MouseEvent, useCallback, useEffect, useRef } from "react";
+import { useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import type { ExtraKey } from "./extra-keys-bar.tsx";
 
@@ -30,6 +31,7 @@ export interface KeyButtonProps {
  * follows a hold sends nothing, so opening a panel never latches a modifier by accident.
  */
 export function KeyButton({ entry, latched, onKey, onHold }: KeyButtonProps) {
+  const t = useT();
   const timer = useRef<number | null>(null);
   const held = useRef(false);
   const stop = useCallback((): void => {
@@ -49,7 +51,7 @@ export function KeyButton({ entry, latched, onKey, onHold }: KeyButtonProps) {
   return (
     <button
       type="button"
-      aria-label={entry.name}
+      aria-label={t(entry.name)}
       aria-pressed={entry.modifier === true ? latched : undefined}
       onMouseDown={keepFocus}
       onPointerDown={start}

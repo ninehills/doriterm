@@ -1,6 +1,6 @@
 import type { TerminalRunParams } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
-import { useToastManager } from "@doriface/ui";
+import { t, useT, useToastManager } from "@doriface/ui";
 import { inspectorOf, readUiDoc, withInspector } from "@doriface/protocol/panels";
 import { phoneInspectorView } from "../inspector/phone-inspector.tsx";
 import { spaceIdOfKey } from "../layout/view.ts";
@@ -96,6 +96,7 @@ export function Workspace({ connection }: WorkspaceProps) {
 const readKey = (machine: string | null): string => (machine === null ? "local" : `machine:${machine}`);
 
 function WorkspaceScreen({ connection }: WorkspaceProps) {
+  const tr = useT();
   const fed = useTerminals(connection);
   useForgetEndedNotes(TERMINAL_NOTES, fed.loaded, fed.terminals);
   const {
@@ -126,7 +127,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
           type: "error",
           ...orderNotSaved(cause),
           actionProps: {
-            children: "Retry",
+            children: t("Retry"),
             onClick: () => {
               toasts.close(id);
               void move(core, to);
@@ -141,7 +142,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   // A write the link dropped under is made again once it is back (use-layout.ts), so only a write refused on a live link
   // says it failed.
   const failed = useCallback(
-    (message: string) => toasts.add({ type: "error", title: "The layout was not saved", description: message }),
+    (message: string) => toasts.add({ type: "error", title: t("The layout was not saved"), description: message }),
     [toasts],
   );
   // Only whether the session is up: a state change that leaves it so (a round trip measured) draws nothing here (#2607).
@@ -154,8 +155,8 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     (message: string) =>
       toasts.add({
         type: "error",
-        title: "The tab selection was not saved",
-        description: `${message.replace(/\.$/, "")}. This window keeps it until it reloads.`,
+        title: t("The tab selection was not saved"),
+        description: t("{reason}. This window keeps it until it reloads.", { reason: message.replace(/\.$/, "") }),
       }),
     [toasts],
   );
@@ -215,11 +216,11 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     (reason: DropReason) =>
       toasts.add({
         type: "error",
-        title: "What you typed was not sent",
+        title: t("What you typed was not sent"),
         description:
           reason === "failed"
-            ? "The new terminal did not start, so the keys typed for it went nowhere."
-            : "The new terminal took too long to open, so the keys typed for it were dropped.",
+            ? t("The new terminal did not start, so the keys typed for it went nowhere.")
+            : t("The new terminal took too long to open, so the keys typed for it were dropped."),
       }),
     [toasts],
   );
@@ -366,7 +367,11 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
       const labels = { [PIN_LABEL]: pinned ? "1" : "" };
       connection.call("terminal.label", { terminal: address, labels }).catch((error: unknown) => {
         const reason = error instanceof Error ? error.message : String(error);
-        toasts.add({ type: "error", title: pinned ? "Could not pin it" : "Could not unpin it", description: reason });
+        toasts.add({
+          type: "error",
+          title: pinned ? t("Could not pin it") : t("Could not unpin it"),
+          description: reason,
+        });
       });
     },
     [connection, toasts],
@@ -540,7 +545,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                             backTo={
                               phone.space === null
                                 ? phone.section === "spaces"
-                                  ? "Spaces"
+                                  ? tr("Spaces")
                                   : null
                                 : (listedSpace?.name ?? "")
                             }
@@ -637,7 +642,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                 <textarea
                   ref={typeAhead.catcher}
                   {...CATCHER_ATTRIBUTES}
-                  aria-label="New terminal starting: what you type goes to it"
+                  aria-label={tr("New terminal starting: what you type goes to it")}
                   tabIndex={-1}
                   className="sr-only"
                   autoCapitalize="off"
@@ -675,7 +680,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                     terminals={terminals}
                     tab={closing}
                     {...(lastOfSpace(closing)
-                      ? { space: { name: spaces.find((space) => space.id === closing.spaceKey)?.name ?? "Space" } }
+                      ? { space: { name: spaces.find((space) => space.id === closing.spaceKey)?.name ?? tr("Space") } }
                       : {})}
                     onClosed={() => {
                       closed(closing.key);
@@ -718,7 +723,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                     fileRoot={fileRootOf(spaces, layout.active?.spaceKey)}
                     onOpenFile={openFileTab}
                     onOpenDiff={openDiffTab}
-                    route={connectionStore.settings.mode === "relay" ? "relay" : "loopback"}
+                    route={connectionStore.settings.mode === "relay" ? tr("relay") : tr("loopback")}
                     actions={availableActions(
                       narrow ? "phone" : "desktop",
                       inView !== null,

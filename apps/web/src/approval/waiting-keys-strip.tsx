@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
-import { WaitingKeysCard } from "@doriface/ui";
-import { useState, useSyncExternalStore } from "react";
+import { useT, WaitingKeysCard } from "@doriface/ui";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { mirroredScreen, onMirroredScreen } from "../terminal/mirrored-screens.ts";
 import { latestPress, promptLine, WAITING_KEYS } from "./waiting-keys.ts";
 
@@ -24,10 +24,15 @@ function usePromptLine(address: string): string | undefined {
  * can be tapped again.
  */
 export function WaitingKeysStrip({ connection, address }: { connection: HcConnection; address: string }) {
+  const t = useT();
   const [failed, setFailed] = useState(false);
   const [pressed, setPressed] = useState<string | undefined>(undefined);
   const [send] = useState(() => latestPress(setFailed));
   const prompt = usePromptLine(address);
+  const keys = useMemo(
+    () => WAITING_KEYS.map((each) => ({ key: each.key, label: each.label, name: t(each.name) })),
+    [t],
+  );
   const press = (key: string) => {
     setPressed(key);
     const stop = mirroredScreen(address)?.onWritten(() => {
@@ -40,7 +45,7 @@ export function WaitingKeysStrip({ connection, address }: { connection: HcConnec
     <WaitingKeysCard
       data-waiting-keys={address}
       prompt={prompt}
-      keys={WAITING_KEYS}
+      keys={keys}
       pressed={pressed}
       failed={failed}
       onPress={press}

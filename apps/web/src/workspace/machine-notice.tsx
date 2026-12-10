@@ -1,4 +1,4 @@
-import { Notice } from "@doriface/ui";
+import { Notice, useLocale } from "@doriface/ui";
 import { machineCause } from "./machine-cause.ts";
 import { RemoveMachineButton, removable } from "./remove-machine.tsx";
 import { RetryButton } from "./retry-button.tsx";
@@ -10,6 +10,7 @@ import { useMachinesContext } from "./use-machines.ts";
  * notice with why and its actions comes once the grace is over and it reads offline.
  */
 export function MachineNotice({ name }: { readonly name: string }) {
+  useLocale();
   const { views, retry, remove } = useMachinesContext();
   const view = views.find((one) => one.name === name);
   const cause =

@@ -1,4 +1,4 @@
-import { Button } from "@doriface/ui";
+import { Button, useT } from "@doriface/ui";
 import { useEffect, useState } from "react";
 import type { DesktopDictation, DictationReach } from "../voice/desktop-recognizer.ts";
 import { serverLanguages, useServerLanguages } from "../voice/server-languages.ts";
@@ -34,6 +34,7 @@ function useReach(native: DesktopDictation, lang: string): DictationReach | null
  * the audio goes to Apple's servers, how to keep it on the Mac, and that Soniox is the other way.
  */
 export function DesktopRecognizerNote({ native, className }: { native: DesktopDictation; className: string }) {
+  const tr = useT();
   const settings = useVoiceSettings();
   const lang = recognitionLanguage(settings, navigator.language);
   const name = languageName(lang);
@@ -42,24 +43,39 @@ export function DesktopRecognizerNote({ native, className }: { native: DesktopDi
   if (native.unavailableReason === "device-windows") {
     return (
       <p data-voice-on-mac className={className}>
-        Windows SAPI recognizes speech on this computer; the audio never leaves it.
+        {tr("Windows SAPI recognizes speech on this computer; the audio never leaves it.")}
       </p>
     );
   }
   if (reach === null) return null;
-  const download = `To keep it on this Mac, add ${name} in System Settings > Keyboard > Dictation; dictation goes back on this Mac by itself once macOS has downloaded it.`;
+  const download = tr(
+    "To keep it on this Mac, add {name} in System Settings > Keyboard > Dictation; dictation goes back on this Mac by itself once macOS has downloaded it.",
+    { name },
+  );
   return (
     <div data-voice-on-mac={reach} className={className}>
-      {reach === "device" ? `macOS recognizes ${name} on this Mac; the audio never leaves it.` : null}
+      {reach === "device" ? tr("macOS recognizes {name} on this Mac; the audio never leaves it.", { name }) : null}
       {reach === "server"
-        ? `This Mac has no on-device recognizer for ${name}, so macOS sends ${name} audio to Apple's servers to recognize it. ${allowed ? `You allowed that for ${name}.` : "Dictation asks before the first time."} ${download} Or choose Soniox.`
+        ? tr(
+            "This Mac has no on-device recognizer for {name}, so macOS sends {name} audio to Apple's servers to recognize it. {consent} {download} Or choose Soniox.",
+            {
+              name,
+              consent: allowed
+                ? tr("You allowed that for {name}.", { name })
+                : tr("Dictation asks before the first time."),
+              download,
+            },
+          )
         : null}
       {reach === "none"
-        ? `macOS can't recognize ${name} on this Mac right now. Add ${name} in System Settings > Keyboard > Dictation, or choose Soniox or another language.`
+        ? tr(
+            "macOS can't recognize {name} on this Mac right now. Add {name} in System Settings > Keyboard > Dictation, or choose Soniox or another language.",
+            { name },
+          )
         : null}
       {reach === "server" && allowed ? (
         <Button variant="secondary" size="sm" className="mt-2 flex" onClick={() => serverLanguages.revoke(lang)}>
-          Ask before using Apple's servers
+          {tr("Ask before using Apple's servers")}
         </Button>
       ) : null}
     </div>

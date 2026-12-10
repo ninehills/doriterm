@@ -1,5 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import { ContextMenu } from "@doriface/ui";
+import { ContextMenu, useT } from "@doriface/ui";
 import { SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
 import { ApprovalOverlay } from "../approval/approval-overlay.tsx";
@@ -58,6 +58,7 @@ export function Pane(props: PaneProps) {
     onClose,
     onGrab,
   } = props;
+  const t = useT();
   const sessionMenuFocus = useSessionMenuFocus();
   // The title as it stands: the list this pane came from changes only with the terminals' shape (#2607). A pane in a
   // hidden tab or behind a zoom draws nothing for a new title, and shows the title it has now when it is shown.
@@ -73,7 +74,7 @@ export function Pane(props: PaneProps) {
       live={terminal.state === "live"}
       focused={focused}
       claimed={claimed}
-      label={`${title} output`}
+      label={t("{title} output", { title })}
       onEnd={onEnd}
       onEnded={() => onEnded(terminal.address, terminal.pid ?? null)}
       onPort={onPort}
@@ -85,7 +86,7 @@ export function Pane(props: PaneProps) {
       kind="terminal"
       title={title}
       icon={<SquareTerminal aria-hidden className="size-3.5 shrink-0" />}
-      label={`${title} terminal`}
+      label={t("{title} terminal", { title })}
       focused={focused}
       split={split}
       zoomed={zoomed}
@@ -115,8 +116,8 @@ export function Pane(props: PaneProps) {
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <RegionBoundary
           region={`pane:${terminal.address}`}
-          title="This terminal could not be drawn"
-          detail="The program keeps running on the host."
+          title={t("This terminal could not be drawn")}
+          detail={t("The program keeps running on the host.")}
         >
           <KeepScreenOffline
             address={terminal.address}

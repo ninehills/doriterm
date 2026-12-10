@@ -1,4 +1,4 @@
-import { Button } from "@doriface/ui";
+import { Button, useT } from "@doriface/ui";
 import { useState } from "react";
 import { WEB_ORIGINS } from "../config/origin.ts";
 
@@ -45,6 +45,7 @@ function DownloadLinksRow({
 }
 
 export function InstallGuideCard({ origin = WEB_ORIGINS.getOrigin }: { readonly origin?: string }) {
+  const t = useT();
   const command = installHostCommand(origin);
   const [copied, setCopied] = useState(false);
   const copy = (): void => {
@@ -55,45 +56,48 @@ export function InstallGuideCard({ origin = WEB_ORIGINS.getOrigin }: { readonly 
   };
   return (
     <section
-      aria-label="Quick host install"
+      aria-label={t("Quick host install")}
       data-slot="install-guide-card"
       className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4"
     >
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-sm font-semibold text-foreground">No mesh yet? Set up your first machine</h2>
+        <h2 className="text-sm font-semibold text-foreground">{t("No mesh yet? Set up your first machine")}</h2>
         <a
           href="/get"
           className="text-xs font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
         >
-          All downloads &amp; checksums
+          {t("All downloads & checksums")}
         </a>
       </div>
       <p className="text-xs leading-5 text-muted-foreground">
-        Only needed when installing Doriterm on a new computer or server.
+        {t("Only needed when installing Doriterm on a new computer or server.")}
       </p>
       <div className="flex items-center gap-2 rounded-md border border-border bg-background px-3 py-2">
         <code className="min-w-0 flex-1 overflow-x-auto font-mono text-sm whitespace-nowrap text-foreground select-all">
           {command}
         </code>
         <Button type="button" size="sm" variant="secondary" onClick={copy}>
-          {copied ? "Copied" : "Copy"}
+          {copied ? t("Copied") : t("Copy")}
         </Button>
       </div>
       <ol className="flex flex-col gap-1 text-xs leading-5 text-muted-foreground">
         <li>
-          1. <span className="font-medium text-foreground">First machine:</span> run this command on the machine to set
-          up (or open the Desktop app and choose <span className="font-medium text-foreground">Use this computer</span>
-          ), then enter its 8-character pairing code or link above.
+          1. <span className="font-medium text-foreground">{t("First machine:")}</span>{" "}
+          {t("run this command on the machine to set up (or open the Desktop app and choose")}{" "}
+          <span className="font-medium text-foreground">{t("Use this computer")}</span>
+          {t("), then enter its 8-character pairing code or link above.")}
         </li>
         <li>
-          2. <span className="font-medium text-foreground">Adding a machine to an existing mesh:</span> run{" "}
-          <code className="font-mono text-foreground">doriface-host mesh pair</code> on an existing member and{" "}
-          <code className="font-mono text-foreground">doriface-host mesh join &lt;link&gt;</code> on the new machine.
+          2. <span className="font-medium text-foreground">{t("Adding a machine to an existing mesh:")}</span>{" "}
+          {t("run")} <code className="font-mono text-foreground">doriface-host mesh pair</code>{" "}
+          {t("on an existing member and")}{" "}
+          <code className="font-mono text-foreground">doriface-host mesh join &lt;link&gt;</code>{" "}
+          {t("on the new machine.")}
         </li>
       </ol>
       <div className="flex flex-col gap-2 border-t border-border pt-3">
-        <DownloadLinksRow label="Desktop:" links={DESKTOP_DOWNLOADS} />
-        <DownloadLinksRow label="Host CLI:" links={HOST_DOWNLOADS} />
+        <DownloadLinksRow label={t("Desktop:")} links={DESKTOP_DOWNLOADS} />
+        <DownloadLinksRow label={t("Host CLI:")} links={HOST_DOWNLOADS} />
       </div>
     </section>
   );

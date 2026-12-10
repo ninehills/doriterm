@@ -1,3 +1,4 @@
+import { t } from "@doriface/ui";
 import { useSyncExternalStore } from "react";
 import { guardedLocalStorage, type StorageLike } from "../storage/guarded.ts";
 
@@ -33,12 +34,12 @@ export function linkKind(href: string): LinkKind | null {
 
 /** What each choice is called where it runs: the desktop app hands links to the system, a browser opens a tab. */
 export function targetLabel(kind: LinkKind, target: LinkTarget, desktop: boolean): string {
-  if (target === "ask") return "Ask";
-  if (target === "pane") return "Browser pane";
-  if (target === "copy") return kind === "web" ? "Copy link" : kind === "email" ? "Copy address" : "Copy path";
-  if (kind === "email") return "Mail app";
-  if (kind === "file") return "Viewer pane";
-  return desktop ? "System browser" : "New tab";
+  if (target === "ask") return t("Ask");
+  if (target === "pane") return t("Browser pane");
+  if (target === "copy") return kind === "web" ? t("Copy link") : kind === "email" ? t("Copy address") : t("Copy path");
+  if (kind === "email") return t("Mail app");
+  if (kind === "file") return t("Viewer pane");
+  return desktop ? t("System browser") : t("New tab");
 }
 
 /** The choices a kind offers here: a browser pane only for web links, and only where panes exist (the desktop app). */

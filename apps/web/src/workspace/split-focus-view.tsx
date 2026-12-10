@@ -1,4 +1,4 @@
-import { cn, IconButton, StatusChip, StatusIndicator } from "@doriface/ui";
+import { cn, IconButton, StatusChip, StatusIndicator, useT } from "@doriface/ui";
 import { Maximize2 } from "lucide-react";
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { agentStatus } from "./attention.ts";
@@ -81,6 +81,7 @@ function Half(props: {
   readonly onFocus: (address: string) => void;
   readonly onExpand: (address: string) => void;
 }) {
+  const t = useT();
   const { session, share, focused, terminal, onFocus, onExpand } = props;
   const [now = session] = useShown([session]);
   const title = terminalTitle(now);
@@ -111,7 +112,7 @@ function Half(props: {
         <button
           type="button"
           aria-pressed={focused}
-          aria-label={focused ? `${title}, in focus` : `Focus ${title}`}
+          aria-label={focused ? t("{title}, in focus", { title }) : t("Focus {title}", { title })}
           onClick={() => onFocus(session.address)}
           className={cn(
             "flex min-w-0 flex-1 items-baseline gap-1.5 text-left text-sm",
@@ -125,7 +126,7 @@ function Half(props: {
         </button>
         {status === "blocked" ? <StatusChip status={status} /> : null}
         <IconButton
-          label={`Fill the screen with ${title}`}
+          label={t("Fill the screen with {title}", { title })}
           icon={<Maximize2 />}
           size="sm"
           onClick={() => onExpand(session.address)}
@@ -145,6 +146,7 @@ function Handle(props: {
   readonly onMove: (ratio: number) => void;
   readonly onSettle: (ratio: number) => void;
 }) {
+  const t = useT();
   const { beside, ratio, box, onMove, onSettle } = props;
   const at = (event: PointerEvent<HTMLDivElement>): number => {
     const rect = box.current?.getBoundingClientRect();
@@ -162,7 +164,7 @@ function Handle(props: {
     <div
       role="separator"
       tabIndex={0}
-      aria-label="Resize the split"
+      aria-label={t("Resize the split")}
       aria-orientation={beside ? "vertical" : "horizontal"}
       aria-valuemin={30}
       aria-valuemax={70}

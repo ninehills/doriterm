@@ -1,4 +1,4 @@
-import { cn } from "@doriface/ui";
+import { cn, useT } from "@doriface/ui";
 import type { WTerm } from "@wterm/react";
 import { ArrowDown } from "lucide-react";
 import {
@@ -358,14 +358,15 @@ export function TerminalScrollbar({ wt, scroll }: OverlayProps) {
  * whenever a write finds the view at the bottom). On the phone the pane already ends above the key bar.
  */
 export function JumpToBottom({ wt, scroll, clearance }: OverlayProps & { readonly clearance?: string }) {
+  const t = useT();
   const { view, unread } = useScrollState(scroll);
   if (view === null || view.alt || !awayFromBottom(view.box)) return null;
-  const label = unread ? "Jump to bottom, new output below" : "Jump to bottom";
+  const label = unread ? t("Jump to bottom, new output below") : t("Jump to bottom");
   return (
     <button
       type="button"
       aria-label={label}
-      title="Jump to bottom"
+      title={t("Jump to bottom")}
       data-jump-to-bottom
       data-unread={unread ? "" : undefined}
       className={cn(

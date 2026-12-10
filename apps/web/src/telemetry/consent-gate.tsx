@@ -1,4 +1,4 @@
-import { TelemetryConsentDialog } from "@doriface/ui";
+import { TelemetryConsentDialog, useT } from "@doriface/ui";
 import { openPolicyLink } from "../desktop/telemetry-bridge.ts";
 import { ENV_DISABLED_REASON, TELEMETRY_LINKS } from "./feature-flag.ts";
 import { telemetryConsentStore, trackConsentDecided, useTelemetryConsent } from "./runtime.ts";
@@ -14,6 +14,7 @@ const decline = (): void => {
  * enabled and the person has not yet recorded a choice. Renders nothing when the feature flag is OFF or once decided.
  */
 export function TelemetryConsentGate() {
+  const t = useT();
   const { showFirstRunConsent, status } = useTelemetryConsent();
   if (!showFirstRunConsent) return null;
   return (
@@ -21,8 +22,8 @@ export function TelemetryConsentGate() {
       open
       privacyUrl={TELEMETRY_LINKS.privacy}
       telemetryUrl={TELEMETRY_LINKS.telemetry}
-      usageDisabledReason={status.envDisabled ? ENV_DISABLED_REASON : undefined}
-      crashDisabledReason={status.sentryEnvDisabled ? ENV_DISABLED_REASON : undefined}
+      usageDisabledReason={status.envDisabled ? t(ENV_DISABLED_REASON) : undefined}
+      crashDisabledReason={status.sentryEnvDisabled ? t(ENV_DISABLED_REASON) : undefined}
       onOpenLink={openPolicyLink}
       onSubmit={(choice) => {
         const usageAnalytics = choice.usageAnalytics === "accepted";

@@ -2,7 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import type { JsonObject } from "@doriface/protocol";
 import { DEVICES_MOD } from "@doriface/protocol/layout";
 import { PANEL_MODS, readBrowserZoom, readFilesState, readViewerState } from "@doriface/protocol/panels";
-import { Button } from "@doriface/ui";
+import { Button, t } from "@doriface/ui";
 import {
   FileImage,
   FileText,
@@ -123,17 +123,17 @@ const diff: PaneKind = {
   id: "diff",
   icon: GitBranch,
   draws: (mod, props) => mod === CHANGES_MOD && text(props, "folder") !== null,
-  title: (_mod, props) => text(props, "path") ?? "Changes",
+  title: (_mod, props) => text(props, "path") ?? t("Changes"),
   body: (ctx) => {
     const folder = text(ctx.props, "folder") ?? "";
     const path = text(ctx.props, "path");
     if (path === null)
       return (
         <section
-          aria-label="Changes panel"
+          aria-label={t("Changes panel")}
           className="flex min-h-0 min-w-0 flex-1 items-center justify-center p-4 text-sm text-muted-foreground"
         >
-          <p>Pick a file in Changes to see its diff.</p>
+          <p>{t("Pick a file in Changes to see its diff.")}</p>
         </section>
       );
     return (
@@ -158,7 +158,7 @@ const files: PaneKind = {
   id: "files",
   icon: FolderOpen,
   draws: (mod, props) => mod === PANEL_MODS.files && readFilesState(props) !== null,
-  title: (_mod, props) => fileName((text(props, "folder") ?? "").replace(/\/+$/, "")) || "Files",
+  title: (_mod, props) => fileName((text(props, "folder") ?? "").replace(/\/+$/, "")) || t("Files"),
   body: (ctx) => {
     const saved = readFilesState(ctx.props) ?? undefined;
     const folder = saved?.folder ?? "";
@@ -181,7 +181,7 @@ const browser: PaneKind = {
   id: "browser",
   icon: Globe,
   draws: (mod, props) => mod === BROWSER_MOD && text(props, "url") !== null,
-  title: (_mod, props) => shownAddress(text(props, "url") ?? "") || "New page",
+  title: (_mod, props) => shownAddress(text(props, "url") ?? "") || t("New page"),
   body: (ctx) => (
     <BrowserPane
       id={`${ctx.tab}/${ctx.pane}`}
@@ -202,7 +202,7 @@ const devices: PaneKind = {
   id: "devices",
   icon: MonitorSmartphone,
   draws: (mod) => mod === DEVICES_MOD,
-  title: () => "Devices",
+  title: () => t("Devices"),
   body: (ctx) => <DevicesHub heading={!ctx.titled} />,
 };
 
@@ -210,7 +210,7 @@ const sessions: PaneKind = {
   id: "sessions",
   icon: History,
   draws: (mod) => mod === PANEL_MODS.sessions,
-  title: () => "Sessions",
+  title: () => t("Sessions"),
   body: (ctx) => (
     <SessionsPanel
       connection={ctx.connection}
@@ -232,16 +232,18 @@ const unknown: PaneKind = {
   title: (mod) => (mod.startsWith("doriterm.") ? mod.slice("doriterm.".length) : mod),
   body: (ctx) => (
     <section
-      aria-label={`${ctx.mod} panel`}
+      aria-label={t("{mod} panel", { mod: ctx.mod })}
       className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-3 p-4 text-center text-sm text-muted-foreground"
     >
       <p className="max-w-measure">
         {ctx.mod.startsWith("doriterm.")
-          ? `This version of Doriterm can't show the ${ctx.mod.slice("doriterm.".length)} panel. Update Doriterm, or open it on another device.`
-          : `herdr-app's ${ctx.mod} panel opens in herdr-app.`}
+          ? t("This version of Doriterm can't show the {panel} panel. Update Doriterm, or open it on another device.", {
+              panel: ctx.mod.slice("doriterm.".length),
+            })
+          : t("herdr-app's {mod} panel opens in herdr-app.", { mod: ctx.mod })}
       </p>
       <Button size="sm" onClick={() => ctx.actions.closePanel(ctx.tab, ctx.pane)}>
-        Close panel
+        {t("Close panel")}
       </Button>
     </section>
   ),

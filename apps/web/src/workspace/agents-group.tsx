@@ -1,5 +1,5 @@
 import type { Terminal } from "@doriface/protocol";
-import { agentRowLead, cn, IconButton, Menu, MenuRadioGroup, MenuRadioItem, SidebarSection } from "@doriface/ui";
+import { agentRowLead, cn, IconButton, Menu, MenuRadioGroup, MenuRadioItem, SidebarSection, useT } from "@doriface/ui";
 import { Clock, Layers } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentItem } from "./agent-item.tsx";
@@ -40,25 +40,26 @@ export interface AgentsGroupProps {
 }
 
 function SortMenu({ size }: { readonly size?: "md" }) {
+  const t = useT();
   const [sort, setSort] = useAgentSort();
   const trigger =
     size === undefined ? (
-      <IconButton label="Sort agents" icon={<Clock />} className="-mr-1" />
+      <IconButton label={t("Sort agents")} icon={<Clock />} className="-mr-1" />
     ) : (
-      <IconButton label="Sort agents" icon={<Clock />} size={size} />
+      <IconButton label={t("Sort agents")} icon={<Clock />} size={size} />
     );
   return (
     <Menu align="end" trigger={trigger}>
       <MenuRadioGroup
-        label="Sort agents"
+        label={t("Sort agents")}
         value={sort}
         onValueChange={(next) => setSort(next === "space" ? "space" : "status")}
       >
         <MenuRadioItem value={"status" satisfies AgentSort} icon={<Clock />}>
-          By status
+          {t("By status")}
         </MenuRadioItem>
         <MenuRadioItem value={"space" satisfies AgentSort} icon={<Layers />}>
-          By space
+          {t("By space")}
         </MenuRadioItem>
       </MenuRadioGroup>
     </Menu>
@@ -78,6 +79,7 @@ export function AgentsGroup({
   heading = true,
   query = "",
 }: AgentsGroupProps) {
+  const t = useT();
   const terminals = useShown(listed);
   const now = useNow();
   const [chosenSort] = useAgentSort();
@@ -111,7 +113,7 @@ export function AgentsGroup({
           }),
         }),
       ),
-    [terminals, now, sort, places, todoOf, heading, spaces, spaceColors],
+    [terminals, now, sort, places, todoOf, heading, spaces, spaceColors, t],
   );
   const all = useSteadyAgents(built);
   const { terminalsLoaded, machinesListed, entries } = useMachinesContext();
@@ -185,11 +187,11 @@ export function AgentsGroup({
     // The phone (P1): filter pills over one card per state; under All the idle agents fold behind one button.
     const shown = filteredGroups(groups, filter);
     return (
-      <section aria-label="Agents" className="flex flex-col gap-5 pt-1">
+      <section aria-label={t("Agents")} className="flex flex-col gap-5 pt-1">
         {groups.length === 0 ? null : <PhoneFilterPills groups={groups} filter={filter} onFilter={setFilter} />}
         {queryBlank || shown.length > 0 ? null : (
           <p role="status" className="px-4 py-6 text-center text-base text-muted-foreground">
-            No terminals match “{query.trim()}”
+            {t("No terminals match “{query}”", { query: query.trim() })}
           </p>
         )}
         {shown.map((group) => {
@@ -228,7 +230,7 @@ export function AgentsGroup({
     </div>
   );
   return (
-    <SidebarSection title="Agents" {...(rail ? { className: "[&>header]:sr-only" } : { action: sortMenu })}>
+    <SidebarSection title={t("Agents")} {...(rail ? { className: "[&>header]:sr-only" } : { action: sortMenu })}>
       {list}
     </SidebarSection>
   );

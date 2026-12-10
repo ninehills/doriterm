@@ -5,7 +5,13 @@ export {
   type DistributionServiceOptions,
   isInstallerClient,
 } from "./distribution.ts";
-export { GET_PAGE_CSP, renderGetPage } from "./get-page.ts";
+export {
+  GET_PAGE_CSP,
+  GET_PAGE_LOCALE_COOKIE,
+  type GetPageLocale,
+  renderGetPage,
+  resolveGetPageLocale,
+} from "./get-page.ts";
 export { extractClientIp } from "./http-utils.ts";
 export {
   createStandaloneRelay,

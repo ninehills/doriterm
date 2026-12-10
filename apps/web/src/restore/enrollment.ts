@@ -1,4 +1,5 @@
 import { base64urlEncode, bytesEqual } from "@doriface/crypto";
+import { t } from "@doriface/ui";
 import type { MemberTarget } from "../connection/settings.ts";
 import type { BrowserIdentity } from "../mesh/identity.ts";
 import { lookupFor } from "./keys.ts";
@@ -18,7 +19,8 @@ export async function enrollRestore(
   identity: BrowserIdentity,
   raw: Uint8Array,
 ): Promise<void> {
-  if (target.holders.length < 2) throw new Error("Two current machines must be available to set up passkey restore.");
+  if (target.holders.length < 2)
+    throw new Error(t("Two current machines must be available to set up passkey restore."));
   const { credential, p0 } = await passkey.create(Date.now());
   try {
     await writeRestore(passkey, credential, p0, 1, target, identity, raw);
@@ -55,7 +57,7 @@ export async function removeRestore(
     requests.map(({ holder, request }) => restoreOwner(target.relayUrl, holder, identity, request)),
   );
   if (replies.some((reply) => reply.status === "rejected" || reply.value !== true))
-    throw new Error("Some machines did not confirm removal. Bring them online and try again.");
+    throw new Error(t("Some machines did not confirm removal. Bring them online and try again."));
 }
 
 /** Assertion 2 happens after admission. A declined assertion creates no blobs for the new identity. */
@@ -70,7 +72,7 @@ export async function writeRestore(
 ): Promise<void> {
   const { relayUrl, meshId } = target;
   const holders = target.holders.slice(0, 8).map(({ hostId, hostKey }) => ({ hostId, hostKey }));
-  if (holders.length < 2) throw new Error("Two current machines are needed to keep passkey restore on.");
+  if (holders.length < 2) throw new Error(t("Two current machines are needed to keep passkey restore on."));
   const r_e = crypto.getRandomValues(new Uint8Array(32));
   const locator: RestoreLocator = { v: 1, relayUrl, epoch, r_e, holders };
   const version = Date.now();
@@ -101,7 +103,7 @@ export async function writeRestore(
       // Another tab or retry may have written its own envelope meanwhile, even with the same version: remove only this
       // attempt's, named by its lookups.
       await removeRestore(target, identity, { version, written });
-      throw new Error("Not every holder accepted the restore key.");
+      throw new Error(t("Not every holder accepted the restore key."));
     }
   } finally {
     r_e.fill(0);

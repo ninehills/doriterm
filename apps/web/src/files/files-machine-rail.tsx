@@ -1,4 +1,4 @@
-import { cn, Menu, MenuItem } from "@doriface/ui";
+import { cn, Menu, MenuItem, useT } from "@doriface/ui";
 import { ChevronDown } from "lucide-react";
 import { type KeyboardEvent, useRef, useState } from "react";
 import type { FilesMachine } from "./files-machines.ts";
@@ -33,6 +33,7 @@ export interface FilesMachineRailProps {
  * ArrowUp/ArrowDown focus movement and Enter to switch. Offline/reconnecting machines stay dimmed and selectable.
  */
 export function FilesMachineRail({ machines, currentOn, onSelect }: FilesMachineRailProps) {
+  const t = useT();
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const stop =
@@ -68,14 +69,14 @@ export function FilesMachineRail({ machines, currentOn, onSelect }: FilesMachine
 
   return (
     <aside
-      aria-label="Machines"
+      aria-label={t("Machines")}
       data-slot="files-machine-rail"
       className="flex min-h-0 w-44 shrink-0 flex-col border-r border-border bg-sidebar"
     >
       <div
         ref={listRef}
         role="listbox"
-        aria-label="Machines"
+        aria-label={t("Machines")}
         className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-1.5"
       >
         {machines.map((machine, index) => {
@@ -122,6 +123,7 @@ export function FilesMachineRail({ machines, currentOn, onSelect }: FilesMachine
 
 /** Named machine chip selector in the path bar when pane width < 480px (#3421). */
 export function FilesMachineChip({ machines, currentOn, onSelect }: FilesMachineRailProps) {
+  const t = useT();
   const active = machines.find((machine) => machine.on === currentOn) ?? machines[0];
   if (active === undefined) return null;
   return (
@@ -131,7 +133,7 @@ export function FilesMachineChip({ machines, currentOn, onSelect }: FilesMachine
         <button
           type="button"
           data-slot="files-machine-chip"
-          aria-label={`Machine: ${active.name}, ${active.label}`}
+          aria-label={t("Machine: {name}, {state}", { name: active.name, state: active.label })}
           title={`${active.name} · ${active.label}`}
           className={cn(
             "inline-flex h-7 max-w-28 shrink-0 items-center gap-1.5 rounded-md border border-border bg-raised px-2 text-xs font-medium outline-none",

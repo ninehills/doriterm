@@ -1,5 +1,6 @@
 import { Plus } from "lucide-react";
 import { type ReactNode, useRef } from "react";
+import { useT } from "../i18n.ts";
 import { IconButton } from "./icon-button.tsx";
 import { Menu } from "./menu.tsx";
 
@@ -15,6 +16,7 @@ export interface TabNewButtonProps {
  * opens herdr-app's new menu while keeping the page live so a chosen terminal takes the keyboard at once (#1014).
  */
 export function TabNewButton({ onNew, disabled, menu, keys }: TabNewButtonProps) {
+  const t = useT();
   // Whether the New tab menu closed on one of its items, rather than Escape or a click away, and what that item gave the
   // keyboard to (a terminal being started takes it at once, type-ahead).
   const chose = useRef(false);
@@ -22,7 +24,7 @@ export function TabNewButton({ onNew, disabled, menu, keys }: TabNewButtonProps)
   if (menu === undefined) {
     return (
       <IconButton
-        label="New tab"
+        label={t("New tab")}
         {...(keys === undefined ? {} : { keys })}
         icon={<Plus />}
         disabled={disabled}
@@ -33,7 +35,12 @@ export function TabNewButton({ onNew, disabled, menu, keys }: TabNewButtonProps)
   return (
     <Menu
       trigger={
-        <IconButton label="New tab" {...(keys === undefined ? {} : { keys })} icon={<Plus />} disabled={disabled} />
+        <IconButton
+          label={t("New tab")}
+          {...(keys === undefined ? {} : { keys })}
+          icon={<Plus />}
+          disabled={disabled}
+        />
       }
       className="w-[250px]"
       disabled={disabled}

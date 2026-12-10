@@ -1,4 +1,4 @@
-import { cn, IconButton, Tab, TabList, Tabs } from "@doriface/ui";
+import { cn, IconButton, Tab, TabList, Tabs, useT } from "@doriface/ui";
 import type { InspectorTab } from "@doriface/protocol/panels";
 import { X } from "lucide-react";
 import type { Inspector } from "./use-inspector.ts";
@@ -15,10 +15,11 @@ export interface InspectorColumnProps {
  * a strip on top, the selected tab's body below as the column's one scroller (#3130).
  */
 export function InspectorColumn({ inspector, drawer = false, onClose }: InspectorColumnProps) {
+  const t = useT();
   const { tabs, tab, context, readOnly } = inspector;
   return (
     <aside
-      aria-label="Inspector"
+      aria-label={t("Inspector")}
       data-slot="inspector"
       className={cn(
         "flex min-w-0 shrink-0 flex-col overflow-hidden bg-card",
@@ -37,21 +38,21 @@ export function InspectorColumn({ inspector, drawer = false, onClose }: Inspecto
         {drawer && onClose !== undefined ? (
           <div className="flex items-center justify-between gap-1 border-b border-border pr-1.5">
             <div className="min-w-0 flex-1 [&>[data-tab-overflow]]:border-b-0">
-              <TabList aria-label="Inspector tabs" className="px-1.5 py-1.5">
+              <TabList aria-label={t("Inspector tabs")} className="px-1.5 py-1.5">
                 {tabs.map((each) => (
                   <Tab key={each.id} value={each.id} className="rounded-sm">
-                    {each.label}
+                    {t(each.label)}
                   </Tab>
                 ))}
               </TabList>
             </div>
-            <IconButton label="Close inspector" icon={<X />} onClick={onClose} />
+            <IconButton label={t("Close inspector")} icon={<X />} onClick={onClose} />
           </div>
         ) : (
-          <TabList aria-label="Inspector tabs" className="px-1.5 py-1.5">
+          <TabList aria-label={t("Inspector tabs")} className="px-1.5 py-1.5">
             {tabs.map((each) => (
               <Tab key={each.id} value={each.id} className="rounded-sm">
-                {each.label}
+                {t(each.label)}
               </Tab>
             ))}
           </TabList>

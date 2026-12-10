@@ -8,7 +8,7 @@ import {
   terminalSpaceName,
 } from "@doriface/protocol";
 import { docSpaces, panesOf, tabsOf } from "@doriface/protocol/layout";
-import { hasAgentMark, STATUS_ORDER, type Agent, type AgentStatus, type Space } from "@doriface/ui";
+import { hasAgentMark, STATUS_ORDER, t, type Agent, type AgentStatus, type Space } from "@doriface/ui";
 import { spaceKey, tabKey } from "../layout/view.ts";
 import { agentKind, commandWords } from "./agent-kind.ts";
 import { agentStatus } from "./attention.ts";
@@ -151,10 +151,10 @@ function parentName(path: string): string {
 /** "<1m", "6m", "2h", "3d" since a moment, for agent rows. */
 export function formatAge(sinceMs: number, nowMs: number): string {
   const minutes = Math.floor((nowMs - sinceMs) / 60_000);
-  if (minutes < 1) return "<1m";
-  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 1) return t("<1m");
+  if (minutes < 60) return t("{count}m", { count: minutes });
   const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
+  return hours < 24 ? t("{count}h", { count: hours }) : t("{count}d", { count: Math.floor(hours / 24) });
 }
 
 /** Every live terminal as a row: its reported state, what it said, where it runs and since when. */
@@ -317,7 +317,7 @@ export function liveTabs(space: ListedSpace, terminals: readonly Terminal[]): re
 
 /** The addresses of the terminals that are live. */
 export const liveAddresses = (terminals: readonly Terminal[]): ReadonlySet<string> =>
-  new Set(terminals.filter((t) => t.state === "live").map((t) => t.address));
+  new Set(terminals.filter((terminal) => terminal.state === "live").map((terminal) => terminal.address));
 
 /** liveTabs for a set of live addresses already built, so a pass over many spaces builds it once (#2135). */
 export function liveTabsOf(space: ListedSpace, liveAt: ReadonlySet<string>): readonly (readonly string[])[] {

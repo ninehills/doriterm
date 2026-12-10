@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import type { FilesState } from "@doriface/protocol/panels";
-import { EmptyState } from "@doriface/ui";
+import { EmptyState, useT } from "@doriface/ui";
 import { FolderX, Unplug } from "lucide-react";
 import { useEffect } from "react";
 import { useConnection } from "../connection/store.ts";
@@ -33,6 +33,7 @@ function FilesTab({ context, folder, on, saved, connection }: FilesTabProps) {
 
 /** The tab reads through the live connection, or the last one while it redials; with none it says so, never empty. */
 function FilesTabBody({ context }: { readonly context: InspectorContext }) {
+  const t = useT();
   const state = useConnection();
   const connection = state.phase === "open" ? state.connection : state.phase === "connecting" ? state.stale : null;
   const resolved = resolveInspectorFiles(context.folder, context.machine, context.state.files);
@@ -40,8 +41,8 @@ function FilesTabBody({ context }: { readonly context: InspectorContext }) {
     return (
       <EmptyState
         icon={<Unplug aria-hidden />}
-        title="Not connected"
-        description="Files lists this space's folder once Doriterm reaches its machine."
+        title={t("Not connected")}
+        description={t("Files lists this space's folder once Doriterm reaches its machine.")}
       />
     );
   }
@@ -49,8 +50,8 @@ function FilesTabBody({ context }: { readonly context: InspectorContext }) {
     return (
       <EmptyState
         icon={<FolderX aria-hidden />}
-        title="Folder not known yet"
-        description="Files shows the folder of the focused terminal once its machine reports it."
+        title={t("Folder not known yet")}
+        description={t("Files shows the folder of the focused terminal once its machine reports it.")}
       />
     );
   }

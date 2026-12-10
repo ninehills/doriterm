@@ -1,4 +1,5 @@
 import { type DirectTransport, type HostInfo, type MachineView, systemName } from "@doriface/protocol";
+import { t } from "@doriface/ui";
 import type { DirectKind } from "../connection/connect.ts";
 import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
 import { meshLineHostId } from "../mesh/groups.ts";
@@ -21,10 +22,10 @@ export const machineStateOf = (state: string): MachineStateName => (isMachineSta
 /** "2h ago", "3 days ago", or "just now" under a minute (mockup 04). */
 export function ago(sinceMs: number, nowMs: number): string {
   const age = formatAge(sinceMs, nowMs);
-  if (age === "<1m") return "just now";
-  if (!age.endsWith("d")) return `${age} ago`;
+  if (age === "<1m") return t("just now");
+  if (!age.endsWith("d")) return t("{age} ago", { age });
   const days = Number(age.slice(0, -1));
-  return `${plural(days, "day")} ago`;
+  return days === 1 ? t("{count} day ago", { count: days }) : t("{count} days ago", { count: days });
 }
 
 /** A connected machine's 1-minute load, when its core reports one (hc does not yet: the row then counts its spaces). */
@@ -108,8 +109,6 @@ export interface MachineTransportInfo {
   readonly rttMs?: number | undefined;
 }
 
-const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
-
 /** How a machine is reached: real peer transport when reported, else the hc line target. */
 function routeOf(
   entry: MachineEntry,
@@ -150,7 +149,8 @@ const hcVersionOf = (view: MachineView | undefined): string | undefined =>
       : `hc ${view.version}`;
 
 function directRouteText(directKind: DirectKind | undefined, directRttMs: number | undefined): string {
-  const base = directKind === undefined ? ROUTE_LABEL.direct : `direct (${directKindName(directKind)})`;
+  const base =
+    directKind === undefined ? t(ROUTE_LABEL.direct) : t("direct ({kind})", { kind: directKindName(directKind) });
   const rtt = formatRtt(directRttMs);
   return rtt === undefined ? base : `${base} · ${rtt}`;
 }
@@ -171,15 +171,19 @@ function sublineOf(
   const os = info === undefined ? undefined : systemName(info);
   const arch = info?.arch;
   if (entry.local && resolved.route === "local")
-    return ["This machine", os].filter((part) => part !== undefined).join(" · ");
+    return [t("This machine"), os].filter((part) => part !== undefined).join(" · ");
   const seen =
-    state === "unreachable" && typeof view?.since_ms === "number" ? `last seen ${ago(view.since_ms, now)}` : undefined;
+    state === "unreachable" && typeof view?.since_ms === "number"
+      ? t("last seen {ago}", { ago: ago(view.since_ms, now) })
+      : undefined;
   // With no word from its host, the row keeps what hc says: the hc version it last saw there.
   const version = info === undefined && seen === undefined ? hcVersionOf(view) : undefined;
   const routeText =
     resolved.route === "direct"
       ? directRouteText(resolved.directKind, resolved.directRttMs)
-      : ROUTE_LABEL[resolved.route];
+      : resolved.route === "other" || resolved.route === "ssh"
+        ? ROUTE_LABEL[resolved.route]
+        : t(ROUTE_LABEL[resolved.route]);
   return [os, arch, seen ?? routeText, version].filter((part) => part !== undefined && part !== "").join(" · ");
 }
 
@@ -192,14 +196,20 @@ const DETAIL_BY_STATE: Readonly<Record<Exclude<MachineStateName, "connected">, s
 /** "2 terminals · 3 spaces" (or · load, when hc gives it), leaving out a count not known yet; nothing known: COUNTING. */
 function countedDetail(count: Partial<Pick<ShownCount, "spaces" | "terminals">> | undefined, load: number | undefined) {
   const parts = [
-    count?.terminals === undefined ? undefined : plural(count.terminals, "terminal"),
+    count?.terminals === undefined
+      ? undefined
+      : count.terminals === 1
+        ? t("{count} terminal", { count: count.terminals })
+        : t("{count} terminals", { count: count.terminals }),
     load !== undefined
-      ? `load ${load.toFixed(1)}`
+      ? t("load {value}", { value: load.toFixed(1) })
       : count?.spaces === undefined
         ? undefined
-        : plural(count.spaces, "space"),
+        : count.spaces === 1
+          ? t("{count} space", { count: count.spaces })
+          : t("{count} spaces", { count: count.spaces }),
   ].filter((part) => part !== undefined);
-  return parts.length === 0 ? COUNTING : parts.join(" · ");
+  return parts.length === 0 ? t(COUNTING) : parts.join(" · ");
 }
 
 /** Machine rows in the order the sidebar lists them (`entries`), this machine first. */
@@ -237,7 +247,7 @@ export function machineRows(
         ? countedDetail(count, load)
         : state === "unreachable" && problem !== undefined
           ? problem.summary
-          : DETAIL_BY_STATE[state];
+          : t(DETAIL_BY_STATE[state]);
     const resolved = routeOf(entry, view, transportOf(machine, member));
     return {
       id: entry.id,
@@ -266,7 +276,10 @@ export function reachableMachines(entries: readonly MachineEntry[]): {
   readonly spoken: string;
 } {
   const value = entries.filter((entry) => entry.state === "connected").length;
-  return { value, spoken: `${value} of ${entries.length} machines reachable` };
+  return {
+    value,
+    spoken: t("{reachable} of {total} machines reachable", { reachable: value, total: entries.length }),
+  };
 }
 
 /** A paired device's chip: whether it holds a session now, or "paired" when its host does not say. */
@@ -302,13 +315,13 @@ export interface DeviceRow {
 export function deviceRows(devices: readonly DesktopPairedDevice[], now: number): DeviceRow[] {
   return devices.map((device) => {
     const at = Date.parse(device.pairedAt);
-    const when = Number.isNaN(at) ? undefined : `paired ${ago(at, now)}`;
+    const when = Number.isNaN(at) ? undefined : t("paired {ago}", { ago: ago(at, now) });
     const parts = device.origin === undefined ? [device.client ?? device.id, when] : [device.origin, device.client];
     return {
       id: device.id,
       name: device.name,
       subline: parts.filter((part) => part !== undefined).join(" · "),
-      detail: device.access === undefined ? "" : ACCESS_LABEL[device.access],
+      detail: device.access === undefined ? "" : t(ACCESS_LABEL[device.access]),
       state: device.online === undefined ? "paired" : device.online ? "online" : "idle",
       browser: device.origin !== undefined || /browser|chrome|safari|firefox/i.test(device.name),
     };

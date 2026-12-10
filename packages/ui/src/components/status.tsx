@@ -1,3 +1,4 @@
+import { useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import { Spinner } from "./spinner.tsx";
 
@@ -41,7 +42,8 @@ export interface StatusIndicatorProps {
  * done is a filled dot, idle and unknown are a ring.
  */
 export function StatusIndicator({ status, className, decorative = false }: StatusIndicatorProps) {
-  const label = decorative ? undefined : STATUS_LABEL[status];
+  const t = useT();
+  const label = decorative ? undefined : t(STATUS_LABEL[status]);
   return (
     <span
       role={label === undefined ? undefined : "img"}
@@ -72,6 +74,7 @@ export interface StatusChipProps {
 
 /** The labelled form: the shape plus its word, used where there is room. */
 export function StatusChip({ status, glyph = true, className }: StatusChipProps) {
+  const t = useT();
   const tint = {
     working: "bg-status-working/15 text-status-working-text",
     blocked: "bg-status-blocked/15 text-status-blocked-text",
@@ -88,7 +91,7 @@ export function StatusChip({ status, glyph = true, className }: StatusChipProps)
       )}
     >
       {glyph ? <StatusIndicator status={status} decorative className="size-3" /> : null}
-      {STATUS_LABEL[status]}
+      {t(STATUS_LABEL[status])}
     </span>
   );
 }

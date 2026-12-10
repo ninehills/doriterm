@@ -1,4 +1,4 @@
-import type { ShortcutGroup } from "@doriface/ui";
+import { t, type ShortcutGroup } from "@doriface/ui";
 import { ACTIONS, actionFor, SCOPE_LABEL, type ActionDef } from "./actions.ts";
 import type { Keymap } from "./defaults.ts";
 import { triggersFor } from "./keymap.ts";
@@ -19,10 +19,10 @@ export function shortcutGroups(keymap: Keymap, platform: Platform): ShortcutGrou
       .filter((action) => action.scope === scope)
       .map((action) => ({
         id: action.id,
-        label: action.label,
+        label: t(action.label),
         chords: triggersFor(keymap, action.id).map((trigger) => triggerKeys(trigger, platform)),
       }))
       .filter((row) => row.chords.length > 0);
-    return rows.length === 0 ? [] : [{ title: SCOPE_LABEL[scope], rows }];
+    return rows.length === 0 ? [] : [{ title: t(SCOPE_LABEL[scope]), rows }];
   });
 }

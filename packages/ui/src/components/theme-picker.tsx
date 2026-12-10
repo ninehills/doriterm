@@ -1,6 +1,7 @@
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { Check } from "lucide-react";
+import { useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import type { ResolvedTheme } from "../theme/resolve.ts";
 
@@ -40,10 +41,11 @@ function Preview({ theme, className }: { readonly theme: ResolvedTheme; readonly
  * Theme swatches drawn from each theme's own colours. A system-following option shows its light and
  * dark sides split down the middle. Selection is a wash plus a check, not a coloured ring.
  */
-export function ThemePicker({ options, value, onValueChange, label = "Theme", className }: ThemePickerProps) {
+export function ThemePicker({ options, value, onValueChange, label, className }: ThemePickerProps) {
+  const t = useT();
   return (
     <RadioGroup
-      aria-label={label}
+      aria-label={label ?? t("Theme")}
       value={value}
       onValueChange={(next) => {
         if (typeof next === "string") onValueChange?.(next);

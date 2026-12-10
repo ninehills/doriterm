@@ -47,6 +47,7 @@ class FakeDocument implements LayoutDoc {
   getAnimationsCalls = 0;
   computedStyleCalls = 0;
   createElement = (tag: string) => new FakeElement(tag, this);
+  createElementNS = (_ns: string, tag: string) => new FakeElement(tag, this);
   createTextNode = (text: string) => new FakeText(text, this);
   addEventListener() {}
   removeEventListener() {}

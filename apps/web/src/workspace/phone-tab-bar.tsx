@@ -1,4 +1,4 @@
-import { Badge, buttonVariants, cn } from "@doriface/ui";
+import { Badge, buttonVariants, cn, useT } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { Inbox, LayoutGrid, MonitorSmartphone, Settings } from "lucide-react";
 import { usePendingUpdate } from "../update/update-store.ts";
@@ -13,11 +13,12 @@ export const needsYouCount = (terminals: readonly Session[]): number =>
 
 /** The phone lists' Settings, the round gear at the header's end; a dot on it says an update is ready (P1). */
 export function PhoneSettingsButton() {
+  const t = useT();
   const update = usePendingUpdate();
   return (
     <Link
       to="/settings"
-      aria-label={update === null ? "Settings" : "Settings, update ready"}
+      aria-label={update === null ? t("Settings") : t("Settings, update ready")}
       className={cn(buttonVariants({ variant: "ghost" }), "relative size-(--control) rounded-full bg-selected px-0")}
     >
       <Settings aria-hidden />
@@ -41,18 +42,24 @@ export function PhoneTabBar({
   readonly terminals: readonly Session[];
   readonly onSection: (next: PhoneSection) => void;
 }) {
+  const t = useT();
   const needsYou = needsYouCount(terminals);
   return (
     <BottomBar
-      label="Sections"
+      label={t("Sections")}
       current={section}
       onTab={onSection}
       tabs={[
         {
           value: "agents",
-          label: "Agents",
+          label: t("Agents"),
           icon: <Inbox />,
-          name: needsYou === 0 ? "Agents" : `Agents, ${needsYou} need${needsYou === 1 ? "s" : ""} you`,
+          name:
+            needsYou === 0
+              ? t("Agents")
+              : needsYou === 1
+                ? t("Agents, 1 needs you")
+                : t("Agents, {count} need you", { count: needsYou }),
           mark:
             needsYou === 0 ? undefined : (
               <Badge tone="blocked" className="absolute top-0 right-0 h-4 min-w-4 justify-center rounded-full px-1">
@@ -62,8 +69,8 @@ export function PhoneTabBar({
               </Badge>
             ),
         },
-        { value: "spaces", label: "Spaces", icon: <LayoutGrid /> },
-        { value: "devices", label: "Devices", icon: <MonitorSmartphone /> },
+        { value: "spaces", label: t("Spaces"), icon: <LayoutGrid /> },
+        { value: "devices", label: t("Devices"), icon: <MonitorSmartphone /> },
       ]}
     />
   );

@@ -1,4 +1,4 @@
-import { cn, MOTION } from "@doriface/ui";
+import { cn, MOTION, useT } from "@doriface/ui";
 import { useRouter } from "@tanstack/react-router";
 import { createContext, use, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { useEdgeSwipeBack } from "../workspace/edge-swipe-back.ts";
@@ -42,6 +42,7 @@ function useSettingsLeft(): () => boolean {
  * trailing edge as any phone screen is, and slid off again as Back slides one (DESIGN.md 6, Settings).
  */
 export function SettingsSheet({ children }: { readonly children: ReactNode }) {
+  const tr = useT();
   const sheet = useRef<HTMLDivElement>(null);
   useEdgeSwipeBack(sheet, useSettingsClose());
   useLeaveMotion(
@@ -58,7 +59,7 @@ export function SettingsSheet({ children }: { readonly children: ReactNode }) {
       ref={sheet}
       role="dialog"
       aria-modal="true"
-      aria-label="Settings"
+      aria-label={tr("Settings")}
       data-settings-sheet
       className="motion-arrive fixed inset-0 bg-background motion-push"
     >
@@ -73,6 +74,7 @@ export function SettingsSheet({ children }: { readonly children: ReactNode }) {
  * backdrop closes it, as Escape does. Focus moves into the dialog when it opens.
  */
 export function SettingsDialog({ children }: { readonly children: ReactNode }) {
+  const tr = useT();
   const close = useSettingsClose();
   const backdrop = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -115,7 +117,7 @@ export function SettingsDialog({ children }: { readonly children: ReactNode }) {
         ref={panel}
         role="dialog"
         aria-modal="true"
-        aria-label="Settings"
+        aria-label={tr("Settings")}
         tabIndex={-1}
         data-settings-dialog
         className={cn(

@@ -1,4 +1,4 @@
-import { Button } from "@doriface/ui";
+import { Button, useT } from "@doriface/ui";
 import { Copy } from "lucide-react";
 import { useRef } from "react";
 import { liveTabs, type Session, spaceOfAddress } from "./model.ts";
@@ -18,12 +18,21 @@ export function useSpaceTabs(terminals: readonly Session[], address: string): re
  * m"; null when the terminal is in no space's tab. `title` is the tab's name, else its terminal's title.
  */
 export function useTabsPlace(terminals: readonly Session[], address: string, title: string): TabsPlace | null {
+  const t = useT();
   const { spaces } = useSpaceSelection();
   const tabs = useSpaceTabs(terminals, address);
   const at = tabs.findIndex((panes) => panes.includes(address));
   if (at === -1) return null;
   const space = spaceOfAddress(spaces, address)?.name;
-  const label = `Switch tab, ${space === undefined ? "" : `${space}, `}${title}, tab ${at + 1} of ${tabs.length}`;
+  const label =
+    space === undefined
+      ? t("Switch tab, {title}, tab {index} of {count}", { title, index: at + 1, count: tabs.length })
+      : t("Switch tab, {space}, {title}, tab {index} of {count}", {
+          space,
+          title,
+          index: at + 1,
+          count: tabs.length,
+        });
   return { at, count: tabs.length, label };
 }
 

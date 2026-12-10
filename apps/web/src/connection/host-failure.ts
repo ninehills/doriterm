@@ -1,5 +1,6 @@
 import { HcCoreMismatchError, type HcCoreMismatch, HcHandshakeTimeoutError, HcTimeoutError } from "@doriface/client";
 import { CloseCode } from "@doriface/crypto";
+import { t } from "@doriface/ui";
 import { AttemptTimeoutError } from "./attempt-budget.ts";
 import { DeviceNotPairedError, LoopbackTokenError } from "./connect.ts";
 import { LoopbackAddressError } from "./loopback-address.ts";
@@ -18,13 +19,22 @@ const FALLBACK = "Your host isn't answering. Check that its computer is on and d
 function coreMismatch(mismatch: HcCoreMismatch): string {
   switch (mismatch.kind) {
     case "core-too-old":
-      return `Your host's herdr-core is ${mismatch.version}, and Doriterm needs ${mismatch.need} or newer. Run doriface-host --install-hc on that computer.`;
+      return t(
+        "Your host's herdr-core is {version}, and Doriterm needs {need} or newer. Run doriface-host --install-hc on that computer.",
+        { version: mismatch.version, need: mismatch.need },
+      );
     case "core-older":
-      return `Your host's herdr-core is too old for Doriterm, which needs ${mismatch.need} or newer. Run doriface-host --install-hc on that computer.`;
+      return t(
+        "Your host's herdr-core is too old for Doriterm, which needs {need} or newer. Run doriface-host --install-hc on that computer.",
+        { need: mismatch.need },
+      );
     case "core-missing":
-      return `Your host's herdr-core is missing ${mismatch.methods.join(", ")}, which Doriterm needs. Run doriface-host --install-hc on that computer.`;
+      return t(
+        "Your host's herdr-core is missing {methods}, which Doriterm needs. Run doriface-host --install-hc on that computer.",
+        { methods: mismatch.methods.join(", ") },
+      );
     case "core-newer":
-      return "Your host's herdr-core is newer than this Doriterm understands. Update Doriterm.";
+      return t("Your host's herdr-core is newer than this Doriterm understands. Update Doriterm.");
   }
 }
 
@@ -35,10 +45,10 @@ export function hostFailure(error: Error): string {
     error instanceof LoopbackAddressError ||
     error instanceof LoopbackTokenError
   )
-    return error.message;
+    return t(error.message);
   if (error instanceof HcCoreMismatchError) return coreMismatch(error.mismatch);
   const code = "code" in error && typeof error.code === "number" ? error.code : undefined;
-  return (code === undefined ? undefined : BY_CODE[code]) ?? FALLBACK;
+  return t((code === undefined ? undefined : BY_CODE[code]) ?? FALLBACK);
 }
 
 /**

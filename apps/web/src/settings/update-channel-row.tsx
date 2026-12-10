@@ -1,33 +1,31 @@
-import { Button, SegmentedControl, SettingRow } from "@doriface/ui";
+import { Button, SegmentedControl, SettingRow, t, useT } from "@doriface/ui";
 import { useEffect, useState } from "react";
 import { hostLabel, WEB_ORIGINS } from "../config/origin.ts";
 import { openDesktopExternal } from "../desktop/bridge.ts";
 import type { DesktopUpdateStatus, UpdateChannel, UpdateSetting } from "../desktop/update-setting.ts";
 
-const CHANNELS = [
-  { value: "stable", label: "Stable" },
-  { value: "beta", label: "Beta" },
-] as const;
-
 /** One line per updater state, so a failed check, a stalled download and a build too old to update are each named. */
 export function statusLine(status: DesktopUpdateStatus | null): string {
-  if (status === null) return `Updates come from ${hostLabel(WEB_ORIGINS.getOrigin)}.`;
+  if (status === null) return t("Updates come from {host}.", { host: hostLabel(WEB_ORIGINS.getOrigin) });
   switch (status.state) {
     case "idle":
-      return "Doriterm checks for updates at launch and every four hours.";
+      return t("Doriterm checks for updates at launch and every four hours.");
     case "checking":
-      return "Checking for an update…";
+      return t("Checking for an update…");
     case "current":
-      return "Doriterm is up to date.";
+      return t("Doriterm is up to date.");
     case "downloading":
-      return `Downloading Doriterm ${status.version} (${status.percent}%).`;
+      return t("Downloading Doriterm {version} ({percent}%).", {
+        version: status.version,
+        percent: status.percent,
+      });
     case "manual":
-      return `Doriterm ${status.version} is available. Download the new installer to update.`;
+      return t("Doriterm {version} is available. Download the new installer to update.", { version: status.version });
     case "ready":
-      return `Doriterm ${status.version} is downloaded; restart to install it.`;
+      return t("Doriterm {version} is downloaded; restart to install it.", { version: status.version });
     case "failed":
-      if (status.reason === "check") return `The update check failed: ${status.message}`;
-      if (status.reason === "download") return `The update download failed: ${status.message}`;
+      if (status.reason === "check") return t("The update check failed: {message}", { message: status.message });
+      if (status.reason === "download") return t("The update download failed: {message}", { message: status.message });
       return status.message;
   }
 }
@@ -64,28 +62,34 @@ export function UpdateChannelRowView({
   readonly onCheck: () => void;
   readonly onDownload: (url: string) => void;
 }) {
+  const tr = useT();
   const busy = status?.state === "checking" || status?.state === "downloading";
+  const channels = [
+    { value: "stable", label: tr("Stable") },
+    { value: "beta", label: tr("Beta") },
+  ] as const;
   return (
     <SettingRow
-      title="Update channel"
+      id="setting-update-channel"
+      title={tr("Update channel")}
       description={statusLine(status)}
       control={
         <div className="flex items-center gap-2">
           {channel === null ? null : (
             <SegmentedControl<UpdateChannel>
-              label="Update channel"
-              options={CHANNELS}
+              label={tr("Update channel")}
+              options={channels}
               value={channel}
               onValueChange={onChannelChange}
             />
           )}
           {status?.state === "manual" ? (
             <Button variant="primary" onClick={() => onDownload(status.url)}>
-              Download update
+              {tr("Download update")}
             </Button>
           ) : null}
           <Button disabled={busy} onClick={onCheck}>
-            Check now
+            {tr("Check now")}
           </Button>
         </div>
       }

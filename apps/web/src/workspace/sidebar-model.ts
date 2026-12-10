@@ -1,5 +1,5 @@
 import type { Agent, AgentStatus, AvatarColor, Space } from "@doriface/ui";
-import { AVATAR_COLORS, STATUS_ORDER, statusRank } from "@doriface/ui";
+import { AVATAR_COLORS, STATUS_ORDER, statusRank, t } from "@doriface/ui";
 import type { AgentPlaces } from "./agent-places.ts";
 import { isAgentSession } from "./agent-kind.ts";
 import { agentTree, foldRows, withShape } from "./agent-tree.ts";
@@ -152,14 +152,16 @@ export function agentGroups(
   const pinned = all.filter((branch) => branch.pinned);
   const rest = all.filter((branch) => !branch.pinned);
   const head: AgentGroup[] =
-    pinned.length === 0 ? [] : [{ key: "pinned", title: "Pinned", compactBlocked: false, ...listed(pinned) }];
+    pinned.length === 0 ? [] : [{ key: "pinned", title: t("Pinned"), compactBlocked: false, ...listed(pinned) }];
   if (sort === "status") {
     return [
       ...head,
       ...STATUS_GROUPS.flatMap((group) => {
         const own = rest.filter((branch) => branch.section === group.key);
         const section = group.key === "offline" ? undefined : group.key;
-        return own.length === 0 ? [] : [{ ...group, compactBlocked: group.key === "blocked", ...listed(own, section) }];
+        return own.length === 0
+          ? []
+          : [{ ...group, title: t(group.title), compactBlocked: group.key === "blocked", ...listed(own, section) }];
       }),
     ];
   }

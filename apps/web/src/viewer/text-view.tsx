@@ -1,5 +1,5 @@
 import type { ViewerState } from "@doriface/protocol/panels";
-import { Spinner } from "@doriface/ui";
+import { getLocale, Spinner, useT } from "@doriface/ui";
 import { type ReactNode, Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { LazyCodeFile } from "../code/lazy.tsx";
 import { isMarkdown, type ReadImage } from "./markdown-links.ts";
@@ -15,9 +15,10 @@ const LazyMarkdownView = lazy(() => import("./markdown-view.tsx"));
 export const SPLIT_MIN_PX = 900;
 
 function Loading({ path }: { readonly path: string }) {
+  const t = useT();
   return (
     <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
-      <Spinner /> Opening {fileName(path)}…
+      <Spinner /> {t("Opening {name}…", { name: fileName(path) })}
     </p>
   );
 }
@@ -26,9 +27,13 @@ function Loading({ path }: { readonly path: string }) {
 export const lineOf = (state: ViewerState | null): number | undefined =>
   state?.scroll !== undefined && "line" in state.scroll ? state.scroll.line : undefined;
 
-const plural = (count: number, one: string): string => `${count.toLocaleString("en")} ${one}${count === 1 ? "" : "s"}`;
+const countLabel = (t: ReturnType<typeof useT>, count: number, one: string, many: string): string => {
+  const formatted = count.toLocaleString(getLocale());
+  return count === 1 ? t(one, { count: formatted }) : t(many, { count: formatted });
+};
 
 function TextFooter({ path, text, size }: { readonly path: string; readonly text: string; readonly size: number }) {
+  const t = useT();
   return (
     <ViewerFooter
       start={
@@ -36,7 +41,7 @@ function TextFooter({ path, text, size }: { readonly path: string; readonly text
           <span className="font-medium text-foreground">{languageOf(path)}</span>
           <span>UTF-8</span>
           <span>{lineEnding(text)}</span>
-          <span>{plural(lineCount(text), "line")}</span>
+          <span>{countLabel(t, lineCount(text), "{count} line", "{count} lines")}</span>
         </>
       }
       end={<span>{formatSize(size)}</span>}
@@ -45,22 +50,23 @@ function TextFooter({ path, text, size }: { readonly path: string; readonly text
 }
 
 function MarkdownFooter({ text }: { readonly text: string }) {
+  const t = useT();
   const facts = useMemo(() => markdownFacts(text), [text]);
   return (
     <ViewerFooter
       start={
         <>
           <span className="font-medium text-foreground">Markdown</span>
-          <span>{plural(facts.lines, "line")}</span>
-          <span>{plural(facts.words, "word")}</span>
+          <span>{countLabel(t, facts.lines, "{count} line", "{count} lines")}</span>
+          <span>{countLabel(t, facts.words, "{count} word", "{count} words")}</span>
         </>
       }
       end={
         <span>
           {[
-            plural(facts.headings, "heading"),
-            plural(facts.tables, "table"),
-            plural(facts.codeBlocks, "code block"),
+            countLabel(t, facts.headings, "{count} heading", "{count} headings"),
+            countLabel(t, facts.tables, "{count} table", "{count} tables"),
+            countLabel(t, facts.codeBlocks, "{count} code block", "{count} code blocks"),
           ].join(" · ")}
         </span>
       }

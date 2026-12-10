@@ -1,4 +1,4 @@
-import { Button } from "@doriface/ui";
+import { Button, useT } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { startOffscreenProbe } from "../perf/offscreen-probe.ts";
@@ -68,6 +68,7 @@ function startMainCanvasProbe(canvas: HTMLCanvasElement, onRate: (fps: number) =
  * sequentially without touching the workspace or dialling any host.
  */
 export function PerfRoute() {
+  const t = useT();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const mainCanvasRef = useRef<HTMLCanvasElement>(null);
   const workerHostRef = useRef<HTMLDivElement>(null);
@@ -216,29 +217,33 @@ export function PerfRoute() {
     >
       <header className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between gap-2">
-          <h1 className="text-lg font-semibold">Refresh-rate probe</h1>
+          <h1 className="text-lg font-semibold">{t("Refresh-rate probe")}</h1>
           <Button variant="ghost" size="sm" render={<Link to="/" />}>
-            Back to the app
+            {t("Back to the app")}
           </Button>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="secondary" size="sm" onClick={() => setRunId((id) => id + 1)}>
-            Run frame test
+            {t("Run frame test")}
           </Button>
-          <div role="status" aria-label="Frame test phase" className="font-mono text-xs text-muted-foreground">
-            {PHASE_LABEL[phase]}
+          <div role="status" aria-label={t("Frame test phase")} className="font-mono text-xs text-muted-foreground">
+            {t(PHASE_LABEL[phase])}
           </div>
         </div>
       </header>
 
       <InteractionTimingsPanel className={PANEL} />
 
-      <section role="group" aria-label="Scroll controller" className={PANEL}>
+      <section role="group" aria-label={t("Scroll controller")} className={PANEL}>
         <div className={ROW}>
-          <h2 className="text-sm font-medium">Scroll controller</h2>
-          <div role="status" aria-label="Scroll controller rate" className="flex flex-wrap gap-3 font-mono text-xs">
-            <span>Updates/s {controllerRate.perSecond}</span>
-            <span>Unique values/s {controllerRate.uniquePerSecond}</span>
+          <h2 className="text-sm font-medium">{t("Scroll controller")}</h2>
+          <div
+            role="status"
+            aria-label={t("Scroll controller rate")}
+            className="flex flex-wrap gap-3 font-mono text-xs"
+          >
+            <span>{t("Updates/s {rate}", { rate: controllerRate.perSecond })}</span>
+            <span>{t("Unique values/s {rate}", { rate: controllerRate.uniquePerSecond })}</span>
           </div>
         </div>
         <div className="relative h-[240px] w-full overflow-hidden rounded-md border border-border bg-surface">
@@ -246,28 +251,28 @@ export function PerfRoute() {
           <div style={scaledBoxStyle}>
             <div ref={scrollerRef} data-perf-scroller className="h-full w-full overflow-scroll">
               <div style={surfaceStyle}>
-                <div className="p-4 text-sm text-muted-foreground">Swipe or scroll in any direction</div>
+                <div className="p-4 text-sm text-muted-foreground">{t("Swipe or scroll in any direction")}</div>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      <section role="group" aria-label="Main thread canvas" className={PANEL}>
+      <section role="group" aria-label={t("Main thread canvas")} className={PANEL}>
         <div className={ROW}>
-          <h2 className="text-sm font-medium">Main thread canvas</h2>
-          <div role="status" aria-label="Main thread rate" className="font-mono text-xs">
-            Frames/s {mainFps}
+          <h2 className="text-sm font-medium">{t("Main thread canvas")}</h2>
+          <div role="status" aria-label={t("Main thread rate")} className="font-mono text-xs">
+            {t("Frames/s {fps}", { fps: mainFps })}
           </div>
         </div>
         <canvas ref={mainCanvasRef} width={CANVAS_W} height={CANVAS_H} className={`block ${CANVAS_BOX}`} />
       </section>
 
-      <section role="group" aria-label="Worker canvas" className={PANEL}>
+      <section role="group" aria-label={t("Worker canvas")} className={PANEL}>
         <div className={ROW}>
-          <h2 className="text-sm font-medium">Worker canvas</h2>
-          <div role="status" aria-label="Worker rate" className="font-mono text-xs">
-            {workerAvailable ? `Frames/s ${workerFps}` : "OffscreenCanvas is not available here"}
+          <h2 className="text-sm font-medium">{t("Worker canvas")}</h2>
+          <div role="status" aria-label={t("Worker rate")} className="font-mono text-xs">
+            {workerAvailable ? t("Frames/s {fps}", { fps: workerFps }) : t("OffscreenCanvas is not available here")}
           </div>
         </div>
         <div ref={workerHostRef} className={`overflow-hidden ${CANVAS_BOX}`} />
@@ -277,16 +282,16 @@ export function PerfRoute() {
 
       <footer className={`${PANEL} gap-3 text-xs text-muted-foreground`}>
         <div className="flex flex-col gap-1 font-mono">
-          <span>{`DPR ${dpr} · Screen ${screenSize}`}</span>
+          <span>{t("DPR {dpr} · Screen {screenSize}", { dpr, screenSize })}</span>
           <span className="break-all">{userAgent}</span>
         </div>
         <div className="flex items-center gap-3">
           <Button variant="primary" size="md" onClick={copyResults}>
-            Copy results
+            {t("Copy results")}
           </Button>
           {copyFeedback !== "idle" ? (
             <span className={copyFeedback === "copied" ? "text-foreground" : "text-destructive"}>
-              {copyFeedback === "copied" ? "Copied" : "Copy failed"}
+              {copyFeedback === "copied" ? t("Copied") : t("Copy failed")}
             </span>
           ) : null}
         </div>

@@ -1,6 +1,7 @@
 import { keepStorage } from "../storage/keep-storage.ts";
 import { base64urlEncode, closeCodeOf, PAIRING_TTL_MS } from "@doriface/crypto";
 import { JOINER_EXPECTS, MeshLines } from "@doriface/mesh/join";
+import { t } from "@doriface/ui";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { loadBrowserIdentity } from "../mesh/identity.ts";
 import { connectionStore } from "../connection/store.ts";
@@ -110,7 +111,7 @@ export function useBrowserJoin() {
         // A resume that failed in transit still needs its keys; a fresh join that never started a ceremony does not.
         if (join !== undefined && (resume === undefined || refused)) await abandonJoin(join.enrollment);
         if (run === generation.current)
-          setFailure(refused ? "Ask for a new invite" : error instanceof Error ? error.message : String(error));
+          setFailure(refused ? t("Ask for a new invite") : error instanceof Error ? error.message : String(error));
       } finally {
         join?.end();
         if (run === generation.current) {

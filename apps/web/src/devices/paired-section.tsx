@@ -1,4 +1,4 @@
-import { Badge, Button, Dialog } from "@doriface/ui";
+import { Badge, Button, Dialog, useT } from "@doriface/ui";
 import { Globe, Smartphone } from "lucide-react";
 import { useState } from "react";
 import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
@@ -19,23 +19,24 @@ export function PairedSection({
   readonly paired: ReturnType<typeof usePairedDevices>;
   readonly devices: ReturnType<typeof deviceRows>;
 }) {
+  const t = useT();
   const { view, note } = paired;
   const [shown, show] = useState<Shown | null>(null);
   const [open, setOpen] = useState(false);
   const listed = view.kind === "listed" ? view.devices : [];
   const why =
     view.kind === "unsupported"
-      ? "Paired phones and browsers are listed in the desktop app on the computer they were paired to."
+      ? t("Paired phones and browsers are listed in the desktop app on the computer they were paired to.")
       : view.kind === "asking"
-        ? "Asking this computer's host…"
+        ? t("Asking this computer's host…")
         : view.kind === "failed"
           ? view.reason
           : view.kind === "empty"
-            ? "No phone or browser is paired with this computer."
+            ? t("No phone or browser is paired with this computer.")
             : null;
   return (
     <div className="flex flex-col gap-2">
-      <Section title="Paired devices" count={devices.length}>
+      <Section title={t("Paired devices")} count={devices.length}>
         {why !== null ? (
           <li className="px-4 py-3 text-sm text-muted-foreground">{why}</li>
         ) : (
@@ -50,19 +51,19 @@ export function PairedSection({
                 detail={device.detail}
                 chip={
                   <Badge tone={DEVICE_STATE_TONE[device.state]} className={CHIP}>
-                    {DEVICE_STATE_LABEL[device.state]}
+                    {t(DEVICE_STATE_LABEL[device.state])}
                   </Badge>
                 }
                 action={
                   <Button
                     size="sm"
-                    aria-label={`Open ${device.name}`}
+                    aria-label={t("Open {name}", { name: device.name })}
                     onClick={() => {
                       show({ row: device, device: stored });
                       setOpen(true);
                     }}
                   >
-                    Open
+                    {t("Open")}
                   </Button>
                 }
               />
@@ -100,11 +101,12 @@ export function DeviceDialog({
   readonly onClose: () => void;
   readonly onRevoke: (device: DesktopPairedDevice) => void;
 }) {
-  const facts = shown === null ? [] : [shown.row.subline, shown.row.detail, DEVICE_STATE_LABEL[shown.row.state]];
+  const t = useT();
+  const facts = shown === null ? [] : [shown.row.subline, shown.row.detail, t(DEVICE_STATE_LABEL[shown.row.state])];
   return (
     <Dialog
       open={open && shown !== null}
-      title={shown?.row.name ?? "Device"}
+      title={shown?.row.name ?? t("Device")}
       description={facts.filter((fact) => fact !== "").join(" · ")}
       className="w-[min(28rem,calc(100%-2rem))]"
       onOpenChange={(next) => {
@@ -119,10 +121,10 @@ export function DeviceDialog({
               if (shown?.device) onRevoke(shown.device);
             }}
           >
-            Revoke…
+            {t("Revoke…")}
           </Button>
           <Button variant="primary" onClick={onClose}>
-            Done
+            {t("Done")}
           </Button>
         </>
       }

@@ -1,8 +1,9 @@
 import { checkName } from "@doriface/mesh";
-import { Button, Field, Input, Notice, Spinner } from "@doriface/ui";
+import { Button, Field, Input, Notice, Spinner, t, useT } from "@doriface/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type ConnectionState, useConnection } from "../connection/store.ts";
 import { docCallsOf, type DocCalls } from "../mesh/this-computer.ts";
+import { LocaleToggle } from "../pair/locale-toggle.tsx";
 import {
   approveViaConnectedHost,
   type ConnectedApprovalStage,
@@ -76,19 +77,19 @@ function isAbortError(error: unknown): boolean {
 function failureFromStatus(result: OAuthStatusResponse): { readonly title: string; readonly error: string } {
   if (result.status === "denied") {
     return {
-      title: "Authorization denied",
-      error: result.error ?? "The join request was denied on your machine. You can try again or deny access.",
+      title: t("Authorization denied"),
+      error: result.error ?? t("The join request was denied on your machine. You can try again or deny access."),
     };
   }
   if (result.status === "expired") {
     return {
-      title: "Authorization expired",
-      error: result.error ?? "The invite or confirmation code expired. Request a fresh invite and try again.",
+      title: t("Authorization expired"),
+      error: result.error ?? t("The invite or confirmation code expired. Request a fresh invite and try again."),
     };
   }
   return {
-    title: "Authorization failed",
-    error: result.error ?? "Could not finish authorizing this device. Try again.",
+    title: t("Authorization failed"),
+    error: result.error ?? t("Could not finish authorizing this device. Try again."),
   };
 }
 
@@ -137,7 +138,7 @@ export function useOAuthAuthorize({
         if (abort.signal.aborted || isAbortError(error)) return;
         setPhase({
           kind: "invalid",
-          error: error instanceof Error ? error.message : "Could not validate this authorization request.",
+          error: error instanceof Error ? error.message : t("Could not validate this authorization request."),
         });
       }
     })();
@@ -180,10 +181,10 @@ export function useOAuthAuthorize({
 
   const deviceNameError =
     deviceName === ""
-      ? "Enter a device name."
+      ? t("Enter a device name.")
       : checkName(deviceName)
         ? undefined
-        : "Use 1-32 lowercase letters, digits, dots, underscores, or hyphens.";
+        : t("Use 1-32 lowercase letters, digits, dots, underscores, or hyphens.");
 
   const approveConnected = useCallback(async (): Promise<void> => {
     const current = phaseRef.current;
@@ -211,7 +212,7 @@ export function useOAuthAuthorize({
       setPhase({
         kind: "failed",
         info: current.info,
-        title: "Authorization failed",
+        title: t("Authorization failed"),
         error: error instanceof Error ? error.message : String(error),
       });
     }
@@ -337,7 +338,7 @@ export function useOAuthAuthorize({
       setPhase({
         kind: "failed",
         info: current.info,
-        title: "Could not deny authorization",
+        title: t("Could not deny authorization"),
         error: error instanceof Error ? error.message : String(error),
       });
     }
@@ -373,192 +374,236 @@ export function useOAuthAuthorize({
 }
 
 function RequestHeader({ info }: { readonly info: OAuthAuthorizeInfo }) {
+  const translate = useT();
   return (
     <header className="flex flex-col gap-1.5">
-      <h1 className="text-2xl font-semibold text-balance text-foreground">{`Authorize ${info.clientName}`}</h1>
-      <p className="text-sm text-muted-foreground">{`Redirects back to ${redirectTargetLabel(info.redirectUri)}`}</p>
+      <h1 className="text-2xl font-semibold text-balance text-foreground">
+        {translate("Authorize {client}", { client: info.clientName })}
+      </h1>
+      <p className="text-sm text-muted-foreground">
+        {translate("Redirects back to {target}", { target: redirectTargetLabel(info.redirectUri) })}
+      </p>
     </header>
   );
 }
 
 function PermissionSummary() {
+  const translate = useT();
   return (
-    <section aria-label="Permissions" className="rounded-lg border border-border bg-raised p-4">
-      <p className="max-w-measure text-prose text-foreground">{PERMISSION_SUMMARY}</p>
+    <section aria-label={translate("Permissions")} className="rounded-lg border border-border bg-raised p-4">
+      <p className="max-w-measure text-prose text-foreground">{translate(PERMISSION_SUMMARY)}</p>
     </section>
   );
 }
 
 export function OAuthAuthorizeView({ controller }: { readonly controller: OAuthAuthorizeController }) {
+  const translate = useT();
   const { phase, paired, deviceName, deviceNameError, inviteText, inviteError, dialing, actionError } = controller;
 
   if (phase.kind === "loading") {
     return (
-      <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col items-center justify-center gap-3 px-4 py-10 md:px-6">
-        <Spinner />
-        <p className="text-base text-muted-foreground">Checking authorization request…</p>
-      </main>
+      <>
+        <LocaleToggle />
+        <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col items-center justify-center gap-3 px-4 py-10 md:px-6">
+          <Spinner />
+          <p className="text-base text-muted-foreground">{translate("Checking authorization request…")}</p>
+        </main>
+      </>
     );
   }
 
   if (phase.kind === "invalid") {
     return (
-      <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-4 py-10 md:px-6">
-        <h1 className="text-2xl font-semibold text-balance text-foreground">Authorization request invalid</h1>
-        <Notice tone="error" title="Cannot authorize this request">
-          {phase.error}
-        </Notice>
-      </main>
+      <>
+        <LocaleToggle />
+        <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-4 py-10 md:px-6">
+          <h1 className="text-2xl font-semibold text-balance text-foreground">
+            {translate("Authorization request invalid")}
+          </h1>
+          <Notice tone="error" title={translate("Cannot authorize this request")}>
+            {phase.error}
+          </Notice>
+        </main>
+      </>
     );
   }
 
   if (phase.kind === "denying" || phase.kind === "redirecting") {
     return (
-      <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col items-center justify-center gap-3 px-4 py-10 md:px-6">
-        <Spinner />
-        <p className="text-base text-muted-foreground">
-          {phase.kind === "denying"
-            ? "Cancelling authorization…"
-            : `Returning to ${redirectTargetLabel(phase.info.redirectUri)}…`}
-        </p>
-      </main>
+      <>
+        <LocaleToggle />
+        <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col items-center justify-center gap-3 px-4 py-10 md:px-6">
+          <Spinner />
+          <p className="text-base text-muted-foreground">
+            {phase.kind === "denying"
+              ? translate("Cancelling authorization…")
+              : translate("Returning to {target}…", { target: redirectTargetLabel(phase.info.redirectUri) })}
+          </p>
+        </main>
+      </>
     );
   }
 
   if (phase.kind === "approving") {
     return (
-      <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-4 py-10 md:px-6">
-        <RequestHeader info={phase.info} />
-        <div className="flex items-center gap-3 rounded-lg border border-border bg-raised p-4">
-          <Spinner />
-          <p className="text-prose text-foreground">{STAGE_LABEL[phase.stage]}</p>
-        </div>
-        <Button variant="ghost" size="lg" onClick={() => void controller.deny()}>
-          Deny
-        </Button>
-      </main>
+      <>
+        <LocaleToggle />
+        <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-4 py-10 md:px-6">
+          <RequestHeader info={phase.info} />
+          <div className="flex items-center gap-3 rounded-lg border border-border bg-raised p-4">
+            <Spinner />
+            <p className="text-prose text-foreground">{translate(STAGE_LABEL[phase.stage])}</p>
+          </div>
+          <Button variant="ghost" size="lg" onClick={() => void controller.deny()}>
+            {translate("Deny")}
+          </Button>
+        </main>
+      </>
     );
   }
 
   if (phase.kind === "confirming") {
     const { dial, confirmed, confirmingCode } = phase;
-    const where = dial.inviter !== "" ? dial.inviter : "Doriterm Desktop";
+    const where = dial.inviter !== "" ? dial.inviter : translate("Doriterm Desktop");
     return (
-      <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-4 py-10 md:px-6">
-        <RequestHeader info={phase.info} />
-        <p
-          aria-label="Join code"
-          className="rounded-lg bg-raised py-5 text-center font-mono text-4xl font-semibold tracking-widest text-foreground tabular-nums"
-        >
-          {dial.code}
-        </p>
-        <p className="max-w-measure text-base text-muted-foreground">
-          {`Verify this 6-digit code matches the popup on ${where}, then click Approve in Doriterm Desktop.`}
-        </p>
-        {actionError === undefined ? null : (
-          <Notice tone="error" title="Could not confirm code">
-            {actionError}
-          </Notice>
-        )}
-        {confirmed ? (
-          <div className="flex items-center gap-3 rounded-lg border border-border bg-raised p-4">
-            <Spinner />
-            <p className="text-prose text-muted-foreground">Waiting for approval in Doriterm Desktop…</p>
-          </div>
-        ) : (
-          <Button variant="primary" size="lg" loading={confirmingCode} onClick={() => void controller.confirmCode()}>
-            Code matches
+      <>
+        <LocaleToggle />
+        <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-4 py-10 md:px-6">
+          <RequestHeader info={phase.info} />
+          <p
+            aria-label={translate("Join code")}
+            className="rounded-lg bg-raised py-5 text-center font-mono text-4xl font-semibold tracking-widest text-foreground tabular-nums"
+          >
+            {dial.code}
+          </p>
+          <p className="max-w-measure text-base text-muted-foreground">
+            {translate(
+              "Verify this 6-digit code matches the popup on {where}, then click Approve in Doriterm Desktop.",
+              {
+                where,
+              },
+            )}
+          </p>
+          {actionError === undefined ? null : (
+            <Notice tone="error" title={translate("Could not confirm code")}>
+              {actionError}
+            </Notice>
+          )}
+          {confirmed ? (
+            <div className="flex items-center gap-3 rounded-lg border border-border bg-raised p-4">
+              <Spinner />
+              <p className="text-prose text-muted-foreground">
+                {translate("Waiting for approval in Doriterm Desktop…")}
+              </p>
+            </div>
+          ) : (
+            <Button variant="primary" size="lg" loading={confirmingCode} onClick={() => void controller.confirmCode()}>
+              {translate("Code matches")}
+            </Button>
+          )}
+          <Button variant="ghost" size="lg" onClick={() => void controller.deny()}>
+            {translate("Deny")}
           </Button>
-        )}
-        <Button variant="ghost" size="lg" onClick={() => void controller.deny()}>
-          Deny
-        </Button>
-      </main>
+        </main>
+      </>
     );
   }
 
   if (phase.kind === "failed") {
     return (
-      <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-4 py-10 md:px-6">
-        <RequestHeader info={phase.info} />
-        <Notice tone="error" title={phase.title}>
-          {phase.error}
-        </Notice>
-        <div className="flex flex-col gap-2">
-          <Button variant="primary" size="lg" onClick={controller.retry}>
-            Try again
-          </Button>
-          <Button variant="ghost" size="lg" onClick={() => void controller.deny()}>
-            Deny
-          </Button>
-        </div>
-      </main>
+      <>
+        <LocaleToggle />
+        <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-4 py-10 md:px-6">
+          <RequestHeader info={phase.info} />
+          <Notice tone="error" title={phase.title}>
+            {phase.error}
+          </Notice>
+          <div className="flex flex-col gap-2">
+            <Button variant="primary" size="lg" onClick={controller.retry}>
+              {translate("Try again")}
+            </Button>
+            <Button variant="ghost" size="lg" onClick={() => void controller.deny()}>
+              {translate("Deny")}
+            </Button>
+          </div>
+        </main>
+      </>
     );
   }
 
   const nameValid = deviceNameError === undefined;
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-4 py-10 md:px-6">
-      <RequestHeader info={phase.info} />
-      <PermissionSummary />
-      <form
-        className="flex flex-col gap-5"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void (paired ? controller.approveConnected() : controller.submitInvite());
-        }}
-      >
-        <Field label="Device name" htmlFor="oauth-device-name" hint={DEVICE_NAME_HINT} error={deviceNameError}>
-          <Input
-            id="oauth-device-name"
-            className="min-h-11"
-            value={deviceName}
-            maxLength={32}
-            autoComplete="off"
-            spellCheck={false}
-            onValueChange={controller.setDeviceName}
-          />
-        </Field>
-        {paired ? null : (
+    <>
+      <LocaleToggle />
+      <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-4 py-10 md:px-6">
+        <RequestHeader info={phase.info} />
+        <PermissionSummary />
+        <form
+          className="flex flex-col gap-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void (paired ? controller.approveConnected() : controller.submitInvite());
+          }}
+        >
           <Field
-            label="Mesh invite link or 8-character code"
-            htmlFor="oauth-invite"
-            hint="In Doriterm Desktop, open Connect a device → Phone or browser to copy the link, or run doriface-host mesh pair."
-            error={inviteError}
+            label={translate("Device name")}
+            htmlFor="oauth-device-name"
+            hint={translate(DEVICE_NAME_HINT)}
+            error={deviceNameError}
           >
             <Input
-              id="oauth-invite"
+              id="oauth-device-name"
               className="min-h-11"
-              placeholder="Paste invite link or 8-character code"
-              value={inviteText}
+              value={deviceName}
+              maxLength={32}
               autoComplete="off"
               spellCheck={false}
-              onValueChange={controller.setInviteText}
+              onValueChange={controller.setDeviceName}
             />
           </Field>
-        )}
-        {actionError === undefined ? null : (
-          <Notice tone="error" title="Could not start authorization">
-            {actionError}
-          </Notice>
-        )}
-        <div className="flex flex-col gap-2">
-          <Button
-            type="submit"
-            variant="primary"
-            size="lg"
-            loading={dialing}
-            disabled={!nameValid || (!paired && inviteText.trim() === "")}
-          >
-            {paired ? "Approve" : "Continue"}
-          </Button>
-          <Button type="button" variant="ghost" size="lg" disabled={dialing} onClick={() => void controller.deny()}>
-            Deny
-          </Button>
-        </div>
-      </form>
-    </main>
+          {paired ? null : (
+            <Field
+              label={translate("Mesh invite link or 8-character code")}
+              htmlFor="oauth-invite"
+              hint={translate(
+                "In Doriterm Desktop, open Connect a device → Phone or browser to copy the link, or run doriface-host mesh pair.",
+              )}
+              error={inviteError}
+            >
+              <Input
+                id="oauth-invite"
+                className="min-h-11"
+                placeholder={translate("Paste invite link or 8-character code")}
+                value={inviteText}
+                autoComplete="off"
+                spellCheck={false}
+                onValueChange={controller.setInviteText}
+              />
+            </Field>
+          )}
+          {actionError === undefined ? null : (
+            <Notice tone="error" title={translate("Could not start authorization")}>
+              {actionError}
+            </Notice>
+          )}
+          <div className="flex flex-col gap-2">
+            <Button
+              type="submit"
+              variant="primary"
+              size="lg"
+              loading={dialing}
+              disabled={!nameValid || (!paired && inviteText.trim() === "")}
+            >
+              {paired ? translate("Approve") : translate("Continue")}
+            </Button>
+            <Button type="button" variant="ghost" size="lg" disabled={dialing} onClick={() => void controller.deny()}>
+              {translate("Deny")}
+            </Button>
+          </div>
+        </form>
+      </main>
+    </>
   );
 }
 

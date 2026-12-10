@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +21,12 @@ interface DistHarness {
   readonly publicKey: string;
   readonly version: string;
   readonly coreVersion: string;
+}
+
+function extractInlineScriptHash(html: string): string {
+  const match = /<script>([\s\S]*?)<\/script>/.exec(html);
+  if (match?.[1] === undefined) throw new Error("expected inline copy script in /get");
+  return `sha256-${createHash("sha256").update(match[1]).digest("base64")}`;
 }
 
 const active: DistHarness[] = [];
@@ -279,11 +285,16 @@ describe("selfhost distribution and download stats", () => {
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
       expect(response.headers.get("cache-control")).toBe("no-cache");
+      expect(response.headers.get("vary")).toBe("Accept-Language");
       expect(response.headers.get("x-content-type-options")).toBe("nosniff");
       expect(response.headers.get("x-frame-options")).toBe("DENY");
       expect(response.headers.get("content-security-policy")).toContain("script-src 'sha256-");
       // oxlint-disable-next-line no-await-in-loop -- read body sequentially
       const html = await response.text();
+      expect(html).toContain('<html lang="en">');
+      expect(html).toContain('href="/get?lang=zh"');
+      expect(html).toContain(">中文</a>");
+      expect(html).toContain('data-copied="Copied"');
       expect(html).toContain(`v${version}`);
       expect(html).toContain("curl -fsSL https://dori.ninehills.tech | sh");
       expect(html).toContain("curl -fsSL https://dori.ninehills.tech/install.sh | sh");
@@ -325,7 +336,67 @@ describe("selfhost distribution and download stats", () => {
     const headResp = await fetch(`${running.url}/get`, { method: "HEAD" });
     expect(headResp.status).toBe(200);
     expect(headResp.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(headResp.headers.get("vary")).toBe("Accept-Language");
     expect(await headResp.text()).toBe("");
+  });
+
+  test("serves bilingual /get honoring ?lang, Cookie, Accept-Language, Vary, and CSP script hash", async () => {
+    const { running, version } = createDistHarness();
+
+    // ?lang=zh renders Chinese even with Accept-Language: en-US.
+    const zhQueryResp = await fetch(`${running.url}/get?lang=zh`, {
+      headers: { "Accept-Language": "en-US,en;q=0.9" },
+    });
+    expect(zhQueryResp.status).toBe(200);
+    expect(zhQueryResp.headers.get("vary")).toBe("Accept-Language");
+    const zhCsp = zhQueryResp.headers.get("content-security-policy") ?? "";
+    const zhHtml = await zhQueryResp.text();
+    expect(zhCsp).toContain(`script-src '${extractInlineScriptHash(zhHtml)}'`);
+    expect(zhHtml).toContain('<html lang="zh-CN">');
+    expect(zhHtml).toContain(`<title>安装 Doriterm v${version}</title>`);
+    expect(zhHtml).toContain('href="/get?lang=en"');
+    expect(zhHtml).toContain(">English</a>");
+    expect(zhHtml).toContain("一键 CLI 安装（Linux 与 macOS）");
+    expect(zhHtml).toContain("加入现有集群");
+    expect(zhHtml).toContain(`桌面客户端 (v${version})`);
+    expect(zhHtml).toContain(`CLI / 宿主二进制文件 (v${version})`);
+    expect(zhHtml).toContain("校验和与签名");
+    expect(zhHtml).toContain('data-copied="已复制">复制</button>');
+    expect(zhHtml).toContain('<span class="badge local">自托管源</span>');
+    expect(zhHtml).toContain('<span class="badge fallback">GitHub Releases</span>');
+    expect(zhHtml).toContain(">打开网页版 &rarr;</a>");
+    expect(zhHtml).toContain(">隐私</a>");
+    expect(zhHtml).toContain(">遥测</a>");
+
+    // Accept-Language: zh-CN,zh;q=0.9 serves Chinese when no ?lang or cookie is provided.
+    const acceptZhResp = await fetch(`${running.url}/get`, {
+      headers: { "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8" },
+    });
+    expect(acceptZhResp.status).toBe(200);
+    expect(acceptZhResp.headers.get("vary")).toBe("Accept-Language");
+    const acceptZhHtml = await acceptZhResp.text();
+    expect(acceptZhHtml).toContain('<html lang="zh-CN">');
+    expect(acceptZhHtml).toContain("安装 Doriterm");
+
+    // Cookie overrides Accept-Language, and ?lang=en overrides both Cookie and Accept-Language.
+    const cookieZhResp = await fetch(`${running.url}/get`, {
+      headers: { Cookie: "doriterm-lang=zh-CN", "Accept-Language": "en-US,en;q=0.9" },
+    });
+    expect(await cookieZhResp.text()).toContain('<html lang="zh-CN">');
+
+    const enQueryResp = await fetch(`${running.url}/get?lang=en`, {
+      headers: { Cookie: "doriterm-lang=zh-CN", "Accept-Language": "zh-CN,zh;q=0.9" },
+    });
+    expect(enQueryResp.status).toBe(200);
+    expect(enQueryResp.headers.get("vary")).toBe("Accept-Language");
+    const enCsp = enQueryResp.headers.get("content-security-policy") ?? "";
+    const enHtml = await enQueryResp.text();
+    expect(enCsp).toContain(`script-src '${extractInlineScriptHash(enHtml)}'`);
+    expect(enCsp).toBe(zhCsp);
+    expect(enHtml).toContain('<html lang="en">');
+    expect(enHtml).toContain(`<title>Install Doriterm v${version}</title>`);
+    expect(enHtml).toContain('href="/get?lang=zh"');
+    expect(enHtml).toContain(">中文</a>");
   });
 
   test("stages Desktop installers and feeds from --desktop-dir into signed releases", async () => {

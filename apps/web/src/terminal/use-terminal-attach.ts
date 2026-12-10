@@ -1,5 +1,5 @@
 import type { HcConnection, TerminalStream } from "@doriface/client";
-import { useToastManager } from "@doriface/ui";
+import { t, useToastManager } from "@doriface/ui";
 import type { WTerm } from "@wterm/react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { terminalConfigStore } from "../ghostty/config-store.ts";
@@ -156,7 +156,12 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
   // A restarted program keeps its terminal, so the note stays with it (unsent-notice.ts); an ended one has no terminal
   // left to say it beside, so a toast says it.
   const reportUnsent = (why: Unsent): void => {
-    const title = why === null ? "Typed input was not sent" : `Typed input was not sent because the program ${why}`;
+    const title =
+      why === null
+        ? t("Typed input was not sent")
+        : why === "restarted"
+          ? t("Typed input was not sent because the program restarted")
+          : t("Typed input was not sent because the program ended");
     if (why === "restarted") unsentInput.note(address, title);
     else toasts.add({ type: "warning", title });
   };

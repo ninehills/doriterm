@@ -1,4 +1,4 @@
-import type { WorkspaceTab } from "@doriface/ui";
+import { useT, type WorkspaceTab } from "@doriface/ui";
 import { type ReactNode, useState } from "react";
 import { trackFeatureUsed } from "../telemetry/track.ts";
 import { RenameDialog } from "./rename-dialog.tsx";
@@ -23,6 +23,7 @@ export function useTabRename(
   renameTerminal: (address: string, name: string) => Promise<void>,
   labelOf: (address: string) => string,
 ): { readonly open: (key: string) => void; readonly dialog: ReactNode } {
+  const t = useT();
   const [renaming, setRenaming] = useState<Renaming | null>(null);
   const { renameTab } = layout;
   const soleOf = (key: string): string | null => {
@@ -51,10 +52,19 @@ export function useTabRename(
   const value = sole === null ? renamed.name : labelOf(sole) || renamed.name;
   const shownTitle = tabs.find((tab) => tab.id === renamed.key)?.title ?? "";
   // A number alone names nothing, so it reads "tab 2"; an agent's title (#1541) or a name reads as itself.
-  const title = renamed.name !== "" ? renamed.name : /^\d*$/.test(shownTitle) ? `tab ${shownTitle}`.trim() : shownTitle;
+  const title =
+    renamed.name !== ""
+      ? renamed.name
+      : /^\d*$/.test(shownTitle)
+        ? shownTitle === ""
+          ? t("tab")
+          : t("tab {number}", { number: shownTitle })
+        : shownTitle;
   // A tab not in any document yet is no machine's to wait for: its press still says why it was not saved.
   const refused =
-    renamed.transient || renamed.readOnly === null ? null : `The layout cannot take changes now: ${renamed.readOnly}`;
+    renamed.transient || renamed.readOnly === null
+      ? null
+      : t("The layout cannot take changes now: {reason}", { reason: renamed.readOnly });
   return {
     open,
     dialog: (
@@ -65,7 +75,9 @@ export function useTabRename(
         busy={renaming.busy}
         error={renaming.error}
         refused={refused}
-        description="Every device shows the new name. Leave it empty to call the tab by its agent, or by its number, again."
+        description={t(
+          "Every device shows the new name. Leave it empty to call the tab by its agent, or by its number, again.",
+        )}
         onRename={(name) => submit(renaming.key, name)}
         onCancel={() => setRenaming(null)}
       />

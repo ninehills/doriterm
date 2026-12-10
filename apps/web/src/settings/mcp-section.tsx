@@ -1,4 +1,4 @@
-import { Button, Dialog, McpClientRow, SettingRow, Switch, cn } from "@doriface/ui";
+import { Button, Dialog, McpClientRow, SettingRow, Switch, cn, useT } from "@doriface/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { desktopDevices } from "../desktop/device-bridge.ts";
 import { desktopMcp, type DesktopMcpAnswer, type DesktopMcpClient } from "../desktop/mcp-bridge.ts";
@@ -22,34 +22,37 @@ export interface McpClientsProps {
 
 /** The section as it reads for one state; the state comes from the host, and every act is a callback. */
 export function McpClients({ view, busy, note, onSwitch, onConnect, onDisconnect }: McpClientsProps) {
+  const tr = useT();
   const connect =
     onConnect === null ? null : (
       <Button variant="primary" onClick={onConnect}>
-        Connect an MCP client
+        {tr("Connect an MCP client")}
       </Button>
     );
   return (
     <>
       {view.kind === "unavailable" || view.kind === "asking" ? (
         <SettingRow
+          id="setting-local-mcp"
           inline
-          title="MCP clients"
-          description={DESCRIPTION}
-          disabledReason={view.kind === "asking" ? "Asking this computer's host…" : view.reason}
+          title={tr("MCP clients")}
+          description={tr(DESCRIPTION)}
+          disabledReason={view.kind === "asking" ? tr("Asking this computer's host…") : view.reason}
           // Controlled here too: the same switch becomes the live one once the host answers, and one that started
           // uncontrolled would keep showing off.
           control={(reason) => (
-            <Switch aria-label="MCP clients on this computer" checked={false} disabled {...reason} />
+            <Switch aria-label={tr("MCP clients on this computer")} checked={false} disabled {...reason} />
           )}
         />
       ) : (
         <SettingRow
+          id="setting-local-mcp"
           inline
-          title="MCP clients"
-          description={DESCRIPTION}
+          title={tr("MCP clients")}
+          description={tr(DESCRIPTION)}
           control={
             <Switch
-              aria-label="MCP clients on this computer"
+              aria-label={tr("MCP clients on this computer")}
               checked={view.kind === "on"}
               disabled={busy}
               onCheckedChange={onSwitch}
@@ -61,7 +64,7 @@ export function McpClients({ view, busy, note, onSwitch, onConnect, onDisconnect
         <>
           <div data-list-row className={cn(listRowClass, "flex-wrap justify-between")}>
             <h3 className="text-base text-foreground">
-              {view.clients.length === 0 ? "No MCP client is connected to this computer." : "Connected clients"}
+              {view.clients.length === 0 ? tr("No MCP client is connected to this computer.") : tr("Connected clients")}
             </h3>
             {connect}
           </div>
@@ -70,11 +73,11 @@ export function McpClients({ view, busy, note, onSwitch, onConnect, onDisconnect
               // One device may hold several sessions, so the id alone does not name a row.
               key={`${client.id}-${index}`}
               name={clientName(client)}
-              connected="Connected now"
+              connected={tr("Connected now")}
               onDisconnect={() => onDisconnect(client)}
               details={
                 <p>
-                  Device ID <code className="font-mono text-foreground">{client.id}</code>
+                  {tr("Device ID")} <code className="font-mono text-foreground">{client.id}</code>
                 </p>
               }
             />
@@ -95,6 +98,7 @@ export function McpClients({ view, busy, note, onSwitch, onConnect, onDisconnect
  * nothing unless this app runs on its own host: the shell relays every answer from the running doriface-host.
  */
 export function McpSection() {
+  const tr = useT();
   const mcp = useMemo(() => desktopMcp(), []);
   const devices = useMemo(() => desktopDevices(), []);
   const pair = useMemo(() => desktopPairOffer(), []);
@@ -133,9 +137,9 @@ export function McpSection() {
       const revoked = await devices.revoke(client.id);
       setNote(
         revoked.state === "revoked"
-          ? `${revoked.device.name} can no longer reach this computer.`
+          ? tr("{name} can no longer reach this computer.", { name: revoked.device.name })
           : revoked.state === "not-found"
-            ? "That client is not a device paired here. Remove a mesh member under Mesh."
+            ? tr("That client is not a device paired here. Remove a mesh member under Machines.")
             : revoked.reason,
       );
     } catch (error) {
@@ -161,7 +165,7 @@ export function McpSection() {
       <Dialog
         open={turningOff}
         alert
-        title="Turn MCP off on this computer?"
+        title={tr("Turn MCP off on this computer?")}
         description={turnOffLine(view.kind === "on" ? view.clients.length : 0)}
         className="w-[min(28rem,calc(100%-2rem))]"
         onOpenChange={(next) => {
@@ -170,7 +174,7 @@ export function McpSection() {
         actions={
           <>
             <Button variant="ghost" onClick={() => setTurningOff(false)}>
-              Cancel
+              {tr("Cancel")}
             </Button>
             <Button
               variant="primary"
@@ -179,7 +183,7 @@ export function McpSection() {
                 void ask("off");
               }}
             >
-              Turn MCP off
+              {tr("Turn MCP off")}
             </Button>
           </>
         }
@@ -187,8 +191,10 @@ export function McpSection() {
       <Dialog
         open={disconnecting !== null}
         alert
-        title={`Disconnect ${disconnecting === null ? "this client" : clientName(disconnecting)}?`}
-        description="Its sessions close at once and it has to pair again."
+        title={tr("Disconnect {name}?", {
+          name: disconnecting === null ? tr("this client") : clientName(disconnecting),
+        })}
+        description={tr("Its sessions close at once and it has to pair again.")}
         className="w-[min(28rem,calc(100%-2rem))]"
         onOpenChange={(next) => {
           if (!next) setDisconnecting(null);
@@ -196,7 +202,7 @@ export function McpSection() {
         actions={
           <>
             <Button variant="ghost" onClick={() => setDisconnecting(null)}>
-              Cancel
+              {tr("Cancel")}
             </Button>
             <Button
               variant="destructive"
@@ -204,7 +210,7 @@ export function McpSection() {
                 if (disconnecting !== null) void disconnect(disconnecting);
               }}
             >
-              Disconnect
+              {tr("Disconnect")}
             </Button>
           </>
         }

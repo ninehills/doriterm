@@ -1,4 +1,4 @@
-import { Button, cn } from "@doriface/ui";
+import { Button, cn, t, useT } from "@doriface/ui";
 import { type KeyboardEvent, useEffect } from "react";
 import type { SettingHit } from "./setting-rows.ts";
 import { SectionHeader, SettingsCard, rowDetailClass, rowValueClass } from "./settings-layout.tsx";
@@ -25,13 +25,14 @@ export function SettingHits(props: {
   readonly onOpen: (hit: SettingHit) => void;
   readonly onLeave: () => void;
 }) {
+  const tr = useT();
   return (
-    <section aria-label="Matching settings" data-setting-hits className="flex flex-col">
-      <SectionHeader title="Matching settings" />
+    <section aria-label={tr("Matching settings")} data-setting-hits className="flex flex-col">
+      <SectionHeader title={tr("Matching settings")} />
       <SettingsCard>
         <ul className="flex flex-col">
           {props.hits.map((hit) => (
-            <li key={`${hit.section}:${hit.title}`} className="border-b border-border last:border-b-0">
+            <li key={`${hit.section}:${hit.anchor}:${hit.title}`} className="border-b border-border last:border-b-0">
               <Button
                 variant="ghost"
                 onClick={() => props.onOpen(hit)}
@@ -41,14 +42,14 @@ export function SettingHits(props: {
               >
                 <span className="flex w-full items-baseline justify-between gap-3">
                   <span className="text-(length:--settings-row-title) leading-[1.375rem] text-foreground">
-                    {hit.title}
+                    {tr(hit.title)}
                   </span>
                   <span data-row-value className={cn("shrink-0", rowValueClass)}>
-                    {sectionLabel(hit)}
+                    {tr(sectionLabel(hit))}
                   </span>
                 </span>
                 <span data-row-detail className={cn("line-clamp-1 font-normal", rowDetailClass)}>
-                  {hit.detail}
+                  {tr(hit.detail)}
                 </span>
               </Button>
             </li>
@@ -62,20 +63,40 @@ export function SettingHits(props: {
 /** Outside the list of matches, whose own buttons read the same titles. */
 const drawn = (element: Element): boolean => element.closest("[data-setting-hits]") === null;
 
-/** The drawn row a hit names: by its title's id, else the setting row (or the one control) whose title reads it. */
-function findRow(body: Element, hit: SettingHit): HTMLElement | undefined {
-  if (hit.anchor !== undefined) {
-    const title = body.querySelector(`[id="${CSS.escape(hit.anchor)}"]`);
-    if (title instanceof HTMLElement) return title.closest<HTMLElement>("[data-setting-row]") ?? title;
+/** The drawn row a hit names: primarily by its stable anchor id, with text fallback only when no anchor matches. */
+export function findRow(body: Element, hit: SettingHit): HTMLElement | undefined {
+  if (hit.anchor !== "") {
+    const anchored = body.querySelector(`[id="${CSS.escape(hit.anchor)}"]`);
+    if (anchored instanceof HTMLElement && drawn(anchored)) {
+      return (
+        anchored.closest<HTMLElement>("[data-setting-row]") ??
+        anchored.closest<HTMLElement>("[data-list-row]") ??
+        anchored
+      );
+    }
   }
+  const titles = new Set([hit.title, t(hit.title)]);
   const rows = [...body.querySelectorAll<HTMLElement>("[data-setting-row]")].filter(drawn);
-  const row = rows.find((each) => each.querySelector("p")?.textContent?.trim() === hit.title);
+  const row = rows.find((each) => titles.has(each.querySelector("p")?.textContent?.trim() ?? ""));
   if (row !== undefined) return row;
   const controls = [...body.querySelectorAll<HTMLElement>("button, a")].filter(drawn);
-  return controls.find((each) => each.textContent?.trim().startsWith(hit.title));
+  return controls.find((each) => {
+    const text = each.textContent?.trim() ?? "";
+    return [...titles].some((title) => text.startsWith(title));
+  });
+}
+
+function expandContainingDetails(element: HTMLElement): void {
+  if (element instanceof HTMLDetailsElement) element.open = true;
+  let parent = element.parentElement;
+  while (parent !== null) {
+    if (parent instanceof HTMLDetailsElement) parent.open = true;
+    parent = parent.parentElement;
+  }
 }
 
 function land(row: HTMLElement): void {
+  expandContainingDetails(row);
   row.scrollIntoView({ block: "center" });
   row.setAttribute("data-setting-landed", "");
   // The row's own control (SettingRow's control slot): its pressed or checked choice when it has one, else its first

@@ -1,4 +1,5 @@
 import type { DirectTransport } from "@doriface/protocol";
+import { t } from "@doriface/ui";
 import type { ConnectionPath, DirectKind } from "../connection/connect.ts";
 import type { DirectReason } from "../connection/direct-attempt.ts";
 import { directPathAvailable } from "../connection/direct-switch.ts";
@@ -21,27 +22,27 @@ const DIRECT_KIND_NAMES: Readonly<Record<DirectKind, string>> = {
 
 /** Human-readable direct endpoint class without exposing raw IP addresses. */
 export function directKindName(kind: DirectKind): string {
-  return DIRECT_KIND_NAMES[kind];
+  return t(DIRECT_KIND_NAMES[kind]);
 }
 
 /** Short transport label for a peer link (`Relay`, `Local`, `Direct (LAN)`, `Direct (Tailscale)`, `Direct (Public)`). */
 export function directTransportLabel(transport: DirectTransport): string {
-  if (transport === "relay") return "Relay";
-  if (transport === "local") return "Local";
-  return `Direct (${DIRECT_KIND_NAMES[transport]})`;
+  if (transport === "relay") return t("Relay");
+  if (transport === "local") return t("Local");
+  return t("Direct ({kind})", { kind: directKindName(transport) });
 }
 
 /** Single-word badge label for a session transport (`Local`, `Direct`, or `Relay`). */
 export function transportWord(path: ConnectionPath, directKind?: DirectKind): string {
-  if (path === "loopback" || (path === "direct" && directKind === "local")) return "Local";
-  return path === "direct" ? "Direct" : "Relay";
+  if (path === "loopback" || (path === "direct" && directKind === "local")) return t("Local");
+  return path === "direct" ? t("Direct") : t("Relay");
 }
 
 /** Concise transport label including direct subdivision (`Local`, `Direct (Tailscale)`, `Direct (LAN)`, `Relay`). */
 export function transportShortLabel(path: ConnectionPath, directKind?: DirectKind): string {
-  if (path === "loopback") return "Local";
-  if (path === "direct") return directKind === undefined ? "Direct" : directTransportLabel(directKind);
-  return "Relay";
+  if (path === "loopback") return t("Local");
+  if (path === "direct") return directKind === undefined ? t("Direct") : directTransportLabel(directKind);
+  return t("Relay");
 }
 
 /** Formats a measured RTT in ms without ever showing 0 ms. */
@@ -62,9 +63,9 @@ export function sessionPathWord(
   directPath: boolean = directPathAvailable(),
   directKind?: DirectKind,
 ): string {
-  if (path === "loopback") return "Local";
-  if (directPath && path === "direct") return directKind === "local" ? "Local" : "Direct";
-  return "Relay";
+  if (path === "loopback") return t("Local");
+  if (directPath && path === "direct") return directKind === "local" ? t("Local") : t("Direct");
+  return t("Relay");
 }
 
 /**
@@ -77,15 +78,15 @@ export function sessionPathLabel(
   directPath: boolean = directPathAvailable(),
   directKind?: DirectKind,
 ): string {
-  if (!directPath) return path === "loopback" ? "On this computer" : "Through the relay";
+  if (!directPath) return path === "loopback" ? t("On this computer") : t("Through the relay");
   switch (path) {
     case "direct":
       return directKind === undefined
-        ? "Direct to this host on this network"
-        : `${directTransportLabel(directKind)} to this host`;
+        ? t("Direct to this host on this network")
+        : t("{transport} to this host", { transport: directTransportLabel(directKind) });
     case "loopback":
-      return "On this computer";
+      return t("On this computer");
     case "relay":
-      return directReason === undefined ? "Through the relay" : REASONS[directReason];
+      return directReason === undefined ? t("Through the relay") : t(REASONS[directReason]);
   }
 }

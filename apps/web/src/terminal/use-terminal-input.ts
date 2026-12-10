@@ -1,5 +1,5 @@
 import type { HcConnection, TerminalStream } from "@doriface/client";
-import { useToastManager } from "@doriface/ui";
+import { t, useToastManager } from "@doriface/ui";
 import type { TerminalHandle, WTerm } from "@wterm/react";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { unprovenLinks } from "../connection/wake.ts";
@@ -64,11 +64,16 @@ interface InputSources {
 export function notSent(why: Dropped, machine: string | undefined): string {
   if (machine === undefined)
     return why === "expired"
-      ? `Typed input was not sent because this terminal could not be reached for ${HOLD_MS / 1000} s`
-      : "Typed input was not sent because too much was typed while this terminal could not be reached";
+      ? t("Typed input was not sent because this terminal could not be reached for {seconds} s", {
+          seconds: HOLD_MS / 1000,
+        })
+      : t("Typed input was not sent because too much was typed while this terminal could not be reached");
   return why === "expired"
-    ? `Typed input was not sent because ${machine} did not reconnect within ${HOLD_MS / 1000} s`
-    : `Typed input was not sent because too much was typed while ${machine} was reconnecting`;
+    ? t("Typed input was not sent because {machine} did not reconnect within {seconds} s", {
+        machine,
+        seconds: HOLD_MS / 1000,
+      })
+    : t("Typed input was not sent because too much was typed while {machine} was reconnecting", { machine });
 }
 
 /** What a pane does with what the person types: one ordered path to the program, queued while no stream is open. */

@@ -1,4 +1,4 @@
-import { ExtraKeysBar, KeyboardButton, Menu, MenuItem } from "@doriface/ui";
+import { ExtraKeysBar, KeyboardButton, Menu, MenuItem, useT } from "@doriface/ui";
 import { TextSelect } from "lucide-react";
 import { type CSSProperties, type ReactNode, type RefObject, useCallback, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -122,6 +122,7 @@ function hideKeyboard(): void {
  * inset (on a mouse-only device a round Show keys button stands in for it).
  */
 export function PhoneKeys(props: PhoneKeysProps) {
+  const t = useT();
   const {
     port,
     open,
@@ -213,7 +214,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
       {...(props.fixedSlots === false ? { fixedSlots: false } : {})}
       {...(onKeys === undefined
         ? { onHideKeyboard: hideKeyboard }
-        : { hideLabel: "Hide keys", onHideKeyboard: () => onKeys(false) })}
+        : { hideLabel: t("Hide keys"), onHideKeyboard: () => onKeys(false) })}
       renderSessions={(trigger) => (
         <Menu
           trigger={trigger}
@@ -265,7 +266,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
           {card ? (
             <div
               role="group"
-              aria-label="Input card"
+              aria-label={t("Input card")}
               className="motion-arrive [--arrive-duration:var(--duration-card)] [--arrive-ease:var(--ease-enter)] [--arrive-from:translateY(8px)]"
             >
               <InputBox
@@ -283,7 +284,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
       {browsing && onBrowse !== undefined ? (
         // Browsing closes the keys, so the way out has a slot of its own while it lasts, and none after (#2879).
         <KeyboardButton
-          label="Read-only"
+          label={t("Read-only")}
           icon={<TextSelect />}
           pressed
           onPress={() => onBrowse(false)}
@@ -292,7 +293,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
       ) : null}
       {open || docked !== null || browsing ? null : (
         <KeyboardButton
-          {...(onKeys === undefined ? {} : { label: "Show keys" })}
+          {...(onKeys === undefined ? {} : { label: t("Show keys") })}
           onPressStart={letGo}
           onPress={raise}
           className={CORNER}

@@ -2,6 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import type { JsonObject, MachineView } from "@doriface/protocol";
 import { type DocEdit, type DocState, type EditShown, type LayoutDoc, storedPins } from "@doriface/protocol/layout";
 import { readUiDoc, type UiDoc } from "@doriface/protocol/panels";
+import { t } from "@doriface/ui";
 import { docCalls } from "../roster/doc-calls.ts";
 import { useRoster } from "../roster/use-roster.ts";
 import { offlineReason, stateReason } from "./machine-state.ts";
@@ -38,7 +39,11 @@ export function layoutsRestored(
   machinesListed: boolean,
   layouts: readonly Pick<MachineLayout, "loaded" | "readOnly">[],
 ): boolean {
-  return machinesListed && layouts.every((layout) => layout.loaded || layout.readOnly !== LAYOUT_LOADING);
+  const loading = t(LAYOUT_LOADING);
+  return (
+    machinesListed &&
+    layouts.every((layout) => layout.loaded || (layout.readOnly !== LAYOUT_LOADING && layout.readOnly !== loading))
+  );
 }
 
 /**
@@ -48,7 +53,7 @@ export function layoutsRestored(
 export function noEditsWhy(id: string | null, shown: readonly MachineView[]): string {
   const view = shown.find((machine) => machine.id === id);
   if (view === undefined) return offlineReason();
-  return view.state === "connected" ? LAYOUT_LOADING : stateReason(view.state, view.name);
+  return view.state === "connected" ? t(LAYOUT_LOADING) : stateReason(view.state, view.name);
 }
 
 /** A machine's edits: through its live document, or refused with `why` when it has none. */
@@ -56,7 +61,8 @@ export function docEdit(
   live: Pick<LayoutDoc, "edit"> | undefined,
   why: string = offlineReason(),
 ): (change: DocEdit, shown?: EditShown) => Promise<boolean> {
-  if (live === undefined) return () => Promise.reject(new Error(`The layout cannot take changes now: ${why}`));
+  if (live === undefined)
+    return () => Promise.reject(new Error(t("The layout cannot take changes now: {reason}", { reason: why })));
   return (change, shown) => live.edit(change, shown);
 }
 
@@ -73,8 +79,8 @@ export function readOnlyOf(state: DocState | undefined, why: string, linkUp = tr
   if (state === undefined) return why;
   if (state.phase === "ready") return null;
   if (state.phase === "unreadable")
-    return `this layout has ${state.reason}, which this version of Doriterm cannot edit`;
-  if (state.phase === "loading") return LAYOUT_LOADING;
+    return t("this layout has {reason}, which this version of Doriterm cannot edit", { reason: state.reason });
+  if (state.phase === "loading") return t(LAYOUT_LOADING);
   // "unavailable" is only how the last read ended: over a live link the edit itself reads the document again, then
   // writes, or rejects with the read's own reason (LayoutDoc, #2436); refusing then parked pane drops silently until a
   // later read. Over a dropped link no read can succeed, so every action stays disabled with that reason (#2455).
@@ -96,7 +102,7 @@ export function useLayoutDocs(
     const liveUi = roster.ui.live(machineId);
     const state = live?.state;
     const kept = roster.docs.kept(machineId);
-    const why = machineId === null ? LAYOUT_LOADING : noEditsWhy(machineId, shown);
+    const why = machineId === null ? t(LAYOUT_LOADING) : noEditsWhy(machineId, shown);
     // A machine past its reconnect grace takes no edits even while its last document is still held: every action on
     // it is offered disabled at once, not refused after the click (#2455).
     // The page's own reading first (it holds a redialing machine as reconnecting through the grace), else hc's.

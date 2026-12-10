@@ -1,4 +1,4 @@
-import { Button } from "@doriface/ui";
+import { Button, useT } from "@doriface/ui";
 import { useState } from "react";
 import { useConnection } from "../connection/store.ts";
 import { isIos, runsInstalled } from "../device/install.ts";
@@ -13,6 +13,7 @@ import { StorageMarkNotice } from "./storage-mark-notice.tsx";
 
 /** The same entry point for a fresh tab and a separate, empty iOS home-screen storage partition. */
 export function JoinEntry({ onOffer }: { readonly onOffer: (offer: PairingOffer) => void }) {
+  const t = useT();
   const connection = useConnection();
   const [connecting, setConnecting] = useState(false);
   const mark = useStorageMark();
@@ -20,35 +21,35 @@ export function JoinEntry({ onOffer }: { readonly onOffer: (offer: PairingOffer)
   const restoreFirst = marked && mark.kind === "cleared";
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-4 py-10 md:px-6">
-      <h1 className="text-2xl font-semibold text-balance">Join a mesh</h1>
+      <h1 className="text-2xl font-semibold text-balance">{t("Join a mesh")}</h1>
       <p className="max-w-measure text-base text-muted-foreground">
-        Add this browser as a mesh member with an invite from a machine you can see, or ask a member for one by a call
-        or in person.
+        {t(
+          "Add this browser as a mesh member with an invite from a machine you can see, or ask a member for one by a call or in person.",
+        )}
       </p>
       {marked ? (
         <StorageMarkNotice mark={mark} />
       ) : runsInstalled() && connection.phase === "unconfigured" ? (
         <p className="max-w-measure text-prose text-muted-foreground">
-          This app has its own storage, so it starts as a device of its own and is not paired with anything yet.
           {isIos()
-            ? " An app added to the Home Screen keeps separate storage from the Safari tab you installed it from, which is why it asks again."
-            : " An installed app keeps separate storage from the tab you installed it from, which is why it asks again."}{" "}
-          {isIos()
-            ? "If this app was paired before, iOS cleared its data (it can do that to a Home Screen app's storage), so it needs pairing once more; your machines and their terminals are untouched."
-            : "If this app was paired before, the browser cleared its data, so it needs pairing once more."}{" "}
-          Opening or pasting an invite below pairs it in place.
+            ? t(
+                "This app has its own storage, so it starts as a device of its own and is not paired with anything yet. An app added to the Home Screen keeps separate storage from the Safari tab you installed it from, which is why it asks again. If this app was paired before, iOS cleared its data (it can do that to a Home Screen app's storage), so it needs pairing once more; your machines and their terminals are untouched. Opening or pasting an invite below pairs it in place.",
+              )
+            : t(
+                "This app has its own storage, so it starts as a device of its own and is not paired with anything yet. An installed app keeps separate storage from the tab you installed it from, which is why it asks again. If this app was paired before, the browser cleared its data, so it needs pairing once more. Opening or pasting an invite below pairs it in place.",
+              )}
         </p>
       ) : null}
       {connection.phase === "open" ? (
         <>
           <Button size="lg" onClick={() => setConnecting(true)}>
-            Connect a device
+            {t("Connect a device")}
           </Button>
           {connecting ? (
             <ConnectDeviceSheet connection={connection.connection} onClose={() => setConnecting(false)} />
           ) : null}
           <h2 className="border-t border-border pt-4 font-semibold text-foreground">
-            Have an invite from another machine?
+            {t("Have an invite from another machine?")}
           </h2>
         </>
       ) : null}
@@ -64,7 +65,7 @@ export function JoinEntry({ onOffer }: { readonly onOffer: (offer: PairingOffer)
       ) : null}
       {connection.phase === "open" ? null : (
         <Button size="lg" variant="ghost" render={<a href="/settings#connect" />}>
-          From a terminal
+          {t("From a terminal")}
         </Button>
       )}
     </main>

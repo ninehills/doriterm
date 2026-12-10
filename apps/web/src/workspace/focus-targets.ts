@@ -11,7 +11,10 @@ export function terminalInput(): HTMLElement | null {
  * else the one sidebar on the page (#2875).
  */
 export function sidebarElement(): HTMLElement | null {
-  const sidebars = [...document.querySelectorAll<HTMLElement>('aside[aria-label="Workspace"]')];
+  const matched = document.querySelectorAll<HTMLElement>("aside[data-workspace-sidebar]");
+  const sidebars = [
+    ...(matched.length > 0 ? matched : document.querySelectorAll<HTMLElement>('aside[aria-label="Workspace"]')),
+  ];
   return sidebars.find((aside) => aside.closest("[inert]") === null) ?? sidebars[0] ?? null;
 }
 

@@ -1,4 +1,5 @@
 import { useRef, type ComponentProps, type ReactNode } from "react";
+import { useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import { ROW_FEEL } from "../lib/row-feel.ts";
 import { AgentMark } from "./agent-mark.tsx";
@@ -95,6 +96,7 @@ export function AgentRow({
   ref,
   ...props
 }: AgentRowProps) {
+  const t = useT();
   const quiet = agent.status === "idle" && !selected;
   const row = useRef<HTMLButtonElement | null>(null);
   const cells = guideCells(agent.guides, agent.depth, depthCap);
@@ -135,7 +137,7 @@ export function AgentRow({
           className,
         )}
       >
-        <span className="sr-only">{STATUS_LABEL[agent.status]}, </span>
+        <span className="sr-only">{t(STATUS_LABEL[agent.status])}, </span>
         <span
           aria-hidden
           className="flex h-7 min-w-7 shrink-0 items-center justify-center rounded-md bg-selected px-1 font-mono text-2xs text-muted-foreground"
@@ -145,9 +147,11 @@ export function AgentRow({
         <span title={agent.name} data-floor="name" className="min-w-0 flex-1 truncate text-foreground">
           {agent.name}
         </span>
-        {parentName === undefined ? null : <span className="sr-only">, child session of {parentName}</span>}
+        {parentName === undefined ? null : (
+          <span className="sr-only">, {t("child session of {parent}", { parent: parentName })}</span>
+        )}
         <time data-numeric className="shrink-0 text-sm text-muted-foreground">
-          {agent.age === undefined || agent.age === "<1m" ? "now" : agent.age}
+          {agent.age === undefined || agent.age === "<1m" ? t("now") : agent.age}
         </time>
       </button>
     );
@@ -155,9 +159,9 @@ export function AgentRow({
   if (rail) {
     const label = [
       agent.name,
-      STATUS_LABEL[agent.status],
+      t(STATUS_LABEL[agent.status]),
       ...(agent.todo === undefined ? [] : [todoLabel(agent.todo)]),
-      ...(agent.ownerless === true ? ["ownerless"] : []),
+      ...(agent.ownerless === true ? [t("ownerless")] : []),
     ].join(", ");
     return (
       <button
@@ -235,7 +239,9 @@ export function AgentRow({
       >
         {agent.name}
       </span>
-      {parentName === undefined ? null : <span className="sr-only">, child session of {parentName}</span>}
+      {parentName === undefined ? null : (
+        <span className="sr-only">, {t("child session of {parent}", { parent: parentName })}</span>
+      )}
       {agent.detail === undefined ? null : (
         <>
           <span aria-hidden className="-mx-1.5 shrink-0 text-muted-foreground">

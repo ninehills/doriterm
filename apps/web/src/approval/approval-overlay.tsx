@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import type { ApprovalMark } from "@doriface/protocol";
-import { ApprovalBanner, type ApprovalPrompt, approvalAnnouncement } from "@doriface/ui";
+import { ApprovalBanner, type ApprovalPrompt, approvalAnnouncement, useT } from "@doriface/ui";
 import { type ReactNode, useEffect, useState } from "react";
 import type { Session } from "../workspace/model.ts";
 import { canOpenFile, FileView } from "./file-view.tsx";
@@ -40,13 +40,14 @@ export function ApprovalOverlay({
   terminal: Session;
   output: (below: ReactNode) => ReactNode;
 }) {
+  const t = useT();
   const { approval, card } = useApproval(connection, terminal);
   const keys = waitsOnKeys(terminal, card);
   const said =
     approval !== undefined
       ? approvalAnnouncement(approval.mark.prompt, approval.state)
       : keys
-        ? WAITING_ANNOUNCEMENT
+        ? t(WAITING_ANNOUNCEMENT)
         : "";
   const [announced, setAnnounced] = useState("");
   const [file, setFile] = useState<string | undefined>(undefined);

@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import type { MachineView, Terminal } from "@doriface/protocol";
-import { Button, Dialog, Notice } from "@doriface/ui";
+import { Button, Dialog, Notice, useT } from "@doriface/ui";
 import { useEffect, useRef, useState } from "react";
 import { useTerminalConfig } from "../ghostty/config-store.ts";
 import { single } from "../ghostty/config.ts";
@@ -54,6 +54,7 @@ export function SessionDialogs({
   onDrop,
   onKept,
 }: SessionDialogsProps) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The question open now: an action settles into the question that started it, never into a later one.
@@ -166,11 +167,11 @@ export function SessionDialogs({
           if (!open) onDone();
         }}
         finalFocus={backTo}
-        title={`${title} already ended`}
-        description={ENDED[ask.kind]}
+        title={t("{title} already ended", { title })}
+        description={t(ENDED[ask.kind])}
         actions={
           <Button variant="primary" onClick={onDone}>
-            OK
+            {t("OK")}
           </Button>
         }
       />
@@ -204,26 +205,26 @@ export function SessionDialogs({
         if (!open) dismiss();
       }}
       finalFocus={backTo}
-      title={ask.kind === "end" ? `End ${title}?` : `Close ${title}?`}
-      description={COPY[ask.kind]}
+      title={ask.kind === "end" ? t("End {title}?", { title }) : t("Close {title}?", { title })}
+      description={t(COPY[ask.kind])}
       actions={
         <>
           <Button variant="ghost" onClick={dismiss}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button variant="destructive" loading={busy} onClick={end}>
-            {ask.kind === "close" ? "Close" : "End session"}
+            {ask.kind === "close" ? t("Close") : t("End session")}
           </Button>
         </>
       }
     >
       {error === null ? undefined : (
-        <Notice tone="error" title="The session did not end">
-          {`${error.replace(/\.$/, "")}. ${
-            ask.kind === "close"
-              ? "It keeps running outside any pane, and opens as a tab of its own within a few seconds."
-              : "It keeps running."
-          }`}
+        <Notice tone="error" title={t("The session did not end")}>
+          {ask.kind === "close"
+            ? t("{reason}. It keeps running outside any pane, and opens as a tab of its own within a few seconds.", {
+                reason: error.replace(/\.$/, ""),
+              })
+            : t("{reason}. It keeps running.", { reason: error.replace(/\.$/, "") })}
         </Notice>
       )}
     </Dialog>

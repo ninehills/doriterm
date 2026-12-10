@@ -1,5 +1,10 @@
+import { registerTranslations, setLocalePreference } from "@doriface/ui";
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { hostFailure } from "../connection/host-failure.ts";
+import { CrashScreen } from "../crash/crash-screen.tsx";
+import { ZH_CN_FLOWS } from "../i18n/locales/zh-CN-flows.ts";
+import { OAuthAuthorizeView, type OAuthAuthorizeController } from "../oauth/oauth-authorize.tsx";
 import { InstallGuideCard, installHostCommand } from "./install-guide-card.tsx";
 import { JoinLanding } from "./join-landing.tsx";
 import { MESH_PAIR_COMMAND, MeshJoinGuide } from "./mesh-join-guide.tsx";
@@ -102,3 +107,78 @@ test.each([
     expect(found).toBe(shown);
   },
 );
+
+test("renders unpaired landing, OAuth authorize, host failure, and crash screens in zh-CN with a locale toggle", async () => {
+  registerTranslations("zh-CN", ZH_CN_FLOWS);
+  await setLocalePreference("zh-CN");
+  try {
+    const landingHtml = render();
+    expect(landingHtml).toContain("data-locale-toggle");
+    expect(landingHtml).toContain("加入集群");
+    expect(landingHtml).toContain("已有集群？获取邀请");
+    expect(landingHtml).toContain("连接设备 → 手机或浏览器");
+    expect(landingHtml).toContain("粘贴邀请");
+    expect(landingHtml).toContain("还没有集群？配置你的第一台机器");
+    expect(landingHtml).toContain("全部下载与校验和");
+    expect(landingHtml).toContain("桌面端：");
+    expect(landingHtml).toContain("主机 CLI：");
+
+    const oauthController: OAuthAuthorizeController = {
+      phase: {
+        kind: "ready",
+        info: {
+          clientId: "client_1",
+          clientName: "ChatGPT",
+          redirectUri: "https://chatgpt.com/oauth/callback",
+          suggestedDeviceName: "chatgpt-mcp",
+          state: "st_1",
+          scope: "mcp",
+          resource: "https://dori.ninehills.tech/mcp",
+          pinnedMeshId: null,
+        },
+      },
+      paired: false,
+      deviceName: "chatgpt-mcp",
+      deviceNameError: undefined,
+      inviteText: "",
+      inviteError: undefined,
+      dialing: false,
+      actionError: undefined,
+      setDeviceName: () => {},
+      setInviteText: () => {},
+      approveConnected: async () => {},
+      submitInvite: async () => {},
+      confirmCode: async () => {},
+      deny: async () => {},
+      retry: () => {},
+    };
+    const oauthHtml = renderToStaticMarkup(<OAuthAuthorizeView controller={oauthController} />);
+    expect(oauthHtml).toContain("data-locale-toggle");
+    expect(oauthHtml).toContain("授权 ChatGPT");
+    expect(oauthHtml).toContain("完成后将返回 chatgpt.com");
+    expect(oauthHtml).toContain("允许访问集群内所有机器的终端、命令与文件");
+    expect(oauthHtml).toContain("集群邀请链接或 8 位配对码");
+    expect(oauthHtml).toContain(">继续<");
+    expect(oauthHtml).toContain(">拒绝<");
+
+    expect(hostFailure(Object.assign(new Error("offline"), { code: 4404 }))).toBe(
+      "主机当前未连接。请确认该电脑已唤醒且 doriface-host 正在运行。",
+    );
+
+    const crashHtml = renderToStaticMarkup(<CrashScreen error={new Error("boom")} />);
+    expect(crashHtml).toContain("Doriterm 渲染中断");
+    expect(crashHtml).toContain("重新加载");
+    expect(crashHtml).toContain("复制详情");
+  } finally {
+    await setLocalePreference("system");
+  }
+});
+
+test("ZH_CN_FLOWS preserves exact placeholder names for every template key", () => {
+  const placeholderRe = /\{(\w+)\}/g;
+  for (const [english, chinese] of Object.entries(ZH_CN_FLOWS)) {
+    const enVars = [...english.matchAll(placeholderRe)].map((m) => m[1]).toSorted();
+    const zhVars = [...chinese.matchAll(placeholderRe)].map((m) => m[1]).toSorted();
+    expect(zhVars).toEqual(enVars);
+  }
+});

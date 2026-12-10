@@ -1,5 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import { IconButton } from "@doriface/ui";
+import { IconButton, useT } from "@doriface/ui";
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { trackFeatureUsed } from "../telemetry/track.ts";
@@ -39,9 +39,10 @@ function useDraftWriter(setChanges: ChangesTabContext["setChanges"]): (draft: st
 }
 
 function UnknownFolder() {
+  const t = useT();
   return (
     <p className="p-3 text-sm text-muted-foreground">
-      The focused pane's folder is not known yet, so its changes can't be read. Focus a terminal in a folder.
+      {t("The focused pane's folder is not known yet, so its changes can't be read. Focus a terminal in a folder.")}
     </p>
   );
 }
@@ -75,14 +76,15 @@ export function ChangesInspector(ctx: ChangesTabContext) {
 
 /** Design screen 10: the phone's Changes destination, with the selected file's diff under its row. */
 export function ChangesPhone(ctx: ChangesTabContext & { readonly onBack: () => void }) {
+  const t = useT();
   const onDraft = useDraftWriter(ctx.setChanges);
   useEffect(() => trackFeatureUsed("changes_view"), []);
   const { folder } = ctx;
   return (
-    <section aria-label="Changes" className="flex min-h-0 flex-1 flex-col bg-background pt-(--safe-top)">
+    <section aria-label={t("Changes")} className="flex min-h-0 flex-1 flex-col bg-background pt-(--safe-top)">
       <header className="grid h-11 shrink-0 grid-cols-[44px_1fr_44px] items-center px-1">
-        <IconButton label="Back" size="md" onClick={ctx.onBack} icon={<ChevronLeft aria-hidden />} />
-        <h1 className="text-center text-lg font-semibold text-foreground">Changes</h1>
+        <IconButton label={t("Back")} size="md" onClick={ctx.onBack} icon={<ChevronLeft aria-hidden />} />
+        <h1 className="text-center text-lg font-semibold text-foreground">{t("Changes")}</h1>
         <span aria-hidden />
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4" data-slot="changes-phone-body">

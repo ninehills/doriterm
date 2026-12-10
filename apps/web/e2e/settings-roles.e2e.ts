@@ -174,8 +174,8 @@ test.describe("390 phone rows reach their card's edge", () => {
     expect(found.short).toEqual([]);
   });
 
-  test("Settings > This device", async ({ page }) => {
-    const settings = await openSection(page, "This device");
+  test("Settings > General", async ({ page }) => {
+    const settings = await openSection(page, "General");
     await expect(settings.locator("[data-setting-row]").first()).toBeVisible();
     const found = await rowsShortOfEdge(settings);
     expect(found.rows, "rows on cards").toBeGreaterThan(0);

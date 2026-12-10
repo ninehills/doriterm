@@ -1,4 +1,4 @@
-import { Button, Notice, cn } from "@doriface/ui";
+import { Button, Notice, cn, useT } from "@doriface/ui";
 import { useState } from "react";
 import { useConnection, useConnectionSettings } from "../connection/store.ts";
 import { packName } from "../keybar/entries.ts";
@@ -16,7 +16,7 @@ type SheetId = "packs" | "custom" | null;
 
 /**
  * The platform the bar is drawn for: the connected host's, exactly as the terminal decides it, not this phone's. An
- * iPhone is not a Mac, so a preview keyed on the device would promise \`cmd\` to someone whose host has no Command key.
+ * iPhone is not a Mac, so a preview keyed on the device would promise `cmd` to someone whose host has no Command key.
  */
 function useBarHost() {
   const state = useConnection();
@@ -42,6 +42,7 @@ function useBarHost() {
  * person's own keys.
  */
 export function KeyboardSection() {
+  const tr = useT();
   const settings = useKeyBarSettings();
   const error = useKeyBarError();
   const host = useBarHost();
@@ -51,29 +52,36 @@ export function KeyboardSection() {
   const packs = settings.packs.length;
   const own = settings.favorites.length;
   const packsValue =
-    packs === 0 ? "None" : settings.activePack === null ? `${packs} on` : packName(settings.activePack);
+    packs === 0
+      ? tr("None")
+      : settings.activePack === null
+        ? tr("{count} on", { count: packs })
+        : packName(settings.activePack);
   return (
-    <section aria-label="Key bar" className={sectionStackClass}>
+    <section aria-label={tr("Key bar")} className={sectionStackClass}>
       <div className="flex flex-col gap-2">
         <div className="flex min-h-6 items-end justify-between gap-3">
           {/* A phone's page already has this name as its title, so the caption stays for the wide layout only. */}
-          <h2 className={cn(captionClass, "max-md:sr-only")}>Key bar</h2>
+          <h2 className={cn(captionClass, "max-md:sr-only")}>{tr("Key bar")}</h2>
           <Button
             variant="ghost"
             disabled={readOnly}
             onClick={() => setEditing(!editing)}
             className="ml-auto text-ring"
           >
-            {editing ? "Done" : "Edit"}
+            {editing ? tr("Done") : tr("Edit")}
           </Button>
         </div>
         <p className="max-w-measure px-(--settings-caption-inset) text-(length:--settings-row-detail) leading-5 text-pretty text-muted-foreground">
-          The bar, as the terminal draws it. Swipe it sideways; the mic and keyboard stay at the end.
+          {tr("The bar, as the terminal draws it. Swipe it sideways; the mic and keyboard stay at the end.")}
+        </p>
+        <p className="hidden max-w-measure px-(--settings-caption-inset) text-(length:--settings-row-detail) leading-5 text-pretty text-muted-foreground md:block">
+          {tr("Shown above the keyboard on touch screens and in phone mode.")}
         </p>
       </div>
       {error === null ? null : (
-        <Notice tone="error" title="Key settings could not be read from this browser's storage">
-          Changes are not saved, so the stored keys stay as they are. Reload the page to try again.{" "}
+        <Notice tone="error" title={tr("Key settings could not be read from this browser's storage")}>
+          {tr("Changes are not saved, so the stored keys stay as they are. Reload the page to try again.")}{" "}
           {asSentence(error.message)}
         </Notice>
       )}
@@ -81,8 +89,13 @@ export function KeyboardSection() {
       <KeyBarList settings={settings} host={host} readOnly={readOnly} editing={editing} />
       <AddKeys settings={settings} host={host} readOnly={readOnly} />
       <SettingsCard>
-        <LinkRow title="Packs" value={packsValue} onClick={() => setSheet("packs")} />
-        <LinkRow title="Your keys" value={own === 0 ? "None" : `${own}`} onClick={() => setSheet("custom")} />
+        <LinkRow id="setting-keybar-packs" title={tr("Packs")} value={packsValue} onClick={() => setSheet("packs")} />
+        <LinkRow
+          id="setting-keybar-custom"
+          title={tr("Your keys")}
+          value={own === 0 ? tr("None") : `${own}`}
+          onClick={() => setSheet("custom")}
+        />
       </SettingsCard>
       <PacksSheet
         open={sheet === "packs"}

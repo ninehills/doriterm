@@ -1,4 +1,4 @@
-import { Button } from "@doriface/ui";
+import { Button, useT } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { useHostDownWhy, useHostNeedsPerson } from "./host-down.ts";
 import { firstSentence } from "./first-sentence.ts";
@@ -6,9 +6,10 @@ import { PHONE_LINE, PHONE_LINE_TEXT } from "./phone-line.ts";
 
 /** The one thing a person can do for a host that no redial will reach: change what this device connects to. */
 function SettingsAction({ className = "" }: { readonly className?: string }) {
+  const t = useT();
   return (
     <Button size="sm" variant="secondary" className={className} render={<Link to="/settings" />}>
-      Settings
+      {t("Settings")}
     </Button>
   );
 }

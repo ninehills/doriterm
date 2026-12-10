@@ -1,4 +1,4 @@
-import { IconButton, Menu, MenuItem } from "@doriface/ui";
+import { IconButton, Menu, MenuItem, useT } from "@doriface/ui";
 import { Ellipsis, Unplug } from "lucide-react";
 import type { MeshRevoke } from "../desktop/mesh-revoke.ts";
 import type { MachineRow } from "./devices-model.ts";
@@ -17,15 +17,16 @@ export function MachineRowActions({
   readonly revoke: MeshRevoke | null;
   readonly onDisconnect: (row: MachineRow) => void;
 }) {
+  const t = useT();
   return (
     <span className="flex items-center justify-end gap-1">
       <span className="flex justify-end @xl/hub:w-[5.5rem] @xl/hub:[&>button]:w-full">
         <MachineActionButton row={row} />
       </span>
       {revoke !== null && row.member !== undefined ? (
-        <Menu align="end" trigger={<IconButton label={`More for ${row.name}`} icon={<Ellipsis />} />}>
+        <Menu align="end" trigger={<IconButton label={t("More for {name}", { name: row.name })} icon={<Ellipsis />} />}>
           <MenuItem destructive icon={<Unplug aria-hidden />} onClick={() => onDisconnect(row)}>
-            Disconnect…
+            {t("Disconnect…")}
           </MenuItem>
         </Menu>
       ) : (

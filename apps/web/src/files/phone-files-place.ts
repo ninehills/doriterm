@@ -1,4 +1,5 @@
 import type { DirEntry } from "@doriface/protocol";
+import { t } from "@doriface/ui";
 import { ago } from "../devices/devices-model.ts";
 
 /** A Files folder (`/`, `/src`) under the space's folder, as the path hc reads. */
@@ -21,14 +22,16 @@ export function homeShort(path: string, homes: readonly string[]): string {
  * with no change says "Edited", and the time is left out while it is unknown.
  */
 export function recentDetail(change: string | undefined, modifiedMs: number | null, nowMs: number): string {
-  const when = modifiedMs === null ? "" : ` ${ago(modifiedMs, nowMs)}`;
+  const when = modifiedMs === null ? null : ago(modifiedMs, nowMs);
+  const label = change === undefined ? null : t(`${change.charAt(0).toUpperCase()}${change.slice(1)}`);
+  if (label === null && when === null) return t("Opened last in Files");
   const lead =
-    change !== undefined
-      ? `${change.charAt(0).toUpperCase()}${change.slice(1)}${when}`
-      : when === ""
-        ? ""
-        : `Edited${when}`;
-  return lead === "" ? "Opened last in Files" : `${lead} · opened last in Files`;
+    label !== null
+      ? when === null
+        ? label
+        : t("{status} {when}", { status: label, when })
+      : t("Edited {when}", { when: when ?? "" });
+  return t("{detail} · opened last in Files", { detail: lead });
 }
 
 /** What a row opens: a folder as the next Files screen (`/src/lib`), a file as its viewer (`src/lib/a.ts`). */

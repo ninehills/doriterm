@@ -4,8 +4,9 @@ import type { MenuItemConstructorOptions } from "electron";
 import { contextMenuTemplate } from "../src/config/context-menu.ts";
 import { APP_ORIGIN } from "../src/config/origin.ts";
 import { routeWindowOpen } from "../src/config/window-open.ts";
-import { menuTemplate, type MenuOptions } from "../src/main/menu.ts";
+import { chooseHcDialogTitle, menuTemplate, type MenuOptions } from "../src/main/menu.ts";
 import { acceleratorOf } from "../src/main/shell-menu.ts";
+import { desktopLocaleOf } from "../src/shared/bridge.ts";
 
 const roles = (items: readonly MenuItemConstructorOptions[]): string[] =>
   items.map((item) => item.role ?? item.type ?? item.label ?? "");
@@ -193,6 +194,134 @@ describe("menus", () => {
     }
     // Before the page reports its keys, the item shows no shortcut rather than a guess.
     expect(submenuOf(menuTemplate(options("darwin"))[4])[0]?.accelerator).toBeUndefined();
+  });
+
+  test("zh-CN localizes the app, file, edit, shell, view, window, help, context menus and hc dialog title", () => {
+    const ran: string[] = [];
+    const keys = new Map([
+      ["pane.split:right", "super+d"],
+      ["pane.go:left", "super+alt+left"],
+      ["app.palette", "super+shift+p"],
+    ]);
+    const mac = menuTemplate(
+      options("darwin", {
+        locale: "zh-CN",
+        keys,
+        runAction: (action) => ran.push(action),
+        checkForUpdates: noop,
+      }),
+    );
+    expect(mac.map((item) => item.label ?? item.role)).toEqual([
+      "appMenu",
+      "文件",
+      "编辑",
+      "终端",
+      "视图",
+      "窗口",
+      "帮助",
+    ]);
+    expect(submenuOf(mac[0]).map((item) => item.label ?? item.type)).toEqual([
+      "关于 Doriterm",
+      "检查更新…",
+      "separator",
+      "设置…",
+      "separator",
+      "服务",
+      "separator",
+      "隐藏 Doriterm",
+      "隐藏其他",
+      "全部显示",
+      "separator",
+      "退出 Doriterm",
+    ]);
+    expect(submenuOf(mac[1]).map((item) => item.label)).toEqual(["关闭窗口"]);
+
+    const shell = submenuOf(mac[3]);
+    expect(shell.map((item) => item.label ?? item.type)).toEqual([
+      "新建标签页",
+      "打开文件",
+      "打开浏览器",
+      "重命名标签页…",
+      "separator",
+      "向右分屏",
+      "向下分屏",
+      "separator",
+      "选择窗格",
+      "交换窗格",
+      "调整窗格大小",
+      "均分窗格",
+      "最大化窗格",
+      "separator",
+      "关闭窗格",
+      "关闭标签页",
+      "separator",
+      "选择空间",
+      "上一个空间",
+      "下一个空间",
+      "新建空间",
+    ]);
+    const splitRight = shell.find((item) => item.label === "向右分屏");
+    expect(splitRight).toMatchObject({ accelerator: "Command+D", registerAccelerator: false });
+    splitRight?.click?.(Object.create(null), undefined, Object.create(null));
+
+    const selectPane = submenuOf(shell.find((item) => item.label === "选择窗格"));
+    expect(selectPane.map((item) => item.label)).toEqual(["向左", "向右", "向上", "向下"]);
+    expect(selectPane[0]).toMatchObject({ accelerator: "Command+Option+Left", registerAccelerator: false });
+    selectPane[0]?.click?.(Object.create(null), undefined, Object.create(null));
+
+    const swapPane = submenuOf(shell.find((item) => item.label === "交换窗格"));
+    expect(swapPane.map((item) => item.label)).toEqual(["向左", "向右", "向上", "向下"]);
+    const resizePane = submenuOf(shell.find((item) => item.label === "调整窗格大小"));
+    expect(resizePane.map((item) => item.label)).toEqual([
+      "向左移动边界",
+      "向右移动边界",
+      "向上移动边界",
+      "向下移动边界",
+    ]);
+    const selectSpace = submenuOf(shell.find((item) => item.label === "选择空间"));
+    expect(selectSpace.map((item) => item.label)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+
+    const view = submenuOf(mac[4]);
+    expect(view.map((item) => item.label ?? item.type)).toEqual([
+      "命令面板…",
+      "separator",
+      "重新加载",
+      "强制重新加载",
+      "切换开发者工具",
+      "separator",
+      "默认文字大小",
+      "放大文字",
+      "缩小文字",
+      "separator",
+      "切换全屏",
+    ]);
+    expect(view[0]).toMatchObject({ accelerator: "Command+Shift+P", registerAccelerator: false });
+    view[0]?.click?.(Object.create(null), undefined, Object.create(null));
+    expect(ran).toEqual(["pane.split:right", "pane.go:left", "app.palette"]);
+
+    const linux = menuTemplate(options("linux", { locale: "zh-CN", checkForUpdates: noop }));
+    expect(linux.map((item) => item.label)).toEqual(["文件", "编辑", "终端", "视图", "窗口", "帮助"]);
+    expect(submenuOf(linux.at(-1)).map((item) => item.label)).toEqual(["GitHub 上的 Doriterm", "检查更新…"]);
+
+    expect(
+      contextMenuTemplate({ isEditable: true, selectionText: "", editFlags: flags }, "zh-CN").map(
+        (item) => item.label ?? item.type,
+      ),
+    ).toEqual(["剪切", "复制", "粘贴", "separator", "全选"]);
+    expect(
+      contextMenuTemplate({ isEditable: false, selectionText: "hi", editFlags: flags }, "zh-CN").map(
+        (item) => item.label,
+      ),
+    ).toEqual(["复制"]);
+
+    expect(chooseHcDialogTitle("en")).toBe("Choose herdr-core's hc");
+    expect(chooseHcDialogTitle("zh-CN")).toBe("选择 herdr-core 的 hc 可执行文件");
+    expect(desktopLocaleOf("zh-CN")).toBe("zh-CN");
+    expect(desktopLocaleOf("zh-TW")).toBe("zh-CN");
+    expect(desktopLocaleOf("zh")).toBe("zh-CN");
+    expect(desktopLocaleOf("en-US")).toBe("en");
+    expect(desktopLocaleOf("")).toBe("en");
+    expect(desktopLocaleOf(undefined)).toBe("en");
   });
 });
 

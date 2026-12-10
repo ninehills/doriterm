@@ -1,5 +1,6 @@
 import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import { Button } from "./button.tsx";
 
@@ -18,6 +19,7 @@ type CopyState = "idle" | "copied" | "selected";
  * monospace with a Copy button. A clipboard that refuses selects the text instead, so a long press or Ctrl+C still gets it.
  */
 export function TechnicalDetails({ details, label, className }: TechnicalDetailsProps) {
+  const t = useT();
   const [state, setState] = useState<CopyState>("idle");
   const block = useRef<HTMLPreElement>(null);
   useEffect(() => {
@@ -44,7 +46,7 @@ export function TechnicalDetails({ details, label, className }: TechnicalDetails
   return (
     <details data-slot="technical-details" className={cn("group mt-1", className)}>
       <summary className="w-fit cursor-pointer text-muted-foreground select-none hover:text-foreground">
-        Details
+        {t("Details")}
       </summary>
       <div className="mt-2 flex flex-wrap items-start gap-2 rounded-md border border-border bg-raised p-2">
         <pre
@@ -53,13 +55,19 @@ export function TechnicalDetails({ details, label, className }: TechnicalDetails
         >
           {details}
         </pre>
-        <Button variant="ghost" size="sm" className="ml-auto" aria-label={`Copy details: ${label}`} onClick={copy}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto"
+          aria-label={t("Copy details: {label}", { label })}
+          onClick={copy}
+        >
           {state === "copied" ? <Check aria-hidden /> : <Copy aria-hidden />}
-          {state === "copied" ? "Copied" : "Copy"}
+          {state === "copied" ? t("Copied") : t("Copy")}
         </Button>
       </div>
       <span role="status" className="block text-xs text-muted-foreground">
-        {state === "selected" ? "Copying was refused: the details are selected." : null}
+        {state === "selected" ? t("Copying was refused: the details are selected.") : null}
       </span>
     </details>
   );

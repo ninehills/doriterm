@@ -1,4 +1,4 @@
-import { Button, StatusBarItem } from "@doriface/ui";
+import { Button, StatusBarItem, useT } from "@doriface/ui";
 import { History, Keyboard, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { dismissHistoryGap, type HistoryGapCause, useHistoryGap } from "../terminal/history-gap-notice.ts";
@@ -23,6 +23,7 @@ function NoteStatus(props: {
   readonly detail: string;
   readonly onDismiss: () => void;
 }) {
+  const t = useT();
   return (
     <span role="status" {...{ [props.mark]: "" }} className="flex min-w-0 items-center gap-1" title={props.detail}>
       <StatusBarItem icon={props.icon}>
@@ -31,8 +32,8 @@ function NoteStatus(props: {
       <Button
         variant="ghost"
         size="sm"
-        aria-label="Dismiss"
-        title="Dismiss"
+        aria-label={t("Dismiss")}
+        title={t("Dismiss")}
         onClick={props.onDismiss}
         className="h-5 px-1 text-muted-foreground"
       >
@@ -44,14 +45,15 @@ function NoteStatus(props: {
 
 /** The note for the focused terminal when the core could not give back all it printed while away (#2033, #2257). */
 export function HistoryGapStatus({ address }: { readonly address: string | null }) {
+  const t = useT();
   const cause = useHistoryGap(address);
   if (address === null || cause === null) return null;
   return (
     <NoteStatus
       mark="data-history-gap-status"
       icon={<History aria-hidden />}
-      label={GAP_LABEL[cause]}
-      detail={GAP_DETAIL[cause]}
+      label={t(GAP_LABEL[cause])}
+      detail={t(GAP_DETAIL[cause])}
       onDismiss={() => dismissHistoryGap(address)}
     />
   );
@@ -59,14 +61,15 @@ export function HistoryGapStatus({ address }: { readonly address: string | null 
 
 /** The note for the focused terminal when what was typed for it never reached its program (unsent-notice.ts). */
 export function UnsentStatus({ address }: { readonly address: string | null }) {
+  const t = useT();
   const why = unsentInput.use(address);
   if (address === null || why === null) return null;
   return (
     <NoteStatus
       mark="data-unsent-input"
       icon={<Keyboard aria-hidden />}
-      label="Typed input was not sent"
-      detail={`${why}. Type it again.`}
+      label={t("Typed input was not sent")}
+      detail={t("{reason}. Type it again.", { reason: why })}
       onDismiss={() => unsentInput.dismiss(address)}
     />
   );

@@ -1,3 +1,5 @@
+import { t } from "@doriface/ui";
+
 /** Where an invite's fragment ends inside pasted text: a space, a quote or an angle bracket (shell and chat wrapping). */
 const FRAGMENT_END = /[\s'"<>`]/;
 
@@ -49,7 +51,9 @@ export function inviteIn(text: string): string {
  */
 export function usedInSafariHint(installedOnIos: boolean): string {
   return installedOnIos
-    ? " On iPhone and iPad, tapping an invite opens it in Safari and uses it there: ask for a new code and type it into this app."
+    ? t(
+        " On iPhone and iPad, tapping an invite opens it in Safari and uses it there: ask for a new code and type it into this app.",
+      )
     : "";
 }
 

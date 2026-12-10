@@ -1,4 +1,4 @@
-import { Sheet, Switch, cn } from "@doriface/ui";
+import { Sheet, Switch, cn, useT } from "@doriface/ui";
 import { packEntries, packName } from "../keybar/entries.ts";
 import { addPack, removePack } from "../keybar/operations.ts";
 import { FAVORITES_PACK_ID, PACKS } from "../keybar/packs.ts";
@@ -13,17 +13,17 @@ export interface PacksSheetProps {
   readonly readOnly: boolean;
 }
 
-const ROWS = [
-  ...PACKS.map((entry) => ({ id: entry.id, name: entry.name, description: entry.description })),
-  { id: FAVORITES_PACK_ID, name: packName(FAVORITES_PACK_ID), description: "The keys you defined yourself" },
-];
-
 /** The packs as toggles: a name, one line about what it puts in the bar, its count, and the switch. Nothing else. */
 export function PacksSheet({ open, onOpenChange, settings, readOnly }: PacksSheetProps) {
+  const tr = useT();
+  const rows = [
+    ...PACKS.map((entry) => ({ id: entry.id, name: tr(entry.name), description: tr(entry.description) })),
+    { id: FAVORITES_PACK_ID, name: packName(FAVORITES_PACK_ID), description: tr("The keys you defined yourself") },
+  ];
   return (
-    <Sheet title="Packs" side="bottom" open={open} onOpenChange={onOpenChange}>
+    <Sheet title={tr("Packs")} side="bottom" open={open} onOpenChange={onOpenChange}>
       <ul className="flex flex-col">
-        {ROWS.map((row) => {
+        {rows.map((row) => {
           const on = settings.packs.includes(row.id);
           const count = row.id === FAVORITES_PACK_ID ? settings.favorites.length : packEntries(settings, row.id).length;
           return (
@@ -33,7 +33,7 @@ export function PacksSheet({ open, onOpenChange, settings, readOnly }: PacksShee
                   <span className="min-w-0 truncate">{row.name}</span>
                   {/* The count sits on the title line so the description can ellipsize without eating it. */}
                   <span data-row-value className={cn("ml-auto shrink-0", rowValueClass)}>
-                    {count} {count === 1 ? "key" : "keys"}
+                    {count === 1 ? tr("1 key") : tr("{count} keys", { count })}
                   </span>
                 </p>
                 <p data-row-detail className={cn("truncate", rowDetailClass)}>
@@ -41,7 +41,9 @@ export function PacksSheet({ open, onOpenChange, settings, readOnly }: PacksShee
                 </p>
               </div>
               <Switch
-                aria-label={`${on ? "Remove" : "Add"} ${row.name} pack`}
+                aria-label={
+                  on ? tr("Remove {name} pack", { name: row.name }) : tr("Add {name} pack", { name: row.name })
+                }
                 checked={on}
                 disabled={readOnly}
                 onCheckedChange={(next: boolean) =>

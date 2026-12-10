@@ -5,11 +5,13 @@ import { HcInstallError, type HcInstalled } from "@doriface/host/hc-install";
 import { parseNoticeContext } from "@doriface/protocol";
 import {
   Channel,
+  type DesktopLocale,
   type DesktopNotice,
   type DictationReach,
   type DictationStartAnswer,
   type DirectForwardAnswer,
   type HcInstallAnswer,
+  isDesktopLocale,
   isDesktopNotice,
   type LocalHostEndpoint,
   type LocalHostStartFailed,
@@ -67,6 +69,8 @@ export interface IpcDeps extends PasteInviteDeps {
   readonly setRunInBackground: (enabled: boolean) => void;
   readonly takePairingLink: () => string | undefined;
   readonly setMenuKeys: (keys: ReadonlyMap<string, string>) => void;
+  /** Switches native menu, dialog and notice language to match the page's active UI locale. */
+  readonly setLocale: (locale: DesktopLocale) => void;
   /** Shows the file dialog for hc and keeps the choice; undefined when it was cancelled. */
   readonly chooseHc: () => Promise<string | undefined>;
   readonly takeUpdate: () => UpdateReady | null;
@@ -115,6 +119,8 @@ export interface IpcHandlers {
   takePairingLink(event: IpcSender): string | null;
   /** Shows the page's shortcuts in the Shell menu; only its own action ids and short trigger text are taken. */
   setMenuKeys(event: IpcSender, candidate: unknown): Promise<boolean>;
+  /** Switches the main process UI locale (`en` or `zh-CN`) and rebuilds the application menu. */
+  setLocale(event: IpcSender, candidate: unknown): Promise<boolean>;
   /** Choose hc: the chosen file's path, or null when the dialog was cancelled. */
   chooseHc(event: IpcSender): Promise<string | null>;
   /** The staged update, or null. */
@@ -253,6 +259,12 @@ export function ipcHandlers(deps: IpcDeps): IpcHandlers {
       const keys = menuKeys(candidate);
       if (keys === undefined) return false;
       deps.setMenuKeys(keys);
+      return true;
+    },
+    async setLocale(event, candidate) {
+      assertAppFrame(event, deps.origin);
+      if (!isDesktopLocale(candidate)) return false;
+      deps.setLocale(candidate);
       return true;
     },
     async chooseHc(event) {

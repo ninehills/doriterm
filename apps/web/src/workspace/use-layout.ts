@@ -1,4 +1,5 @@
 import type { Terminal } from "@doriface/protocol";
+import { t } from "@doriface/ui";
 import { type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type Axis,
@@ -418,7 +419,7 @@ export function useLayout(
           const landing = splitLanding(placed, gone);
           if (landing === "own-tab") {
             addTab(address);
-            told("The pane you split had closed, so the new terminal opened in a new tab.");
+            told(t("The pane you split had closed, so the new terminal opened in a new tab."));
           }
           if (landing === "here") keepHere(address);
           return placed;
@@ -476,7 +477,7 @@ export function useLayout(
     async (key: string, name: string): Promise<void> => {
       const tab = tabs.find((each) => each.key === key);
       const layout = tab === undefined ? undefined : layouts.find((each) => each.machine === tab.machine);
-      if (tab === undefined || tab.transient || layout === undefined) throw new Error("This tab is not saved yet.");
+      if (tab === undefined || tab.transient || layout === undefined) throw new Error(t("This tab is not saved yet."));
       if (layout.readOnly !== null) throw new Error(layout.readOnly);
       await layout.edit((doc) => (doc === null ? null : renameDocTab(doc, tab.id, name)));
     },
@@ -486,9 +487,9 @@ export function useLayout(
     async (key: string, pinned: boolean): Promise<void> => {
       const tab = tabs.find((each) => each.key === key);
       const layout = tab === undefined ? undefined : layouts.find((each) => each.machine === tab.machine);
-      if (tab === undefined || tab.transient || layout === undefined) throw new Error("This tab is not saved yet.");
+      if (tab === undefined || tab.transient || layout === undefined) throw new Error(t("This tab is not saved yet."));
       if (layout.readOnly !== null) throw new Error(layout.readOnly);
-      if (layout.editPins === undefined) throw new Error("The pins of this machine cannot take changes now.");
+      if (layout.editPins === undefined) throw new Error(t("The pins of this machine cannot take changes now."));
       const pins = layout.pins ?? new Set<string>();
       const live = tabs.filter((each) => each.machine === tab.machine && !each.transient).map((each) => each.id);
       await Promise.all([

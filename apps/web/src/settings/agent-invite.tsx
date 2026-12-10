@@ -1,4 +1,4 @@
-import { Button, CopyBlock, Notice, cn } from "@doriface/ui";
+import { Button, CopyBlock, Notice, cn, useT } from "@doriface/ui";
 import { useCallback, useEffect, useState } from "react";
 import type { DesktopPairAnswer, PairOfferRequest } from "../desktop/pair-bridge.ts";
 import { useNow } from "../workspace/use-now.ts";
@@ -77,6 +77,7 @@ export interface AgentInviteProps {
 }
 
 function AgentInviteBody({ offer, inlineRetry }: { readonly offer: PairOfferState; readonly inlineRetry: boolean }) {
+  const tr = useT();
   const { view, hostId, now, again } = offer;
   const [copied, setCopied] = useState<{ readonly key: string; readonly text: string } | null>(null);
 
@@ -91,81 +92,69 @@ function AgentInviteBody({ offer, inlineRetry }: { readonly offer: PairOfferStat
   };
 
   if (view.kind === "asking") {
-    return <p className="text-prose text-muted-foreground">Asking this computer's host for an invite…</p>;
+    return <p className="text-prose text-muted-foreground">{tr("Asking this computer's host for an invite…")}</p>;
   }
 
   if (view.kind === "offer") {
-    const omoPrompt = agentPrompt(view.offer.link, view.offer.hostId, "omo");
     const promptText = agentPrompt(view.offer.link, view.offer.hostId);
     const note = slotNote(view.offer);
     const pairing = connectCommand(view.offer.link);
     return (
       <div className="flex flex-col gap-4">
-        <section aria-labelledby="agent-omo" className="flex flex-col gap-1.5">
-          <h3 id="agent-omo" className="text-base font-semibold text-foreground">
-            OmO
-          </h3>
-          <p className="text-prose text-pretty text-muted-foreground">
-            Paste this into OmO. It pairs this computer and adds Doriterm to OmO's MCP settings.
-          </p>
-          <CopyBlock
-            label="OmO prompt"
-            copyLabel="Copy prompt"
-            text={omoPrompt}
-            copied={isCopied("omo", omoPrompt)}
-            onCopy={() => void copy("omo", omoPrompt)}
-          />
-        </section>
         <section aria-labelledby="agent-any" className="flex flex-col gap-1.5">
           <h3 id="agent-any" className="text-base font-semibold text-foreground">
-            Any other agent
+            {tr("Agent prompt")}
           </h3>
           <p className="text-prose text-pretty text-muted-foreground">
-            Copy this prompt into any agent that can run a command.
+            {tr("Copy this prompt into any agent that can run a command.")}
           </p>
           <CopyBlock
-            label="Agent prompt"
-            copyLabel="Copy prompt"
+            label={tr("Agent prompt")}
+            copyLabel={tr("Copy prompt")}
             text={promptText}
             copied={isCopied("prompt", promptText)}
             onCopy={() => void copy("prompt", promptText)}
           />
         </section>
         <p className="text-prose text-pretty text-muted-foreground">
-          Each prompt carries a one-time pairing secret: it works once, for 10 minutes, and the agent then asks to join,
-          as a phone does.
+          {tr(
+            "This prompt carries a one-time pairing secret: it works once, for 10 minutes, and the agent then asks to join, as a phone does.",
+          )}
         </p>
-        <h3 className="text-base font-semibold text-foreground">Or set it up by hand</h3>
+        <h3 className="text-base font-semibold text-foreground">{tr("Or set it up by hand")}</h3>
         <div className="flex flex-col gap-1.5">
-          <p className="text-prose text-foreground">On the agent's computer, pair once:</p>
+          <p className="text-prose text-foreground">{tr("On the agent's computer, pair once:")}</p>
           <CopyBlock
-            label="Pairing command"
+            label={tr("Pairing command")}
             text={pairing}
             copied={isCopied("pair", pairing)}
             onCopy={() => void copy("pair", pairing)}
           />
           <p className="text-prose text-muted-foreground">
-            {"Or type this code there: "}
+            {tr("Or type this code there: ")}
             <span data-pair-code className="font-mono font-semibold tracking-widest text-foreground select-all">
               {offerCode(view.offer)}
             </span>
           </p>
         </div>
-        <p className="text-prose text-foreground">Then add it to your agent:</p>
+        <p className="text-prose text-foreground">{tr("Then add it to your agent:")}</p>
         <div className="flex flex-col">
           {AGENTS.map((agent) => {
             const snippet = agentSnippet(agent, view.offer.hostId);
+            const title = agent === "other" ? tr(snippet.title) : snippet.title;
             return (
               <div key={agent} className={cn(listRowClass, "flex-col items-stretch gap-2")}>
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-                  <p className="text-base text-foreground">{snippet.title}</p>
+                  <p className="text-base text-foreground">{title}</p>
                   {snippet.where === null ? null : (
-                    <p className="font-mono text-xs text-muted-foreground">{snippet.where}</p>
+                    <p className="font-mono text-xs text-muted-foreground">
+                      {agent === "other" ? tr(snippet.where) : snippet.where}
+                    </p>
                   )}
                 </div>
                 <CopyBlock
-                  label={`${snippet.title} config`}
-                  copyLabel="Copy"
+                  label={tr("{title} config", { title })}
+                  copyLabel={tr("Copy")}
                   text={snippet.text}
                   copied={isCopied(agent, snippet.text)}
                   onCopy={() => void copy(agent, snippet.text)}
@@ -176,7 +165,7 @@ function AgentInviteBody({ offer, inlineRetry }: { readonly offer: PairOfferStat
         </div>
         {note === undefined ? null : <p className="text-prose text-pretty text-muted-foreground">{note}</p>}
         <p data-numeric="" className="text-xs text-muted-foreground">
-          {expiryLine(view.offer, now)} It works once.
+          {expiryLine(view.offer, now)} {tr("It works once.")}
         </p>
       </div>
     );
@@ -184,16 +173,20 @@ function AgentInviteBody({ offer, inlineRetry }: { readonly offer: PairOfferStat
 
   if (view.kind === "paired") {
     const configText = hostId === null ? null : mcpConfig(hostId);
+    const deviceName = view.device === null ? tr("A device") : view.device.name;
     return (
       <div className="flex flex-col gap-3">
         <p className="text-prose text-pretty text-muted-foreground">
-          {view.device === null ? "A device" : view.device.name} is paired with this computer.
-          {configText === null ? "" : " Paste this into the assistant's MCP settings:"}
+          {configText === null
+            ? tr("{name} is paired with this computer.", { name: deviceName })
+            : tr("{name} is paired with this computer. Paste this into the assistant's MCP settings:", {
+                name: deviceName,
+              })}
         </p>
         {configText === null ? null : (
           <CopyBlock
-            label="MCP settings config"
-            copyLabel="Copy config"
+            label={tr("MCP settings config")}
+            copyLabel={tr("Copy config")}
             text={configText}
             copied={isCopied("config", configText)}
             onCopy={() => void copy("config", configText)}
@@ -206,19 +199,20 @@ function AgentInviteBody({ offer, inlineRetry }: { readonly offer: PairOfferStat
   if (view.kind === "approval") {
     return (
       <p role="status" className="text-prose text-pretty text-foreground">
-        The agent is waiting for your approval. Compare the code it shows with the one Doriterm asks you about, then
-        approve it there or in Settings, under Machines.
+        {tr(
+          "The agent is waiting for your approval. Compare the code it shows with the one Doriterm asks you about, then approve it there or in Settings, under Machines.",
+        )}
       </p>
     );
   }
 
   const notice =
     view.kind === "expired" ? (
-      <Notice tone="warning" title="This invite expired">
-        Open a new one to connect a client.
+      <Notice tone="warning" title={tr("This invite expired")}>
+        {tr("Open a new one to connect a client.")}
       </Notice>
     ) : (
-      <Notice tone="warning" title="This computer's host did not answer">
+      <Notice tone="warning" title={tr("This computer's host did not answer")}>
         {view.reason}
       </Notice>
     );
@@ -228,7 +222,7 @@ function AgentInviteBody({ offer, inlineRetry }: { readonly offer: PairOfferStat
     <div className="flex flex-col items-start gap-3">
       {notice}
       <Button variant="primary" onClick={again}>
-        Open a new invite
+        {tr("Open a new invite")}
       </Button>
     </div>
   );

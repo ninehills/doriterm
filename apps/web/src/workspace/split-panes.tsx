@@ -1,4 +1,5 @@
 import type { HcConnection } from "@doriface/client";
+import { useT } from "@doriface/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { type Axis, type Node, nodeAt, pathTo, resizeAt } from "@doriface/protocol/layout";
 import { dropPreview } from "../layout/drop-zone.ts";
@@ -119,6 +120,7 @@ function driverIn(layout: Layout, tab: LayoutTab, pane: LayoutPane): string | nu
 }
 
 export function SplitPanes(props: SplitPanesProps) {
+  const t = useT();
   const { connection, terminals, layout, titles, sends, dock } = props;
   const actions = usePaneActions(props);
   const [ref, box, page] = useBoxSize();
@@ -158,9 +160,9 @@ export function SplitPanes(props: SplitPanesProps) {
   // Over the strip, a hollow tab opens where the pane will land as a tab of its own (landsAfter, as the write puts it).
   const slotAfter = drag?.onStrip === true ? landsAfter(layout.shown, drag.tab) : null;
   useEffect(() => {
-    stripDrop?.setSlot(slotAfter === null ? null : { after: slotAfter, label: "Move to new tab" });
+    stripDrop?.setSlot(slotAfter === null ? null : { after: slotAfter, label: t("Move to new tab") });
     return () => stripDrop?.setSlot(null);
-  }, [slotAfter, stripDrop]);
+  }, [slotAfter, stripDrop, t]);
   // A terminal dragged from the sidebar or tab strip drops on the tab in view, as a pane dragged by its header does.
   const fromList = useTerminalDrag();
   useTerminalDropSurface({
@@ -201,7 +203,7 @@ export function SplitPanes(props: SplitPanesProps) {
               key={tab.mount ?? tab.key}
               id={panelId(tab.key)}
               role="tabpanel"
-              aria-label={titles.get(tab.key) ?? (tab.name === "" ? "Tab" : tab.name)}
+              aria-label={titles.get(tab.key) ?? (tab.name === "" ? t("Tab") : tab.name)}
               hidden={!selected}
               className="absolute inset-0"
             >

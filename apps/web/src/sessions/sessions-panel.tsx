@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import type { JsonObject } from "@doriface/protocol";
-import { Notice } from "@doriface/ui";
+import { Notice, useT } from "@doriface/ui";
 import { use, useState, useSyncExternalStore } from "react";
 import { NO_TERMINALS } from "../roster/terminals-state.ts";
 import { LiveTerminalsContext } from "../workspace/use-shown.ts";
@@ -30,6 +30,7 @@ export interface SessionsPanelProps {
 const nothing = (): (() => void) => () => undefined;
 
 export function SessionsPanel({ connection, host, heading = true }: SessionsPanelProps) {
+  const t = useT();
   const live = use(LiveTerminalsContext);
   const terminals = useSyncExternalStore(
     live?.subscribe ?? nothing,
@@ -57,7 +58,7 @@ export function SessionsPanel({ connection, host, heading = true }: SessionsPane
   return (
     <div className="min-h-0 flex-1 overflow-y-auto bg-background">
       {failure === null ? null : (
-        <Notice tone="error" title="Restore stopped" className="mx-auto mt-6 max-w-5xl">
+        <Notice tone="error" title={t("Restore stopped")} className="mx-auto mt-6 max-w-5xl">
           {failure}
         </Notice>
       )}

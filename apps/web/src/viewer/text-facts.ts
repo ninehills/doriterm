@@ -1,4 +1,5 @@
 import { EXTENSION_TO_FILE_FORMAT } from "@pierre/diffs";
+import { t } from "@doriface/ui";
 
 /** How a text file ends its lines: the first break decides, as editors report it. */
 export function lineEnding(text: string): "LF" | "CRLF" | "CR" {
@@ -38,7 +39,7 @@ export function languageOf(path: string): string {
   const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
   const dot = name.lastIndexOf(".");
   const format = dot <= 0 ? undefined : EXTENSION_TO_FILE_FORMAT[name.slice(dot + 1)];
-  if (format === undefined) return NAMES["text"] ?? "Plain text";
+  if (format === undefined || format === "text") return t("Plain text");
   return NAMES[format] ?? format.charAt(0).toUpperCase() + format.slice(1);
 }
 

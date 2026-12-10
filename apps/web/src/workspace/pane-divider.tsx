@@ -1,4 +1,4 @@
-import { cn } from "@doriface/ui";
+import { cn, useT } from "@doriface/ui";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { setPaneResizing } from "../layout/pane-resizing.ts";
 import type { Divider, Rect } from "../layout/rects.ts";
@@ -30,6 +30,7 @@ const REACH = 4;
  * puts it halfway between its two sides' outer edges.
  */
 export function PaneDivider(props: PaneDividerProps) {
+  const t = useT();
   const { divider, container, position, onPreview, onDrop, onResize, onEqualize } = props;
   const row = divider.axis === "row";
   const length = row ? container.width : container.height;
@@ -90,7 +91,7 @@ export function PaneDivider(props: PaneDividerProps) {
       role="separator"
       tabIndex={0}
       aria-orientation={row ? "vertical" : "horizontal"}
-      aria-label={row ? "Resize the panes left and right" : "Resize the panes above and below"}
+      aria-label={row ? t("Resize the panes left and right") : t("Resize the panes above and below")}
       aria-valuemin={Math.round(position.min)}
       aria-valuemax={Math.round(position.max)}
       aria-valuenow={Math.round(position.now)}

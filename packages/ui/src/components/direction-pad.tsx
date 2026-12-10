@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CornerDownLeft, Delete, Eraser } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
+import { useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import { keepFocus } from "./extra-key-button.tsx";
 
@@ -41,10 +42,11 @@ export interface DirectionPadProps {
  * the key that opened it, with a tail pointing at that key (#2778). 48 pt keys, so every key is a thumb's target.
  */
 export function DirectionPad({ onKey, tail, className, style }: DirectionPadProps) {
+  const t = useT();
   return (
     <div
       role="group"
-      aria-label="Arrow keys"
+      aria-label={t("Arrow keys")}
       // A press anywhere in the bubble, an empty cell or its padding as well as a key, keeps the keyboard up (#2871).
       onMouseDown={keepFocus}
       style={style}
@@ -61,7 +63,7 @@ export function DirectionPad({ onKey, tail, className, style }: DirectionPadProp
           <button
             key={key.id}
             type="button"
-            aria-label={key.name}
+            aria-label={t(key.name)}
             onClick={() => onKey?.(key.id)}
             className={cn(
               "flex size-12 items-center justify-center rounded-xl bg-raised text-foreground outline-none active:bg-selected [&_svg:not([data-slot=spinner])]:size-5",

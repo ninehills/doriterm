@@ -9,15 +9,17 @@ import {
   type Terminal,
   waitsOnApproval,
 } from "@doriface/protocol";
-import type { ApprovalBannerState } from "@doriface/ui";
+import { t, type ApprovalBannerState } from "@doriface/ui";
 
 export function answeredWhere(record: Pick<ApprovalRecord, "by" | "client">, self: Answerer): string {
-  return record.client === self.client ? "from this device" : `Answered on another device (${record.by})`;
+  return record.client === self.client
+    ? t("from this device")
+    : t("Answered on another device ({by})", { by: record.by });
 }
 
 /** A record's answer in the agent's own words; a record of an older client says only Allow or Deny. */
 export function recordLabel(record: Pick<ApprovalRecord, "answer" | "choice">): string {
-  return record.choice ?? (record.answer === "allow" ? "Allowed" : "Denied");
+  return record.choice ?? (record.answer === "allow" ? t("Allowed") : t("Denied"));
 }
 
 export function stateAfterAnswer(
@@ -55,8 +57,8 @@ function stateAfterLoss(record: ApprovalRecord, self: Answerer): ApprovalBannerS
         kind: "elsewhere",
         where:
           record.client === self.client
-            ? "An earlier answer from this device is not confirmed yet"
-            : `Being answered on another device (${record.by})`,
+            ? t("An earlier answer from this device is not confirmed yet")
+            : t("Being answered on another device ({by})", { by: record.by }),
       };
     case "unknown":
       return { kind: "unknown" };

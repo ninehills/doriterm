@@ -1,4 +1,5 @@
 import type { MachineView } from "@doriface/protocol";
+import { t } from "@doriface/ui";
 import { machineCause } from "../workspace/machine-cause.ts";
 import { offlineReason, stateLabel } from "../workspace/machine-state.ts";
 import type { MachineEntry } from "../workspace/machines.ts";
@@ -39,18 +40,18 @@ export function filesMachines(
           on: entry.local ? null : entry.name,
           local: entry.local,
           state: entry.local ? "connected" : entry.state,
-          label: entry.local ? "local" : stateLabel(entry.state),
+          label: entry.local ? t("local") : stateLabel(entry.state),
           connected: entry.local || entry.state === "connected",
           alarm: !entry.local && isAlarm(entry.state),
         }))
       : [
           {
             id: "local",
-            name: core.name || "local",
+            name: core.name || t("local"),
             on: null,
             local: true,
             state: "connected",
-            label: "local",
+            label: t("local"),
             connected: true,
             alarm: false,
           },
@@ -112,8 +113,8 @@ export function machineUnavailable(
   if (!machinesListed) {
     return {
       kind: "connecting",
-      title: `Connecting to ${on}`,
-      detail: `Waiting for ${on}'s machine status.`,
+      title: t("Connecting to {machine}", { machine: on }),
+      detail: t("Waiting for {machine}'s machine status.", { machine: on }),
       retryable: false,
       machine: on,
     };
@@ -122,7 +123,10 @@ export function machineUnavailable(
   return {
     kind: "offline",
     title: offlineReason(on),
-    detail: `${on} isn't in this machine's list right now. Open Devices to add it again, or choose another machine.`,
+    detail: t(
+      "{machine} isn't in this machine's list right now. Open Devices to add it again, or choose another machine.",
+      { machine: on },
+    ),
     retryable: false,
     machine: on,
   };

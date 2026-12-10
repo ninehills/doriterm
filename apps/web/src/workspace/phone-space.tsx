@@ -1,5 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import { Button, EmptyState, IconButton, Menu, ScrollArea } from "@doriface/ui";
+import { Button, EmptyState, IconButton, Menu, ScrollArea, useT } from "@doriface/ui";
 import { ChevronLeft, Ellipsis, FolderOpen, Plus, SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ListedSpace, Session } from "./model.ts";
@@ -44,11 +44,19 @@ export interface PhoneSpaceProps {
   readonly embedded?: boolean;
 }
 
+const FROM_BACK: Readonly<Record<PhoneSection, string>> = {
+  agents: "Back to agents",
+  spaces: "Back to spaces",
+  devices: "Back to devices",
+  sessions: "Back to sessions",
+};
+
 /**
  * A space on a phone: its running tabs, one row each, and New tab in it at the bottom, within thumb reach (#1387). It is
  * pushed over the list, so it slides in from the trailing edge (DESIGN.md 6, Standard); Back unmounts it at once.
  */
 export function PhoneSpace(props: PhoneSpaceProps) {
+  const t = useT();
   const { connection, space, terminals, host, arrive, from, onOpen, onOpenPanel, onBack, onNew, onFiles } = props;
   const now = useNow();
   const closing = useSpaceClosing();
@@ -86,8 +94,16 @@ export function PhoneSpace(props: PhoneSpaceProps) {
       onBack={onBack}
       actions={
         <>
-          <IconButton label={`Files in ${space.name}`} icon={<FolderOpen />} size="md" onClick={onFiles} />
-          <Menu align="end" trigger={<IconButton label={`More for ${space.name}`} icon={<Ellipsis />} size="md" />}>
+          <IconButton
+            label={t("Files in {name}", { name: space.name })}
+            icon={<FolderOpen />}
+            size="md"
+            onClick={onFiles}
+          />
+          <Menu
+            align="end"
+            trigger={<IconButton label={t("More for {name}", { name: space.name })} icon={<Ellipsis />} size="md" />}
+          >
             <SpaceMenuItems space={space} reorder={undefined} />
           </Menu>
         </>
@@ -107,22 +123,22 @@ export function PhoneSpace(props: PhoneSpaceProps) {
         <EmptyState
           className="my-auto"
           icon={<SquareTerminal aria-hidden />}
-          title={`Nothing is running in ${space.name}`}
+          title={t("Nothing is running in {name}", { name: space.name })}
           description={
             waiting === null
-              ? "Its last tab ended. Start a shell or an agent here, or close the space."
+              ? t("Its last tab ended. Start a shell or an agent here, or close the space.")
               : notNowText(
                   waiting,
-                  "New tab here and Close space come back by themselves once the machine can take them.",
+                  t("New tab here and Close space come back by themselves once the machine can take them."),
                 )
           }
           actions={
             <>
               <Button variant="primary" disabled={waiting !== null} onClick={onNew}>
-                New tab here
+                {t("New tab here")}
               </Button>
               <Button disabled={waiting !== null} onClick={() => closing.ask(space.id)}>
-                Close space
+                {t("Close space")}
               </Button>
             </>
           }
@@ -130,7 +146,7 @@ export function PhoneSpace(props: PhoneSpaceProps) {
       ) : (
         <>
           <ScrollArea slot="space-tabs" className="flex-1" viewportRef={tabsViewport}>
-            <section aria-label="Tabs" className="flex flex-col gap-3 px-3 pt-3 pb-3">
+            <section aria-label={t("Tabs")} className="flex flex-col gap-3 px-3 pt-3 pb-3">
               {maps.map(({ at, shape }) => (
                 <TabMap
                   key={at}
@@ -146,7 +162,7 @@ export function PhoneSpace(props: PhoneSpaceProps) {
             </section>
           </ScrollArea>
           <div className="flex shrink-0 flex-col gap-2 px-4 pt-2 pb-[max(1rem,calc(var(--safe-bottom)+0.5rem))]">
-            {waiting === null ? null : <NotNowLine action="New tab" why={waiting} />}
+            {waiting === null ? null : <NotNowLine action={t("New tab")} why={waiting} />}
             <Button
               variant="primary"
               size="lg"
@@ -155,7 +171,7 @@ export function PhoneSpace(props: PhoneSpaceProps) {
               onClick={onNew}
             >
               <Plus aria-hidden />
-              <span className="min-w-0 truncate">{`New tab in ${space.name}`}</span>
+              <span className="min-w-0 truncate">{t("New tab in {name}", { name: space.name })}</span>
             </Button>
           </div>
         </>
@@ -176,10 +192,16 @@ export function PhoneSpaceLoading(props: {
   readonly from: PhoneSection;
   readonly onBack: () => void;
 }) {
+  const t = useT();
   return (
-    <SpaceFrame arrive={false} from={props.from} onBack={props.onBack} title={<h1 className="sr-only">Space</h1>}>
+    <SpaceFrame
+      arrive={false}
+      from={props.from}
+      onBack={props.onBack}
+      title={<h1 className="sr-only">{t("Space")}</h1>}
+    >
       {props.error === null ? (
-        <QuietBusy label="Loading the space" text="Loading the space…" className="h-full" />
+        <QuietBusy label={t("Loading the space")} text={t("Loading the space…")} className="h-full" />
       ) : (
         <TerminalsLoadError cause={props.error} onRetry={props.onRetry} />
       )}
@@ -198,6 +220,7 @@ function SpaceFrame(props: {
   readonly actions?: ReactNode;
   readonly children: ReactNode;
 }) {
+  const t = useT();
   const content = (
     <>
       <header
@@ -207,7 +230,7 @@ function SpaceFrame(props: {
       >
         <Button
           variant="ghost"
-          aria-label={`Back to ${props.from}`}
+          aria-label={t(FROM_BACK[props.from])}
           className="size-(--control) px-0 text-foreground"
           onClick={props.onBack}
         >

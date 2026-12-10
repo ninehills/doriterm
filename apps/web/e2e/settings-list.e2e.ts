@@ -46,15 +46,17 @@ for (const width of [390, 320]) {
   test(`at ${width}, every section's row is drawn whole, on top, under its group (#2914)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/settings");
-    await expect(page.locator("[data-settings-list]").getByRole("button", { name: "This device" })).toBeVisible();
+    await expect(page.locator("[data-settings-list]").getByRole("button", { name: "General" })).toBeVisible();
     const drawn = await rows(page);
     expect(drawn.labels).toEqual([
-      "This device",
-      "Machines",
+      "General",
       "Appearance",
       "Terminal",
-      "Key bar",
+      "Connection",
+      "Machines",
+      "MCP",
       "Keybindings",
+      "Key bar",
       "Voice input",
       "Links",
       "Notifications",
@@ -79,9 +81,9 @@ test("each section's row takes a 44 pt tap on a phone (#892)", async ({ page }) 
 test("a keyboard-focused row's ring is drawn whole, inside its card", async ({ page }) => {
   await page.goto("/settings");
   const list = page.locator("[data-settings-list]");
-  await list.getByRole("button", { name: "This device" }).focus();
+  await list.getByRole("button", { name: "General" }).focus();
   await page.keyboard.press("Tab");
-  const focused = list.getByRole("button", { name: "Machines" });
+  const focused = list.getByRole("button", { name: "Appearance" });
   await expect(focused).toBeFocused();
   const ring = await focused.evaluate((element) => {
     const style = getComputedStyle(element);

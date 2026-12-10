@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NeedsYouPill } from "./needs-you-pill.tsx";
+import { createDomHarness, createEvent } from "./scroll-area-test-harness.ts";
 
 const noop = (): void => {};
 
@@ -9,9 +12,8 @@ const shownText = (markup: string): string => markup.replace(/<[^>]*>/g, "");
 
 describe("NeedsYouPill", () => {
   test("renders nothing when no other terminal needs you", () => {
-    expect(NeedsYouPill({ count: 0, onOpen: noop })).toBeNull();
-    expect(NeedsYouPill({ count: -2, onOpen: noop })).toBeNull();
     expect(renderToStaticMarkup(<NeedsYouPill count={0} onOpen={noop} />)).toBe("");
+    expect(renderToStaticMarkup(<NeedsYouPill count={-2} onOpen={noop} />)).toBe("");
   });
 
   test("shows the count with its words and is named for what a tap does", () => {
@@ -31,16 +33,30 @@ describe("NeedsYouPill", () => {
     expect(shownText(compact)).not.toContain("needs you");
   });
 
-  test("a click opens the next terminal that needs you", () => {
+  test("a click opens the next terminal that needs you", async () => {
+    const h = createDomHarness();
+    const root = createRoot(h.container as unknown as Element);
     let calls = 0;
-    const element = NeedsYouPill({
-      count: 2,
-      onOpen: () => {
-        calls += 1;
-      },
-    });
-    const props = element?.props as { readonly onClick?: () => void } | undefined;
-    props?.onClick?.();
-    expect(calls).toBe(1);
+    try {
+      await act(async () =>
+        root.render(
+          <NeedsYouPill
+            count={2}
+            onOpen={() => {
+              calls += 1;
+            }}
+          />,
+        ),
+      );
+      const button = h.container.children[0];
+      expect(button).toBeDefined();
+      await act(async () => {
+        button?.dispatchEvent(createEvent("click", { bubbles: true, cancelable: true }));
+      });
+      expect(calls).toBe(1);
+    } finally {
+      await act(async () => root.unmount());
+      h.teardown();
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { IconButton, cn, inputClass } from "@doriface/ui";
+import { IconButton, cn, inputClass, useT } from "@doriface/ui";
 import { ChevronLeft, ChevronRight, RotateCw, X } from "lucide-react";
 import type { FormEvent, Ref } from "react";
 import type { BrowserCommand } from "./browser-bridge.ts";
@@ -36,6 +36,7 @@ export function BrowserBar({
   readonly onSubmit: (event: FormEvent) => void;
   readonly onCommand: (kind: PageCommand) => void;
 }) {
+  const t = useT();
   return (
     <form
       onSubmit={onSubmit}
@@ -43,19 +44,19 @@ export function BrowserBar({
       className="flex min-h-9 min-w-0 shrink-0 items-center gap-1 border-b border-border px-1.5 py-1 coarse:gap-0.5 coarse:px-2 coarse:py-1.5"
     >
       <IconButton
-        label="Back"
+        label={t("Back")}
         icon={<ChevronLeft />}
         disabled={!live || !canGoBack}
         onClick={() => onCommand("back")}
       />
       <IconButton
-        label="Forward"
+        label={t("Forward")}
         icon={<ChevronRight />}
         disabled={!live || !canGoForward}
         onClick={() => onCommand("forward")}
       />
       <IconButton
-        label={loading ? "Stop" : "Reload"}
+        label={loading ? t("Stop") : t("Reload")}
         icon={loading ? <X /> : <RotateCw />}
         disabled={!live}
         onClick={() => onCommand(loading ? "stop" : "reload")}
@@ -69,8 +70,8 @@ export function BrowserBar({
       >
         <input
           ref={addressRef}
-          aria-label="Address"
-          placeholder="Enter an address"
+          aria-label={t("Address")}
+          placeholder={t("Enter an address")}
           autoFocus={focusAddress}
           value={address}
           onChange={(event) => onAddress(event.target.value)}
@@ -78,7 +79,9 @@ export function BrowserBar({
           className="h-full min-w-0 flex-1 bg-transparent text-foreground outline-none"
         />
         {via === null ? null : (
-          <span className="max-w-28 shrink-0 truncate text-xs text-muted-foreground">via {via}</span>
+          <span className="max-w-28 shrink-0 truncate text-xs text-muted-foreground">
+            {t("via {machine}", { machine: via })}
+          </span>
         )}
       </label>
     </form>

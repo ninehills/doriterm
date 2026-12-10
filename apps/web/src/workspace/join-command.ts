@@ -1,5 +1,6 @@
 import type { EventFeed, HcConnection } from "@doriface/client";
 import { HcRpcError, MESH_OFFER_DOC, parseMeshOfferDoc } from "@doriface/protocol";
+import { t } from "@doriface/ui";
 import { useEffect, useRef, useState } from "react";
 import { WEB_ORIGINS } from "../config/origin.ts";
 
@@ -144,8 +145,9 @@ export function useJoinOffer(connection: HcConnection, open: boolean, client = f
       if (answered) return;
       settle({
         phase: "failed",
-        reason:
+        reason: t(
           "This host did not answer. It may be older than this app: update doriface-host, or use the steps below.",
+        ),
       });
     }, OFFER_ANSWER_MS);
     let failures = 0;

@@ -1,4 +1,4 @@
-import { Badge, SegmentedControl } from "@doriface/ui";
+import { Badge, SegmentedControl, useT } from "@doriface/ui";
 import { use, useCallback, useMemo, useState } from "react";
 import { useConnection } from "../connection/store.ts";
 import { DisconnectMachineDialog } from "../mesh/disconnect-machine.tsx";
@@ -51,6 +51,7 @@ function useHubView(): readonly [HubView, (view: HubView) => void] {
  * the layout document, so it shows as a tab on every device and an agent opens it with `dt.devices.show()`.
  */
 export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
+  const t = useT();
   const machines = useMachinesContext();
   const { spaces } = useSpaceSelection();
   const live = use(LiveTerminalsContext);
@@ -85,16 +86,17 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
   );
   const rows = useMemo(
     () => machineRows(machines.entries, machines.views, counts, now, hostOf, transportOf),
-    [machines, counts, now, hostOf, transportOf],
+    [machines, counts, now, hostOf, transportOf, t],
   );
   const devices = useMemo(
     () => (paired.view.kind === "listed" ? deviceRows(paired.view.devices, now) : []),
-    [paired.view, now],
+    [paired.view, now, t],
   );
+  const viewOptions = useMemo(() => HUB_VIEWS.map((option) => ({ value: option.value, label: t(option.label) })), [t]);
   const listed = paired.view.kind === "listed" ? paired.view.devices : [];
   return (
     <section
-      aria-label="Devices"
+      aria-label={t("Devices")}
       className="@container/hub flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-card"
       data-slot="devices-hub"
     >
@@ -105,8 +107,8 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
           onAdd={() => machines.openConnect("computer")}
         />
         <SegmentedControl
-          label="Show devices as"
-          options={HUB_VIEWS}
+          label={t("Show devices as")}
+          options={viewOptions}
           value={view}
           onValueChange={setView}
           className="self-start"
@@ -124,7 +126,7 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
           />
         ) : (
           <>
-            <Section title="Machines" count={rows.length}>
+            <Section title={t("Machines")} count={rows.length}>
               {rows.map((row) => (
                 <Row
                   key={row.id}
@@ -134,7 +136,7 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
                   detail={row.detail}
                   chip={
                     <Badge tone={MACHINE_TONE[row.state]} className={CHIP}>
-                      {STATE_LABEL[row.state]}
+                      {t(STATE_LABEL[row.state])}
                     </Badge>
                   }
                   details={row.problem?.details ?? null}

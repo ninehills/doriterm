@@ -1,6 +1,6 @@
 import type { CardBody } from "@doriface/mesh";
 import { meshRevokeCommand, type MeshMemberStatus } from "@doriface/protocol";
-import { Badge, Button, SettingRow } from "@doriface/ui";
+import { Badge, Button, SettingRow, useT } from "@doriface/ui";
 import { useState } from "react";
 import type { MeshRevoke } from "../desktop/mesh-revoke.ts";
 import { Command } from "../mesh/mesh-rows.tsx";
@@ -9,14 +9,17 @@ import { formatAge } from "../workspace/model.ts";
 import { Subgroup } from "./settings-layout.tsx";
 
 export function RevokeCommand({ name }: { readonly name: string }) {
+  const tr = useT();
   const command = meshRevokeCommand(name);
-  return command === undefined ? null : <Command command={command} label={`Copy the command that removes ${name}`} />;
+  return command === undefined ? null : (
+    <Command command={command} label={tr("Copy the command that removes {name}", { name })} />
+  );
 }
 
-function ageLabel(at: number | null | undefined, now: number): string {
-  if (at === undefined || at === null) return "not recorded";
+function ageLabel(at: number | null | undefined, now: number, tr: ReturnType<typeof useT>): string {
+  if (at === undefined || at === null) return tr("not recorded");
   const age = formatAge(at, now);
-  return age === "<1m" ? "just now" : `${age} ago`;
+  return age === "<1m" ? tr("just now") : tr("{age} ago", { age });
 }
 
 /** Revokes an MCP OAuth device's tokens and, when a signed mesh revoke path is available, revokes its single mesh key. */
@@ -66,6 +69,7 @@ export function BrowserMemberList({
   readonly meshRevoke?: MeshRevoke | null | undefined;
   readonly onRevoked?: (() => void) | undefined;
 }) {
+  const tr = useT();
   const loaded = useOAuthDevices(mcpDevices === undefined);
   const devices = mcpDevices ?? loaded.devices;
   const [revokingId, setRevokingId] = useState<string | undefined>();
@@ -85,7 +89,7 @@ export function BrowserMemberList({
         meshRevoke,
       });
       if (!ok) {
-        setErrors((prev) => ({ ...prev, [device.deviceId]: "Could not revoke OAuth access." }));
+        setErrors((prev) => ({ ...prev, [device.deviceId]: tr("Could not revoke OAuth access.") }));
         return;
       }
       loaded.markRevoked(device.deviceId);
@@ -94,7 +98,7 @@ export function BrowserMemberList({
     } catch (error) {
       setErrors((prev) => ({
         ...prev,
-        [device.deviceId]: error instanceof Error ? error.message : "Could not revoke OAuth access.",
+        [device.deviceId]: error instanceof Error ? error.message : tr("Could not revoke OAuth access."),
       }));
     } finally {
       setRevokingId((current) => (current === device.deviceId ? undefined : current));
@@ -102,19 +106,22 @@ export function BrowserMemberList({
   };
 
   return (
-    <Subgroup id="browser-members" title="Browsers and phones">
+    <Subgroup id="browser-members" title={tr("Browsers and phones")}>
       {clients.map((client) => {
         const restored = readmissions?.find((entry) => entry.signPub === client.signPub)?.at;
         const at = observations?.find((member) => member.hostId === client.hostId)?.lastSessionAt;
-        const time = ageLabel(at, now);
+        const time = ageLabel(at, now, tr);
         const report =
           observer === undefined || observations === undefined
-            ? "Last session: unavailable"
-            : `Last session on ${observer}: ${time}`;
+            ? tr("Last session: unavailable")
+            : tr("Last session on {observer}: {time}", { observer, time });
         const mcpDevice = matchMcpDevice(client, devices);
         const isRevoked = mcpDevice !== undefined && revokedIds.has(mcpDevice.deviceId);
         const revokeError = mcpDevice === undefined ? undefined : errors[mcpDevice.deviceId];
-        const baseTitle = `${client.name}${client.signPub !== undefined && client.signPub === self ? " (this browser)" : ""}`;
+        const baseTitle =
+          client.signPub !== undefined && client.signPub === self
+            ? tr("{name} (this browser)", { name: client.name })
+            : client.name;
         return (
           <SettingRow
             key={client.hostId}
@@ -134,16 +141,19 @@ export function BrowserMemberList({
                 <span className="block">{report}</span>
                 {mcpDevice === undefined ? null : (
                   <span className="block">
-                    {`OAuth client: ${mcpDevice.clientName} · Last MCP call: ${ageLabel(mcpDevice.lastCallAt, now)}`}
+                    {tr("OAuth client: {client} · Last MCP call: {when}", {
+                      client: mcpDevice.clientName,
+                      when: ageLabel(mcpDevice.lastCallAt, now, tr),
+                    })}
                   </span>
                 )}
-                {isRevoked ? <span className="block text-muted-foreground">OAuth access revoked.</span> : null}
+                {isRevoked ? <span className="block text-muted-foreground">{tr("OAuth access revoked.")}</span> : null}
                 {revokeError === undefined ? null : (
                   <span className="block text-status-blocked-text">{revokeError}</span>
                 )}
                 {restored === undefined ? null : (
                   <span className="block">
-                    Readmitted at{" "}
+                    {tr("Readmitted at")}{" "}
                     <time dateTime={new Date(restored).toISOString()}>{new Date(restored).toLocaleString()}</time>.
                   </span>
                 )}
@@ -156,12 +166,12 @@ export function BrowserMemberList({
                   variant="ghost"
                   size="sm"
                   className="text-destructive"
-                  aria-label={`Revoke ${client.name}`}
+                  aria-label={tr("Revoke {name}", { name: client.name })}
                   loading={revokingId === mcpDevice.deviceId}
                   disabled={revokingId !== undefined}
                   onClick={() => void revokeMcp(mcpDevice, client.hostId)}
                 >
-                  Revoke
+                  {tr("Revoke")}
                 </Button>
               ) : null
             }

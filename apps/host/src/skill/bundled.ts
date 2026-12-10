@@ -9,14 +9,8 @@ const bundle = (name: string, files: ReturnType<typeof readSkillSource>): SkillB
   files: stampSkill(files, HOST_VERSION),
 });
 
-/**
- * The skills this host build carries, as they were when it was built, each stamped with the host's version:
- * `skills/doriterm` (plain hc commands, also served over MCP) and `skills/doriterm-ultimate` (the Doriterm SDK).
- */
-export const BUNDLED_SKILLS: readonly SkillBundle[] = [
-  bundle("doriterm", readSkillSource("doriterm")),
-  bundle("doriterm-ultimate", readSkillSource("doriterm-ultimate")),
-];
+/** The `doriterm` skill this host build carries, stamped with the host's version. */
+export const BUNDLED_SKILL: SkillBundle = bundle("doriterm", readSkillSource("doriterm"));
 
-/** The `doriterm` skill alone: the one the MCP server attaches as resources. */
-export const BUNDLED_SKILL: SkillBundle = BUNDLED_SKILLS[0] ?? bundle("doriterm", []);
+/** The skills this host build carries (`doriterm`). */
+export const BUNDLED_SKILLS: readonly SkillBundle[] = [BUNDLED_SKILL];

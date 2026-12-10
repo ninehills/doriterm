@@ -11,13 +11,15 @@ const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
 interface Options {
-  /** Which bases hold the release: get.doriterm.com's /v/0.1.17, the GitHub release, or both. */
+  /** Which bases hold the release: GET_ORIGIN's /v/0.1.17, the GitHub release, or both. */
   readonly on: readonly ("get" | "github")[];
   readonly signature?: "valid" | "invalid" | "none";
   /** Whether the binary lists --auto-update in its --help (a host from before #1969 does not). */
   readonly autoUpdate?: boolean;
   /** The release the script is stamped with (default v0.1.17, from before releases were signed). */
   readonly release?: string;
+  /** When true, leaves install.sh unstamped and writes host/stable/manifest.json on GET_ORIGIN. */
+  readonly unstampedManifest?: boolean;
 }
 
 function rig(options: Options) {
@@ -57,8 +59,16 @@ function rig(options: Options) {
     if ((options.signature ?? "valid") !== "none")
       writeFileSync(join(base, "SHA256SUMS.txt.sig"), options.signature ?? "valid");
   }
+  if (options.unstampedManifest === true) {
+    const manifestDir = join(root, "get", "host", "stable");
+    mkdirSync(manifestDir, { recursive: true });
+    writeFileSync(join(manifestDir, "manifest.json"), JSON.stringify({ version: release.slice(1) }));
+  }
   const script = join(root, "install.sh");
-  writeFileSync(script, SCRIPT.replaceAll("__DORIFACE_RELEASE__", release));
+  writeFileSync(
+    script,
+    options.unstampedManifest === true ? SCRIPT : SCRIPT.replaceAll("__DORIFACE_RELEASE__", release),
+  );
   const run = (...args: string[]) => {
     const proc = Bun.spawnSync(["/bin/sh", script, "--no-pair", ...args], {
       env: {
@@ -84,7 +94,7 @@ function rig(options: Options) {
   return { run, root };
 }
 
-test("a stamped install.sh downloads its release from get.doriterm.com, has the binary check the signature, and updates itself", () => {
+test("a stamped install.sh downloads its release from GET_ORIGIN, has the binary check the signature, and updates itself", () => {
   const result = rig({ on: ["get", "github"] }).run();
   expect(result.code).toBe(0);
   expect(result.out).toContain("/get/v/0.1.17");
@@ -97,7 +107,7 @@ test("a stamped install.sh downloads its release from get.doriterm.com, has the 
   expect(result.execStart).toEndWith("--auto-update stable");
 });
 
-test("when get.doriterm.com does not answer, the same release comes from GitHub", () => {
+test("when GET_ORIGIN does not answer, the same release comes from REPO_RELEASES", () => {
   const result = rig({ on: ["github"] }).run();
   expect(result.code).toBe(0);
   expect(result.out).toContain("did not answer; using file://");
@@ -139,4 +149,15 @@ test("--channel beta and --no-auto-update reach the service, and a host without 
   expect(rig({ on: ["get"], autoUpdate: false }).run().execStart).not.toContain("--auto-update");
   const refused = rig({ on: ["get"] }).run("--channel", "nightly");
   expect([refused.code, refused.out]).toEqual([1, "Doriterm: --channel wants stable or beta, not nightly\n"]);
+});
+
+test("an unstamped install.sh resolves the latest version from GET_ORIGIN/host/stable/manifest.json and verifies its signature", () => {
+  const result = rig({ on: ["get"], release: "v0.1.18", unstampedManifest: true }).run();
+  expect(result.code).toBe(0);
+  expect(result.out).toContain("/get/v/0.1.18");
+  expect(result.calls.slice(0, 2)).toEqual([
+    "systemctl --user show-environment",
+    expect.stringMatching(/^doriface-host verify-release .*SHA256SUMS\.txt .*SHA256SUMS\.txt\.sig$/),
+  ]);
+  expect(result.installed).toBe(true);
 });

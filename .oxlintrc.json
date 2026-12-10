@@ -12,7 +12,7 @@
     "typescript/consistent-type-imports": "error",
     "import/no-cycle": "error"
   },
-  "ignorePatterns": ["**/dist/**", "**/types/**", "**/.wrangler/**", ".relay/**", "skills/doriterm-ultimate/**"],
+  "ignorePatterns": ["**/dist/**", "**/types/**", "**/.wrangler/**", ".relay/**"],
   "overrides": [
     {
       "files": ["apps/web/src/**/*.ts", "apps/web/src/**/*.tsx"],

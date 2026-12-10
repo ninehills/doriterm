@@ -11,10 +11,10 @@ const bundle = {
   version: "0.1.22",
   files: [{ path: "SKILL.md", text: "---\nname: doriterm\n---\n" }],
 };
-const sdk = {
-  name: "doriterm-ultimate",
+const extra = {
+  name: "extra",
   version: "0.1.22",
-  files: [{ path: "SKILL.md", text: "---\nname: doriterm-ultimate\n---\n" }],
+  files: [{ path: "SKILL.md", text: "---\nname: extra\n---\n" }],
 };
 const now = () => new Date("2026-11-19T00:00:00.000Z");
 
@@ -84,18 +84,16 @@ describe("doriface-host skill", () => {
   test("every skill the host carries is installed and listed, and a copy changed by hand is named and left alone", async () => {
     let text = "";
     const both = (args: readonly string[]) =>
-      skillCommand(args, (chunk) => (text += chunk), { bundles: [bundle, sdk], home, now, notify: async () => 0 });
+      skillCommand(args, (chunk) => (text += chunk), { bundles: [bundle, extra], home, now, notify: async () => 0 });
     await both(["install"]);
-    expect(text).toBe(
-      "~/.agents/skills/doriterm: installed v0.1.22\n~/.agents/skills/doriterm-ultimate: installed v0.1.22\n",
-    );
-    writeFileSync(join(home, ".agents", "skills", "doriterm-ultimate", "SKILL.md"), "mine\n");
+    expect(text).toBe("~/.agents/skills/doriterm: installed v0.1.22\n~/.agents/skills/extra: installed v0.1.22\n");
+    writeFileSync(join(home, ".agents", "skills", "extra", "SKILL.md"), "mine\n");
     text = "";
     await both(["status"]);
     expect(text).toBe(
       "doriterm: bundled v0.1.22\n  ~/.agents/skills/doriterm: installed (v0.1.22)\n" +
-        "doriterm-ultimate: bundled v0.1.22\n" +
-        "  ~/.agents/skills/doriterm-ultimate: changed by hand since v0.1.22 was installed; left alone, not updated\n",
+        "extra: bundled v0.1.22\n" +
+        "  ~/.agents/skills/extra: changed by hand since v0.1.22 was installed; left alone, not updated\n",
     );
   });
 

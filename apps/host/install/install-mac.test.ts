@@ -55,6 +55,23 @@ describe("install.sh on macOS", () => {
     const before = readFileSync(plistFile, "utf8");
     expect(before).toContain(`<string>${r.root}/mesh &amp; &lt;state&gt;</string>`);
 
+    const envRun = install(r, ["--no-pair"], [], {
+      DORIFACE_RELAY_URL: "https://relay.custom.example",
+      DORIFACE_WEB_ORIGIN: "https://web.custom.example",
+      DORIFACE_UPDATE_ORIGIN: "https://update.custom.example",
+      HERDR_RELEASES_URL: "https://core.custom.example",
+      DORITERM_TELEMETRY_ENDPOINT: "https://otel.custom.example",
+    });
+    expect(envRun.code).toBe(0);
+    const plistWithEnv = readFileSync(plistFile, "utf8");
+    expect(plistWithEnv).toContain("<key>DORIFACE_RELAY_URL</key><string>https://relay.custom.example</string>");
+    expect(plistWithEnv).toContain("<key>DORIFACE_WEB_ORIGIN</key><string>https://web.custom.example</string>");
+    expect(plistWithEnv).toContain("<key>DORIFACE_UPDATE_ORIGIN</key><string>https://update.custom.example</string>");
+    expect(plistWithEnv).toContain("<key>HERDR_RELEASES_URL</key><string>https://core.custom.example</string>");
+    expect(plistWithEnv).toContain(
+      "<key>DORITERM_TELEMETRY_ENDPOINT</key><string>https://otel.custom.example</string>",
+    );
+
     // The upgrade, as #1966 ran it; launchd refuses the first bootstrap after the old agent leaves `print`.
     const agent = launchd(r.stubs, r.log, 1);
     writeFileSync(agent, "loaded");

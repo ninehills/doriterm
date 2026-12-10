@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   removeRigs,
   SCRIPT,
   USER,
+  sha256,
   stub,
   lingering,
   enabledLinger,
@@ -113,21 +114,47 @@ describe("install.sh on Linux", () => {
       stderr: "pipe",
     });
     const asked = readFileSync(r.log, "utf8");
+    expect(asked).toContain("curl https://dori.ninehills.tech/v/9.9.9/doriface-host-linux-x64");
     expect(asked).toContain(
-      "curl https://github.com/sisyphuslabs/doriterm/releases/download/v9.9.9/doriface-host-linux-x64",
+      "curl https://github.com/ninehills/doriterm/releases/download/v9.9.9/doriface-host-linux-x64",
     );
+    expect(asked).not.toContain("sisyphuslabs");
+    expect(asked).not.toContain("get.doriterm.com");
     expect(asked).not.toContain("/latest/");
 
-    // The repository copy, never stamped, asks for the latest release.
+    // The repository copy, never stamped, queries the stable manifest on GET_ORIGIN first, then falls back to REPO_RELEASES.
     writeFileSync(r.log, "");
     Bun.spawnSync(["/bin/sh", SCRIPT, "--no-service", "--no-pair"], {
       env: { HOME: r.home, PATH: [r.stubs, "/usr/bin", "/bin"].join(":"), TMPDIR: r.root },
       stdout: "pipe",
       stderr: "pipe",
     });
-    expect(readFileSync(r.log, "utf8")).toContain(
-      "curl https://github.com/sisyphuslabs/doriterm/releases/latest/download/doriface-host-linux-x64",
+    const unstampedAsked = readFileSync(r.log, "utf8");
+    expect(unstampedAsked).toContain("curl https://dori.ninehills.tech/host/stable/manifest.json");
+    expect(unstampedAsked).toContain(
+      "curl https://github.com/ninehills/doriterm/releases/latest/download/doriface-host-linux-x64",
     );
+    expect(unstampedAsked).not.toContain("sisyphuslabs");
+    expect(unstampedAsked).not.toContain("get.doriterm.com");
+  });
+
+  test("forwards explicit custom host environment variables into the generated systemd unit", () => {
+    const r = rig("Linux");
+    const run = install(r, ["--no-pair"], [], {
+      DORIFACE_RELAY_URL: "https://relay.custom.example",
+      DORIFACE_WEB_ORIGIN: "https://web.custom.example",
+      DORIFACE_UPDATE_ORIGIN: "https://update.custom.example",
+      HERDR_RELEASES_URL: "https://core.custom.example",
+      DORITERM_TELEMETRY_ENDPOINT: "https://otel.custom.example",
+    });
+    expect(run.err).toBe("");
+    expect(run.code).toBe(0);
+    const unit = readFileSync(join(r.home, ".config", "systemd", "user", "doriface-host.service"), "utf8");
+    expect(unit).toContain('Environment="DORIFACE_RELAY_URL=https://relay.custom.example"');
+    expect(unit).toContain('Environment="DORIFACE_WEB_ORIGIN=https://web.custom.example"');
+    expect(unit).toContain('Environment="DORIFACE_UPDATE_ORIGIN=https://update.custom.example"');
+    expect(unit).toContain('Environment="HERDR_RELEASES_URL=https://core.custom.example"');
+    expect(unit).toContain('Environment="DORITERM_TELEMETRY_ENDPOINT=https://otel.custom.example"');
   });
 
   test("a path with a percent sign reaches systemd as itself, not as a specifier", () => {
@@ -259,6 +286,44 @@ describe("install.sh on Linux", () => {
     expect(run.calls).toContain("systemctl --user disable --now doriface-host.service");
     expect(existsSync(join(r.home, ".config", "systemd", "user", "doriface-host.service"))).toBe(false);
     expect(existsSync(join(r.home, ".local", "bin", "doriface-host"))).toBe(false);
+  });
+
+  test("skips skill install by default and installs only the doriterm skill when --install-skills is passed", () => {
+    const cli = join(import.meta.dir, "..", "src", "cli.ts");
+    const wireRealSkillHost = (r: ReturnType<typeof rig>) => {
+      const host = [
+        "#!/bin/sh",
+        `echo "doriface-host $*" >> "${r.log}"`,
+        `if [ "$1" = --install-hc ]; then mkdir -p "$HOME/.local/bin"; printf '#!/bin/sh\\necho 0.1.17\\n' > "$HOME/.local/bin/hc"; chmod 755 "$HOME/.local/bin/hc"; exit 0; fi`,
+        `if [ "$1" = --help ]; then printf 'doriface-host skill install\\n'; exit 0; fi`,
+        `if [ "$1" = skill ]; then exec "${process.execPath}" "${cli}" "$@"; fi`,
+        "",
+      ].join("\n");
+      const asset = "doriface-host-linux-x64";
+      writeFileSync(join(r.release, asset), host);
+      writeFileSync(join(r.release, "SHA256SUMS.txt"), `${sha256(host)}  ${asset}\n`);
+    };
+
+    const skipped = rig("Linux");
+    mkdirSync(join(skipped.home, ".claude"), { recursive: true });
+    wireRealSkillHost(skipped);
+    const defaultRun = install(skipped, ["--no-pair"]);
+    expect(defaultRun.code).toBe(0);
+    expect(defaultRun.calls.some((call) => call.startsWith("doriface-host skill"))).toBe(false);
+    expect(existsSync(join(skipped.home, ".agents", "skills"))).toBe(false);
+    expect(existsSync(join(skipped.home, ".claude", "skills"))).toBe(false);
+
+    const optedIn = rig("Linux");
+    mkdirSync(join(optedIn.home, ".claude"), { recursive: true });
+    wireRealSkillHost(optedIn);
+    const optInRun = install(optedIn, ["--no-pair", "--install-skills"]);
+    expect(optInRun.code).toBe(0);
+    const state = join(optedIn.home, ".local", "state", "doriface-host");
+    expect(optInRun.calls).toContain(`doriface-host skill install --state-dir ${state}`);
+    expect(readdirSync(join(optedIn.home, ".agents", "skills"))).toEqual(["doriterm"]);
+    expect(readdirSync(join(optedIn.home, ".claude", "skills"))).toEqual(["doriterm"]);
+    expect(existsSync(join(optedIn.home, ".agents", "skills", "doriterm", "SKILL.md"))).toBe(true);
+    expect(existsSync(join(optedIn.home, ".agents", "skills", "doriterm-ultimate"))).toBe(false);
   });
 });
 

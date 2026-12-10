@@ -1,9 +1,9 @@
 #!/bin/sh
 # Doriterm host installer for Linux and macOS (#668).
 #
-#   curl -fsSL https://get.doriterm.com | sh
+#   curl -fsSL https://dori.ninehills.tech | sh
 #
-# One step: downloads doriface-host for this OS and CPU from get.doriterm.com (GitHub Releases when that fails), checks
+# One step: downloads doriface-host for this OS and CPU from dori.ninehills.tech (falling back to REPO_RELEASES), checks
 # it against the release's SHA256SUMS.txt and has it check that file's Ed25519 signature (#1969), installs
 # herdr-core when no `hc` is found, registers the host as a user service (systemd --user on Linux, a LaunchAgent on
 # macOS) so it starts at login and restarts if it stops, turns lingering on for the user on Linux so that it also
@@ -13,8 +13,8 @@
 # (`--channel beta` for prereleases, `--no-auto-update` to leave updates to you).
 set -eu
 
-REPO_RELEASES="${DORIFACE_GITHUB_RELEASES:-https://github.com/sisyphuslabs/doriterm/releases}"
-GET_ORIGIN="${DORIFACE_GET_ORIGIN:-https://get.doriterm.com}"
+REPO_RELEASES="${DORIFACE_GITHUB_RELEASES:-https://github.com/ninehills/doriterm/releases}"
+GET_ORIGIN="${DORIFACE_GET_ORIGIN:-https://dori.ninehills.tech}"
 # The release workflow stamps its tag here, so a published install.sh installs the release it came with.
 release="__DORIFACE_RELEASE__"
 SERVICE_LABEL="dev.omo.doriface-host"
@@ -31,11 +31,12 @@ usage: install.sh [options]
   --bin-dir <dir>       where doriface-host goes (default ~/.local/bin)
   --state-dir <dir>     the host's keys and paired devices (default: the one the installed service uses, else
                         ~/.local/state/doriface-host); DORIFACE_HOST_STATE_DIR=<dir> does the same
-  --from <url>          the release's download base, file:// included (default: get.doriterm.com, then GitHub)
+  --from <url>          the release's download base, file:// included (default: dori.ninehills.tech, then GitHub)
   --channel <name>      stable (default) or beta: the channel the service updates itself from
   --no-auto-update      the service never updates itself; run this script again to upgrade
   --no-service          install only; start doriface-host yourself
   --no-pair             skip printing the pairing QR code
+  --install-skills      install the Doriterm agent skill into local agent skill directories
   --uninstall           stop and remove the service and the binary; keys and paired devices stay
   -h, --help            show this help
 EOF
@@ -53,6 +54,7 @@ bin_dir="${HOME}/.local/bin"
 from="${DORIFACE_RELEASE_BASE:-}"
 service=1
 pair=1
+install_skills=0
 uninstall=0
 join="${DORIFACE_JOIN:-}"
 state_dir="${DORIFACE_HOST_STATE_DIR:-}"
@@ -74,6 +76,7 @@ while [ $# -gt 0 ]; do
     --no-auto-update) auto_update=off; shift ;;
     --no-service) service=0; shift ;;
     --no-pair) pair=0; shift ;;
+    --install-skills) install_skills=1; shift ;;
     --uninstall) uninstall=1; shift ;;
     -h | --help) usage; exit 0 ;;
     *) usage >&2; fail "unknown option $1" ;;
@@ -194,10 +197,26 @@ have curl || fail "curl is needed to download doriface-host"
 case "$release" in
   v[0-9]*) [ -n "$version" ] || version="$release" ;;
 esac
-# A known version is fetched from get.doriterm.com first and from its GitHub release when that fails; --from (or
-# DORIFACE_RELEASE_BASE) names the one base to use.
+# A known version is fetched from GET_ORIGIN first; an unstamped script without --version resolves the latest version
+# from GET_ORIGIN/host/<channel>/manifest.json first, falling back to REPO_RELEASES only if GET_ORIGIN does not answer.
 fallback=""
 if [ -z "$from" ]; then
+  if [ -z "$version" ]; then
+    manifest_channel="$auto_update"
+    [ "$manifest_channel" = beta ] || manifest_channel=stable
+    manifest_ver="$(curl -fsSL --retry 3 -A "doriterm-install ${DORIFACE_INSTALL_UA:-}" \
+      "${GET_ORIGIN}/host/${manifest_channel}/manifest.json" 2>/dev/null | awk '
+        match($0, /"version"[ \t\r\n]*:[ \t\r\n]*"[^"]+"/) {
+          s = substr($0, RSTART, RLENGTH)
+          sub(/^"version"[ \t\r\n]*:[ \t\r\n]*"/, "", s)
+          sub(/"$/, "", s)
+          print s
+          exit
+        }' || true)"
+    case "$manifest_ver" in
+      [0-9]*) version="v${manifest_ver#v}" ;;
+    esac
+  fi
   if [ -z "$version" ]; then
     from="${REPO_RELEASES}/latest/download"
   else
@@ -273,10 +292,13 @@ else
   say "using herdr-core at ${hc_path} ($("$hc_path" --version 2>/dev/null || echo 'version unknown'))"
 fi
 
-# What this host build offers, read once: an older host lacks the newer commands and options. The Doriterm agent skill
-# it carries goes into the agent skill directories found here (#2653); one that cannot be written does not stop this.
 host_help="$("$host_bin" --help 2>/dev/null || true)"
-case "$host_help" in *"skill install"*) "$host_bin" skill install --state-dir "$state_dir" || say "the agent skill was not installed; install it later with: ${host_bin} skill install" ;; esac
+if [ "$install_skills" -eq 1 ]; then
+  case "$host_help" in
+    *"skill install"*) "$host_bin" skill install --state-dir "$state_dir" || say "the agent skill was not installed; install it later with: ${host_bin} skill install" ;;
+    *) say "this doriface-host build does not support skill install" ;;
+  esac
+fi
 # The headless host's consent line (cli_banner): analytics stay off, and nothing is sent, until this command is run.
 telemetry_note() {
   case "$host_help" in *"telemetry enable"*) say "usage analytics are off and nothing is sent until you run: ${host_bin} telemetry enable --state-dir ${state_dir}" ;; esac
@@ -315,8 +337,18 @@ sd() { printf '%s' "$1" | sed -e 's/%/%%/g' -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
 # ExecStart also expands $VAR, so a literal $ is written $$ there; Environment= gives $ no meaning (#834).
 sd_exec() { sd "$1" | sed 's/\$/$$/g'; }
 
+extra_systemd_env() {
+  [ -z "${DORIFACE_RELAY_URL:-}" ] || printf 'Environment="DORIFACE_RELAY_URL=%s"\n' "$(sd "$DORIFACE_RELAY_URL")"
+  [ -z "${DORIFACE_WEB_ORIGIN:-}" ] || printf 'Environment="DORIFACE_WEB_ORIGIN=%s"\n' "$(sd "$DORIFACE_WEB_ORIGIN")"
+  [ -z "${DORIFACE_UPDATE_ORIGIN:-}" ] || printf 'Environment="DORIFACE_UPDATE_ORIGIN=%s"\n' "$(sd "$DORIFACE_UPDATE_ORIGIN")"
+  [ -z "${HERDR_RELEASES_URL:-}" ] || printf 'Environment="HERDR_RELEASES_URL=%s"\n' "$(sd "$HERDR_RELEASES_URL")"
+  [ -z "${DORITERM_TELEMETRY_ENDPOINT:-}" ] || printf 'Environment="DORITERM_TELEMETRY_ENDPOINT=%s"\n' "$(sd "$DORITERM_TELEMETRY_ENDPOINT")"
+  [ -z "${DORIFACE_PUSH_SERVICES:-}" ] || printf 'Environment="DORIFACE_PUSH_SERVICES=%s"\n' "$(sd "$DORIFACE_PUSH_SERVICES")"
+}
+
 if [ "$os" = linux ]; then
   mkdir -p "$unit_dir"
+  extra_env="$(extra_systemd_env)"
   cat >"$unit" <<EOF
 [Unit]
 Description=Doriterm host gateway beside herdr-core
@@ -324,7 +356,8 @@ After=network-online.target
 
 [Service]
 ExecStart="$(sd_exec "$host_bin")" --hc "$(sd_exec "$hc_path")" --state-dir "$(sd_exec "$state_dir")"${update_args:+ --auto-update $update_args}
-Environment="PATH=$(sd "$service_path")" "SHELL=$(sd "$service_shell")"
+Environment="PATH=$(sd "$service_path")" "SHELL=$(sd "$service_shell")"${extra_env:+
+$extra_env}
 # A core the host starts keeps its folder, where a new terminal that names none would start (#3040).
 WorkingDirectory=~
 Restart=always
@@ -354,6 +387,15 @@ EOF
   fi
 else
   xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+  extra_plist_env() {
+    [ -z "${DORIFACE_RELAY_URL:-}" ] || printf '    <key>DORIFACE_RELAY_URL</key><string>%s</string>\n' "$(xml "$DORIFACE_RELAY_URL")"
+    [ -z "${DORIFACE_WEB_ORIGIN:-}" ] || printf '    <key>DORIFACE_WEB_ORIGIN</key><string>%s</string>\n' "$(xml "$DORIFACE_WEB_ORIGIN")"
+    [ -z "${DORIFACE_UPDATE_ORIGIN:-}" ] || printf '    <key>DORIFACE_UPDATE_ORIGIN</key><string>%s</string>\n' "$(xml "$DORIFACE_UPDATE_ORIGIN")"
+    [ -z "${HERDR_RELEASES_URL:-}" ] || printf '    <key>HERDR_RELEASES_URL</key><string>%s</string>\n' "$(xml "$HERDR_RELEASES_URL")"
+    [ -z "${DORITERM_TELEMETRY_ENDPOINT:-}" ] || printf '    <key>DORITERM_TELEMETRY_ENDPOINT</key><string>%s</string>\n' "$(xml "$DORITERM_TELEMETRY_ENDPOINT")"
+    [ -z "${DORIFACE_PUSH_SERVICES:-}" ] || printf '    <key>DORIFACE_PUSH_SERVICES</key><string>%s</string>\n' "$(xml "$DORIFACE_PUSH_SERVICES")"
+  }
+  extra_env="$(extra_plist_env)"
   mkdir -p "${HOME}/Library/LaunchAgents" "${HOME}/Library/Logs"
   cat >"$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -372,7 +414,8 @@ else
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key><string>$(xml "$service_path")</string>
-    <key>SHELL</key><string>$(xml "$service_shell")</string>
+    <key>SHELL</key><string>$(xml "$service_shell")</string>${extra_env:+
+$extra_env}
   </dict>
   <key>WorkingDirectory</key><string>$(xml "$HOME")</string>
   <key>RunAtLoad</key><true/>

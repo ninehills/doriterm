@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 export interface SkillFile {
-  /** The file's path inside the skill directory, `/`-separated (`references/hc.md`). */
+  /** The file's path inside the skill directory, `/`-separated (`SKILL.md`). */
   readonly path: string;
   readonly text: string;
 }

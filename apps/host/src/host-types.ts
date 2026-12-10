@@ -1,7 +1,7 @@
 import release from "../../desktop/package.json" with { type: "json" };
 import type { MeshStatus } from "@doriface/protocol";
 import type { PlanPolicy } from "@doriface/policy";
-import type { CreateSocket, TrafficClass } from "@doriface/relay-client";
+import type { CreateSocket, MultipathPolicy, TrafficClass } from "@doriface/relay-client";
 import type { ListenAddress } from "./listen.ts";
 import type { MeshHooks } from "./mesh/host-hooks.ts";
 import type { AgentSkill } from "./skill/skill-host.ts";
@@ -31,8 +31,14 @@ export interface HostOptions {
   readonly stateDir?: string | undefined;
   /** Refuse every X25519 kind: only the hybrid key exchange (contract v1.14) is accepted. */
   readonly requirePq?: boolean | undefined;
-  /** A second listener serving only healthz and `/v1/e2ee`; it may bind any address. */
+  /** A second listener serving only healthz, `/v1/suite` and `/v1/e2ee`; it may bind any address. */
+  readonly directListen?: ListenAddress | undefined;
+  /** Backward-compatible alias for `directListen`. */
   readonly lanListen?: ListenAddress | undefined;
+  /** Explicitly advertised direct `/v1/e2ee` URLs (higher priority than auto-detected interfaces). */
+  readonly advertiseUrls?: readonly string[] | undefined;
+  /** Explicit multipath probing and hot-switch policy for outbound mesh lines. */
+  readonly multipathPolicy?: MultipathPolicy | undefined;
   /** For tests: messages per direction between rekeys. */
   readonly rekeyInterval?: number | undefined;
   /** For tests: the direct-path idle close (default 90 s). */
@@ -124,6 +130,8 @@ export interface Host {
   meshStatusSettled(): Promise<void>;
   /** The host's product events, when it keeps state: what its own self-update records through. */
   readonly events?: HostEvents | undefined;
+  /** Stops only the direct listener (if running), keeping the main listener and relay uplink intact. */
+  stopDirect?(): Promise<void>;
   /** Closes every client and `hc connect` child, then the listener. */
   stop(): Promise<void>;
 }

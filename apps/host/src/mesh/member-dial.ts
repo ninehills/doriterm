@@ -1,9 +1,10 @@
 import {
   base64urlDecode,
+  type ByteLink,
   type HostIdentity,
   rawStaticKey,
-  type SecureLink,
   secureLink,
+  type SecureSession,
   type Stream,
 } from "@doriface/crypto";
 import { connectRelayClient, systemWakeClock } from "@doriface/relay-client";
@@ -29,16 +30,43 @@ export interface MemberDial {
  * Dials `member` on `stream` through this host's own relay only (a host that keeps no uplink dials no member rather than
  * a default relay), retrying once on a stale relay pass, with the kind the member's pin calls for.
  */
-export function dialMember(dial: MemberDial, member: MemberEntry, stream: Stream): Promise<SecureLink> {
+export function dialMember(dial: MemberDial, member: MemberEntry, stream: Stream): Promise<SecureSession> {
   const { proofs, url } = dial.relay;
   return dial.pins.dial(
     member.hostId,
     (suite) => {
-      const once = (): Promise<SecureLink> => dialOnce(dial, member, stream, suite);
+      const once = (): Promise<SecureSession> => dialOnce(dial, member, stream, suite);
       return url === undefined ? once() : withPassRetry(once, proofs, url);
     },
     (secure) => secure,
   );
+}
+
+/** Opens a raw relay ByteLink to `member` (used for 0 ms failover resume back onto the relay). */
+export async function dialMemberRelayLink(
+  { relay, clock }: Pick<MemberDial, "relay" | "clock">,
+  member: MemberEntry,
+  stream: Stream,
+  signal?: AbortSignal,
+): Promise<ByteLink> {
+  if (relay.url === undefined) throw new NoUplinkError();
+  const once = async (): Promise<ByteLink> => {
+    if (relay.url === undefined) throw new NoUplinkError();
+    const link = await opened(
+      clock,
+      connectRelayClient({
+        relayUrl: relay.url,
+        hostId: member.hostId,
+        ...(relay.createSocket === undefined ? {} : { createSocket: relay.createSocket }),
+        ...(relay.proofs === undefined ? {} : { proofs: relay.proofs }),
+        wakeClock: relay.wakeClock ?? systemWakeClock,
+        ...(relay.traffic === undefined ? {} : { traffic: relay.traffic }),
+      }),
+      signal,
+    );
+    return relay.usage?.metered(link, { peer: member.noisePub, kind: stream }) ?? link;
+  };
+  return withPassRetry(once, relay.proofs, relay.url);
 }
 
 async function dialOnce(
@@ -46,7 +74,7 @@ async function dialOnce(
   member: MemberEntry,
   stream: Stream,
   suite: Parameters<Parameters<SuitePins["dial"]>[1]>[0],
-): Promise<SecureLink> {
+): Promise<SecureSession> {
   if (relay.url === undefined) throw new NoUplinkError();
   const link = await opened(
     clock,
@@ -74,21 +102,38 @@ async function dialOnce(
 function opened<T extends { close(code?: number, reason?: string): void }>(
   clock: Clock,
   pending: Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
+  if (signal?.aborted === true) {
+    void pending.then(
+      (link) => link.close(1000, "aborted"),
+      () => undefined,
+    );
+    return Promise.reject(new Error("relay dial aborted"));
+  }
   const { promise, resolve, reject } = Promise.withResolvers<T>();
   let late = false;
+  const onAbort = (): void => {
+    late = true;
+    cancel();
+    reject(new Error("relay dial aborted"));
+  };
   const cancel = clock.after(CONNECT_MS, () => {
     late = true;
+    signal?.removeEventListener("abort", onAbort);
     reject(new Error(`the relay did not open the socket within ${CONNECT_MS / 1000} s`));
   });
+  signal?.addEventListener("abort", onAbort, { once: true });
   pending.then(
     (link) => {
       cancel();
+      signal?.removeEventListener("abort", onAbort);
       if (late) return link.close(1000, "opened too late");
       return resolve(link);
     },
     (error: unknown) => {
       cancel();
+      signal?.removeEventListener("abort", onAbort);
       reject(error);
     },
   );

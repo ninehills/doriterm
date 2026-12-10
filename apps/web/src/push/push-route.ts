@@ -4,7 +4,6 @@ import { connectRelayClient, parseTrafficClass, type TrafficClass } from "@dorif
 import { directDial, pageAccess, parseDirectAddress } from "../connection/direct-address.ts";
 import { attemptDirect } from "../connection/direct-attempt.ts";
 import { canForwardPlainWs } from "../connection/direct-forward.ts";
-import { DIRECT_PATH_ENABLED, directPathAvailable } from "../connection/direct-switch.ts";
 import { BROWSER_DEPS, type RelayDeps } from "../connection/relay-deps.ts";
 import { resolveRelayTraffic } from "../connection/relay-traffic.ts";
 import type { ConnectionSettings } from "../connection/settings.ts";
@@ -36,7 +35,7 @@ export type PushRoute =
 const KEY = "push-route";
 
 /** The loopback client's push stream sits beside its hc stream: `/v1/hc` -> `/v1/push`. */
-export function routeOf(settings: ConnectionSettings, directPath: boolean = directPathAvailable()): PushRoute {
+export function routeOf(settings: ConnectionSettings, directPath = false): PushRoute {
   if (settings.mode === "relay") {
     const traffic = resolveRelayTraffic();
     return {
@@ -105,7 +104,7 @@ const relayOnly = (route: PushRoute): PushRoute =>
 export const savePushRoute = (
   route: PushRoute | null,
   store: KeyValueStore = deviceStore,
-  directPath: boolean = directPathAvailable(),
+  directPath = false,
 ): Promise<void> => store.put(KEY, route === null || directPath ? route : relayOnly(route));
 
 const PREFS_KEY = "push-prefs";
@@ -179,7 +178,7 @@ async function openDirectPush(
   // #2070: the direct path is off, so the push stream is the relay's. #1381 §8: a browser's push goes over the relay
   // too, and a service worker has no forwarder; only the desktop shell may dial the address its settings hold.
   // The test-only override decides the switch here as it does in connect(): either way, only the forwarder may dial.
-  if (!((options.directPath ?? DIRECT_PATH_ENABLED) && canForwardPlainWs())) return undefined;
+  if (!(options.directPath === true && canForwardPlainWs())) return undefined;
   const address = parseDirectAddress(route.directUrl ?? "");
   if (!address.usable) return undefined;
   const dial = directDial(address, pageAccess());

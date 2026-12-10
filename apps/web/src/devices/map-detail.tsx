@@ -2,6 +2,7 @@ import { Badge, Button, Sheet, TechnicalDetails } from "@doriface/ui";
 import { Globe, Lock, Monitor, Server, Smartphone } from "lucide-react";
 import type { ReactNode } from "react";
 import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
+import { directTransportLabel, formatTransportWithRtt } from "../settings/session-path.ts";
 import { DEVICE_STATE_LABEL, STATE_LABEL, type DeviceRow, type MachineRow } from "./devices-model.ts";
 import { CHIP } from "./hub-rows.tsx";
 import { MachineActionButton } from "./machine-action.tsx";
@@ -41,6 +42,16 @@ function RouteTrace({ subject }: { readonly subject: MapSubject }) {
             </span>
             <span>
               <span className="text-foreground">Encrypted Relay</span> · end-to-end encrypted
+            </span>
+          </>
+        ) : route === "direct" && subject.kind === "machine" ? (
+          <>
+            <span aria-hidden className="dmap-route-stop" />
+            <span>
+              <span className="text-foreground">
+                {subject.row.directKind === undefined ? "Direct" : directTransportLabel(subject.row.directKind)}
+              </span>
+              {` · ${formatTransportWithRtt("end-to-end encrypted", subject.row.directRttMs)}`}
             </span>
           </>
         ) : (

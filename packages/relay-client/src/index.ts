@@ -45,4 +45,22 @@ export {
 export { systemWakeClock, WAKE_TICK_MS, type WakeClock } from "./wake-watch.ts";
 export { WebSocketLink } from "./websocket-link.ts";
 export { readRestoreMessage, restoreLink } from "./restore-link.ts";
+export {
+  classifyEndpoint,
+  DIRECT_SUBPROTOCOL,
+  DirectSocketLink,
+  isVirtualInterface,
+  MultipathController,
+  probeDirectCandidate,
+  rankCandidates,
+  type DirectCandidate,
+  type DirectEndpointKind,
+  type MultipathControllerOptions,
+  type MultipathPolicy,
+  type MultipathSession,
+  type OpenDirectSocket,
+  type PathChangeEvent,
+  type ProbeCandidateOptions,
+  type ProbeResult,
+} from "./multipath/index.ts";
 export * from "./wire/index.ts";

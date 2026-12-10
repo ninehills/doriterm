@@ -1,12 +1,19 @@
+import type { DirectTransport } from "@doriface/protocol";
 import { INDICATOR_MIN_MS, type ShowTiming, Spinner, StatusBarItem, useShownAfter } from "@doriface/ui";
 import { Cable, Globe, WifiOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import type { ConnectionPath } from "../connection/connect.ts";
 import type { DirectReason } from "../connection/direct-attempt.ts";
-import { directPathAvailable } from "../connection/direct-switch.ts";
 import { hostFailure } from "../connection/host-failure.ts";
 import { type ConnectionSettings, staysOnThisComputer } from "../connection/settings.ts";
-import { connectionStore, useConnection } from "../connection/store.ts";
+import { connectionStore, type ConnectionState, useConnection } from "../connection/store.ts";
 import { useOnline } from "../pwa/use-online.ts";
+import {
+  directTransportLabel,
+  formatTransportWithRtt,
+  transportShortLabel,
+  transportWord,
+} from "../settings/session-path.ts";
 import { HostDownHelp } from "./host-down-help.tsx";
 import { PHONE_LINE, PHONE_LINE_TEXT } from "./phone-line.ts";
 
@@ -218,33 +225,60 @@ const DIRECT_REASONS: Record<DirectReason, string> = {
   "authentication-failed": "the host key did not match",
 };
 
+export interface RemoteHopInfo {
+  readonly hostName: string;
+  readonly machineName: string;
+  readonly transport?: DirectTransport | undefined;
+  readonly rttMs?: number | undefined;
+}
+
+export interface ConnectionPathItemProps {
+  readonly state?: ConnectionState | undefined;
+  readonly rttMs?: number | undefined;
+  readonly remoteHop?: RemoteHopInfo | undefined;
+}
+
+function effectivePath(first: ConnectionPath, remote?: DirectTransport): ConnectionPath {
+  if (remote === undefined) return first;
+  if (first === "relay" || remote === "relay") return "relay";
+  if (first === "loopback" && remote === "local") return "loopback";
+  return "direct";
+}
+
 /**
- * The transport the open session runs on. The relay carries every session (#2070), so the label says Relay; the Direct
- * label and its reasons (#446) are the desktop shell's with the direct path switched on, whose paired host then races
- * direct and whose forwarder is the only thing that may dial one (#1381 §8). A phone shows it in its own bar, whose
- * screen has no tooltip.
+ * Always-visible transport indicator for the open session: `Local`, `Direct` (`<Cable />`), or `Relay` (`<Globe />`),
+ * with tooltip detailing the exact direct class, measured RTT, and remote Mesh hop when focusing another machine.
  */
-export function ConnectionPathItem() {
-  const state = useConnection();
-  if (state.phase !== "open" || connectionStore.settings.mode !== "relay") return null;
-  if (!directPathAvailable()) {
-    return (
-      <span data-connection-path="relay" className="flex shrink-0" title="Relay: every session goes through the relay.">
-        <StatusBarItem icon={<Globe aria-hidden />}>Relay</StatusBarItem>
-      </span>
-    );
+export function ConnectionPathItem({ state: overrideState, rttMs, remoteHop }: ConnectionPathItemProps = {}) {
+  const liveState = useConnection();
+  const state = overrideState ?? liveState;
+  if (state.phase !== "open") return null;
+
+  const firstWord = transportWord(state.path, state.directKind);
+  const firstShort = transportShortLabel(state.path, state.directKind);
+  const firstRtt = state.path === "direct" ? (state.directRttMs ?? rttMs) : rttMs;
+  const firstWithRtt = formatTransportWithRtt(firstShort, firstRtt);
+
+  const remoteTransport = remoteHop?.transport;
+  const shownPath = effectivePath(state.path, remoteTransport);
+  const usesRelay = shownPath === "relay";
+
+  let label = firstWord;
+  let detail: string;
+  if (remoteHop !== undefined && remoteTransport !== undefined) {
+    const hopShort = directTransportLabel(remoteTransport);
+    const hopWithRtt = formatTransportWithRtt(hopShort, remoteHop.rttMs);
+    const hopWord = remoteTransport === "relay" ? "Relay" : remoteTransport === "local" ? "Local" : hopShort;
+    label = hopWord === firstWord ? firstWord : `${firstWord} · ${hopWord}`;
+    detail = `This device → ${remoteHop.hostName}: ${firstWithRtt} · ${remoteHop.hostName} → ${remoteHop.machineName}: ${hopWithRtt}`;
+  } else {
+    const reason = state.path === "relay" ? state.directReason : undefined;
+    detail = reason === undefined ? firstWithRtt : `${firstWithRtt} · ${DIRECT_REASONS[reason]}`;
   }
-  if (connectionStore.settings.directUrl.trim() === "") return null;
-  const direct = state.path === "direct";
-  const reason = state.directReason;
-  const detail = direct
-    ? "Direct: this device reached your host on your network."
-    : `Relay: ${reason === undefined ? "the relay carried this session." : DIRECT_REASONS[reason]}.`;
+
   return (
-    <span data-connection-path={state.path} className="flex shrink-0" title={detail}>
-      <StatusBarItem icon={direct ? <Cable aria-hidden /> : <Globe aria-hidden />}>
-        {direct ? "Direct" : "Relay"}
-      </StatusBarItem>
+    <span data-connection-path={shownPath} className="flex shrink-0" title={detail}>
+      <StatusBarItem icon={usesRelay ? <Globe aria-hidden /> : <Cable aria-hidden />}>{label}</StatusBarItem>
     </span>
   );
 }

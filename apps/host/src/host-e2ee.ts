@@ -4,6 +4,7 @@ import { policyFromEnv } from "@doriface/policy";
 import { classOfSession } from "./e2ee/session-class.ts";
 import { LiveSessions } from "./e2ee/sessions.ts";
 import type { HostOptions } from "./host-types.ts";
+import type { GossipEndpoint } from "./mesh/endpoints-gossip.ts";
 import type { RelayUsage } from "./relay/relay-usage.ts";
 import { meshDeps } from "./mesh/host-deps.ts";
 import { type PairingSlotRegistrar, PairingSlots } from "./pairing-slots.ts";
@@ -23,6 +24,10 @@ export function e2eeDeps(
   proofs: RelayProofs | undefined,
   usage?: RelayUsage,
   events?: HostEvents,
+  direct?: {
+    readonly localEndpoints?: (() => readonly GossipEndpoint[]) | undefined;
+    readonly onTransportChange?: (() => void) | undefined;
+  },
 ) {
   const devices = new DeviceStore(stateDir);
   const suiteKeys = new SuiteKeyStore(stateDir, identity, { requireHybrid: options.requirePq, log: options.log });
@@ -64,6 +69,9 @@ export function e2eeDeps(
     program: options.meshProgram,
     hooks: options.meshHooks,
     events,
+    localEndpoints: direct?.localEndpoints,
+    multipathPolicy: options.multipathPolicy,
+    onTransportChange: direct?.onTransportChange,
     log: options.log,
   });
   return {

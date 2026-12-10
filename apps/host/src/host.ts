@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { fingerprintOf } from "@doriface/crypto";
 import { controlIsLive } from "./control.ts";
-import { lanUrlsFor } from "./lan-urls.ts";
+import { directEndpointsFor, lanUrlsFor } from "./lan-urls.ts";
 import { coreWatches } from "./core-watches.ts";
 import { createGateway } from "./gateway.ts";
 import { HC_VERSION_FLOOR, meetsHcFloor } from "./hc-install.ts";
@@ -16,7 +16,8 @@ import { retireLock } from "./host-lock.ts";
 import { type Host, HOST_VERSION, type HostOptions } from "./host-types.ts";
 import { listenError, StartupError } from "./startup-error.ts";
 import { type StartedPart, stopStarted } from "./stop-started.ts";
-import { assertListenAllowed, formatHost } from "./listen.ts";
+import { assertListenAllowed, formatHost, type ListenAddress } from "./listen.ts";
+import { type GossipEndpoint, sameEndpoints } from "./mesh/endpoints-gossip.ts";
 import { HostUplink } from "./relay/host-uplink.ts";
 import { openRelayPasses } from "./relay/relay-passes.ts";
 import { RelaySessionWire } from "./relay/session-wire.ts";
@@ -31,8 +32,12 @@ export { HOST_VERSION, type E2eeEndpoint, type Host, type HostOptions } from "./
 
 export async function startHost(options: HostOptions): Promise<Host> {
   assertListenAllowed(options.listen, options.unsafeListen === true);
-  if (options.lanListen !== undefined && options.stateDir === undefined) {
-    throw new Error("a LAN listener serves only /v1/e2ee, which needs a state dir");
+  if (options.directListen !== undefined && options.lanListen !== undefined) {
+    throw new Error("directListen and lanListen cannot both be set");
+  }
+  const direct = options.directListen ?? options.lanListen;
+  if (direct !== undefined && options.stateDir === undefined) {
+    throw new Error("a direct listener serves only /v1/e2ee, which needs a state dir");
   }
   if (options.stateDir !== undefined && (await controlIsLive(options.stateDir))) {
     const message = `another doriface-host is already running on ${options.stateDir}`;
@@ -87,10 +92,18 @@ async function serve(
   const hostTelemetry =
     stateDir === undefined ? undefined : openHostTelemetry(stateDir, options.env ?? process.env, options.log, started);
   const telemetry = hostTelemetry?.surface;
+  const advertiseUrls = options.advertiseUrls ?? [];
+  let activeDirectBind: ListenAddress | undefined;
+  let notifyTransportChange: (() => void) | undefined;
+  const currentLocalEndpoints = (): readonly GossipEndpoint[] =>
+    directEndpointsFor(activeDirectBind, advertiseUrls).map(({ url, kind }) => ({ url, kind }));
   const e2ee =
     stateDir === undefined || identity === undefined
       ? undefined
-      : e2eeDeps(stateDir, identity, options.pairingSlots ?? uplink, options, proofs, usage, hostTelemetry?.events);
+      : e2eeDeps(stateDir, identity, options.pairingSlots ?? uplink, options, proofs, usage, hostTelemetry?.events, {
+          localEndpoints: currentLocalEndpoints,
+          onTransportChange: () => notifyTransportChange?.(),
+        });
   if (e2ee !== undefined) started("mesh sync", () => e2ee.sync.stop());
   if (e2ee !== undefined && stateDir !== undefined)
     started(
@@ -138,6 +151,7 @@ async function serve(
   // Both read herdr's machine list again first, bounded, so a line herdr connected since the last reconcile reads so (#754).
   const refreshMeshLines = (): Promise<void> => e2ee?.refreshMeshLines() ?? Promise.resolve();
   const writers = coreWriters({ core, options, e2ee, meshStatus, refreshMeshLines, usage, started });
+  notifyTransportChange = () => writers.meshStatusChanged();
   // An early hello is answered only once a client has been admitted and the host's own services run (#1271): before
   // that, an `hc connect` could start the session's core, and nothing a replayed message 1 reaches may start anything.
   const speculative = new SpeculativeHello({
@@ -214,7 +228,7 @@ async function serve(
     throw listenError(error, `${formatHost(hostname)}:${port}`);
   }
   started("main listener", () => server.stop(true));
-  const lan = options.lanListen;
+  const lan = options.directListen ?? options.lanListen;
   let lanServer: ReturnType<typeof Bun.serve> | undefined;
   try {
     lanServer =
@@ -229,10 +243,33 @@ async function serve(
   } catch (error) {
     throw lan === undefined ? error : listenError(error, `${formatHost(lan.hostname)}:${lan.port}`);
   }
-  if (lanServer !== undefined) started("LAN listener", () => lanServer.stop(true));
-  if (lan !== undefined && lanServer !== undefined) {
-    e2ee?.lanUrls.push(...lanUrlsFor(lan.hostname, lanServer.port ?? lan.port));
+  if (lanServer !== undefined) {
+    activeDirectBind = { hostname: lan?.hostname ?? "0.0.0.0", port: lanServer.port ?? lan?.port ?? 0 };
+    started("LAN listener", () => lanServer?.stop(true));
   }
+  let lastBroadcastEndpoints: readonly GossipEndpoint[] = [];
+  const refreshLanUrls = (broadcast = false): void => {
+    if (e2ee === undefined) return;
+    const next =
+      activeDirectBind !== undefined
+        ? lanUrlsFor(activeDirectBind.hostname, activeDirectBind.port, undefined, advertiseUrls)
+        : lanUrlsFor("", 0, [], advertiseUrls);
+    e2ee.lanUrls.splice(0, e2ee.lanUrls.length, ...next);
+    const endpoints = currentLocalEndpoints();
+    if (broadcast && !sameEndpoints(lastBroadcastEndpoints, endpoints)) {
+      lastBroadcastEndpoints = endpoints;
+      e2ee.sync.broadcastEndpoints(endpoints);
+    } else if (!broadcast) {
+      lastBroadcastEndpoints = endpoints;
+    }
+  };
+  refreshLanUrls(false);
+  const endpointWatch =
+    e2ee !== undefined && (activeDirectBind !== undefined || advertiseUrls.length > 0)
+      ? setInterval(() => refreshLanUrls(true), 30_000)
+      : undefined;
+  endpointWatch?.unref();
+  if (endpointWatch !== undefined) started("direct endpoints watch", () => clearInterval(endpointWatch));
   const control = openHostControl(
     options.stateDir,
     e2ee,
@@ -275,8 +312,17 @@ async function serve(
     gitFactsSettled: writers.gitFactsSettled,
     meshStatusSettled: writers.meshStatusSettled,
     events: hostTelemetry?.events,
+    async stopDirect() {
+      activeDirectBind = undefined;
+      gateway.closeDirect?.();
+      const active = lanServer;
+      lanServer = undefined;
+      if (active !== undefined) await active.stop(true);
+      refreshLanUrls(true);
+    },
     stop() {
       // First: a state change from now on must start nothing (a writer's hc connect would bring the core back).
+      clearInterval(endpointWatch);
       stopWatch?.();
       stopTelemetry?.();
       const pushStopped = push?.stop();

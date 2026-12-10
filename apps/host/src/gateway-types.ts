@@ -103,6 +103,8 @@ export interface Gateway {
    * does; relay sessions come in here. Resolves once the session is piped or refused.
    */
   serveE2ee(wire: E2eeWire, transport: E2eeTransport): Promise<void>;
+  /** Drops sockets opened on the direct (`lanApp`) listener with an abnormal close so resumable sessions fail over. */
+  closeDirect?(): void;
   /** Closes every client socket and resolves once every `hc connect` child has exited. */
   closeAll(): Promise<void>;
 }

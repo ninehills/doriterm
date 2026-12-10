@@ -45,4 +45,38 @@ describe("mesh status text: a filling log", () => {
     expect(text).toContain(`STUCK: mesh log full (${MAX_RECORDS}): no record fits any more, removals included`);
     expect(text).not.toContain("only removals");
   });
+
+  test("formats member transport (relay and direct with RTT) clearly", () => {
+    const baseMember = {
+      hostId: "b".repeat(26),
+      name: "build-box",
+      localName: "build-box",
+      fingerprint: "AAAA BBBB CCCC DDDD",
+      admittedBy: "s".repeat(26),
+      overCap: false,
+      line: "connected" as const,
+      lineReason: null,
+      helloCoreId: "core-b",
+      replacedMachine: null,
+      presence: true,
+      lastSync: null,
+      owed: 0,
+      gate: null,
+      witnessPool: [],
+      witnessAsk: null,
+      unreachableSince: null,
+      revokeSuggested: false,
+    };
+    const directText = formatMeshStatus({
+      ...withRecords(undefined),
+      members: [{ ...baseMember, transport: "tailscale", directRttMs: 4.2 }],
+    });
+    expect(directText).toContain("direct (Tailscale) 4 ms");
+
+    const relayText = formatMeshStatus({
+      ...withRecords(undefined),
+      members: [{ ...baseMember, transport: "relay" }],
+    });
+    expect(relayText).toContain("via relay");
+  });
 });

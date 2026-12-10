@@ -422,6 +422,26 @@ describe("cli", () => {
     expect(stderr).toContain("--lan-listen wants host:port");
   });
 
+  test("validates --direct-listen, --no-direct and --advertise-url conflicts", async () => {
+    const cases: readonly (readonly [readonly string[], string])[] = [
+      [["--direct-listen", "nope"], "--direct-listen wants host:port"],
+      [
+        ["--direct-listen", "127.0.0.1:0", "--lan-listen", "127.0.0.1:0"],
+        "--direct-listen and --lan-listen cannot both be set",
+      ],
+      [["--no-direct", "--direct-listen", "127.0.0.1:0"], "--no-direct cannot be combined with --direct-listen"],
+      [["--advertise-url", "https://not-ws.example"], "--advertise-url wants a ws:// or wss:// URL"],
+    ];
+    await Promise.all(
+      cases.map(async ([args, expected]) => {
+        const proc = Bun.spawn([process.execPath, CLI, ...args], { stderr: "pipe" });
+        const [stderr, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
+        expect(code).toBe(2);
+        expect(stderr).toContain(expected);
+      }),
+    );
+  });
+
   test("pair with an unusable --web-origin fails before it replaces the pending offer", async () => {
     const stateDir = mkdtempSync(join(tmpdir(), "dh-cli-"));
     try {

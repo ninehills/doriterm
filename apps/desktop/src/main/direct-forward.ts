@@ -20,7 +20,13 @@ const HOST_TEXT = "pong";
 interface Capability {
   readonly windowId: number;
   readonly target: string;
+  readonly defaultTarget: boolean;
   used: boolean;
+}
+
+interface LiveForward {
+  readonly close: () => void;
+  readonly defaultTarget: boolean;
 }
 
 export type DirectForwardAnswer = { readonly url: string } | { readonly refused: string };
@@ -39,6 +45,15 @@ const capabilityOf = (): string => randomBytes(16).toString("base64url");
 const sendTo = (socket: WebSocket, frame: Buffer | string): void =>
   typeof frame === "string" ? socket.send(frame) : socket.send(frame, { binary: true });
 
+const closeSocket = (socket: WebSocket, code?: number, reason?: string): void => {
+  if (socket.readyState === WebSocket.OPEN) {
+    if (code !== undefined) socket.close(code, reason);
+    else socket.close();
+  } else if (socket.readyState === WebSocket.CONNECTING) {
+    socket.terminate();
+  }
+};
+
 /**
  * The byte forwarder behind #449: a page on the app origin asks for one capability, then dials
  * `ws://127.0.0.1:<port>/<capability>`; the shell opens the configured direct address and copies frames between them.
@@ -47,7 +62,7 @@ const sendTo = (socket: WebSocket, frame: Buffer | string): void =>
 export class DirectForwarder {
   readonly #deps: DirectForwarderDeps;
   readonly #capabilities = new Map<string, Capability>();
-  readonly #live = new Map<number, Set<() => void>>();
+  readonly #live = new Map<number, Set<LiveForward>>();
   #target: string | undefined;
   #server: Server | undefined;
   #port = 0;
@@ -56,23 +71,26 @@ export class DirectForwarder {
     this.#deps = deps;
   }
 
-  /** The address the page saved, checked here; a change drops every forward and every capability. */
+  /** The address the page saved, checked here; a change drops forwards bound to the previous default target. */
   setTarget(value: string): boolean {
     const target = forwardedTarget(value);
     if (target !== this.#target) {
       this.#target = target;
-      this.dropAll();
+      this.#dropDefaultTarget();
     }
     return target !== undefined;
   }
 
-  /** Issues one capability to `windowId`: the URL the page dials, or why it may not forward. */
-  async issue(windowId: number): Promise<DirectForwardAnswer> {
-    const target = this.#target;
-    if (target === undefined) return { refused: "no direct address to forward to" };
+  /** Issues one capability to `windowId` for `explicitTarget` (or the saved target), bound once per socket. */
+  async issue(windowId: number, explicitTarget?: string): Promise<DirectForwardAnswer> {
+    const defaultTarget = explicitTarget === undefined;
+    const target = defaultTarget ? this.#target : forwardedTarget(explicitTarget);
+    if (target === undefined) {
+      return { refused: defaultTarget ? "no direct address to forward to" : "unusable direct address" };
+    }
     const port = await this.#listen();
     const capability = (this.#deps.capability ?? capabilityOf)();
-    this.#capabilities.set(capability, { windowId, target, used: false });
+    this.#capabilities.set(capability, { windowId, target, defaultTarget, used: false });
     return { url: `ws://127.0.0.1:${port}/${capability}` };
   }
 
@@ -86,15 +104,23 @@ export class DirectForwarder {
   dropWindow(windowId: number): void {
     for (const [capability, entry] of this.#capabilities)
       if (entry.windowId === windowId) this.#capabilities.delete(capability);
-    for (const close of this.#live.get(windowId) ?? []) close();
+    for (const entry of this.#live.get(windowId) ?? []) entry.close();
     this.#live.delete(windowId);
   }
 
-  /** Every window's forward, on a settings change or on quit. */
+  /** Every window's forward, on quit. */
   dropAll(): void {
     this.#capabilities.clear();
-    for (const closes of this.#live.values()) for (const close of closes) close();
+    for (const entries of this.#live.values()) for (const entry of entries) entry.close();
     this.#live.clear();
+  }
+
+  #dropDefaultTarget(): void {
+    for (const [capability, entry] of this.#capabilities)
+      if (entry.defaultTarget) this.#capabilities.delete(capability);
+    for (const entries of this.#live.values()) {
+      for (const entry of Array.from(entries)) if (entry.defaultTarget) entry.close();
+    }
   }
 
   async stop(): Promise<void> {
@@ -138,33 +164,43 @@ export class DirectForwarder {
     const entry = this.#capabilities.get(capability);
     if (entry === undefined || entry.used) return this.#refuse(socket, 403, "refused capability");
     entry.used = true;
-    const target = entry.target;
-    wss.handleUpgrade(request, socket, head, (page) => this.#bridge(entry.windowId, target, page));
+    this.#capabilities.delete(capability);
+    const { target, defaultTarget, windowId } = entry;
+    wss.handleUpgrade(request, socket, head, (page) => this.#bridge(windowId, target, defaultTarget, page));
   }
 
   /** Copies frames both ways until either side closes; the size limits are the only thing it reads. */
-  #bridge(windowId: number, target: string, page: WebSocket): void {
+  #bridge(windowId: number, target: string, defaultTarget: boolean, page: WebSocket): void {
     const outbound = (this.#deps.dial ?? ((url: string) => new WebSocket(url)))(target);
     let closed = false;
     let heldBytes = 0;
     // Frames the page sends while the target is still connecting: the page's first handshake message is one of them.
     const held: (Buffer | typeof PAGE_TEXT)[] = [];
-    const close = (): void => {
+    const close = (code?: number, reason?: Buffer): void => {
       if (closed) return;
       closed = true;
       held.length = 0;
-      page.close();
-      outbound.close();
-      this.#live.get(windowId)?.delete(close);
+      const valid = code !== undefined && (code === 1000 || code === 1001 || (code >= 3000 && code <= 4999));
+      const abnormal = code === 1006;
+      const text = valid && reason !== undefined ? reason.toString("utf8").slice(0, 123) : undefined;
+      if (abnormal) {
+        page.terminate();
+        outbound.terminate();
+      } else {
+        closeSocket(page, valid ? code : undefined, text);
+        closeSocket(outbound, valid ? code : undefined, text);
+      }
+      this.#live.get(windowId)?.delete(live);
     };
+    const live: LiveForward = { close: () => close(), defaultTarget };
     const overflow = (): void => {
       page.close(CLOSE_OVERFLOW, "too much queued");
       outbound.close(CLOSE_OVERFLOW, "too much queued");
       close();
     };
-    const closes = this.#live.get(windowId) ?? new Set<() => void>();
-    closes.add(close);
-    this.#live.set(windowId, closes);
+    const entries = this.#live.get(windowId) ?? new Set<LiveForward>();
+    entries.add(live);
+    this.#live.set(windowId, entries);
 
     page.on("message", (data: Buffer, binary: boolean) => {
       if (!binary && String(data) !== PAGE_TEXT) return close();
@@ -188,9 +224,9 @@ export class DirectForwarder {
       if (page.bufferedAmount > FORWARD_QUEUE_BYTES) return overflow();
       if (page.readyState === WebSocket.OPEN) sendTo(page, binary ? data : HOST_TEXT);
     });
-    page.on("close", close);
-    outbound.on("close", close);
-    page.on("error", close);
-    outbound.on("error", close);
+    page.on("close", (code: number, reason: Buffer) => close(code, reason));
+    outbound.on("close", (code: number, reason: Buffer) => close(code, reason));
+    page.on("error", () => close());
+    outbound.on("error", () => close());
   }
 }

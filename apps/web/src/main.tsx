@@ -168,12 +168,17 @@ if (desktopBridge() !== null) {
   // A clicked notification opens its pane in the workspace, from Settings too.
   listenForDesktopNotices(toWorkspace);
   reportMenuKeys();
-  // The shell may forward bytes to this page's saved Direct address and nothing else (#449). With the direct path off
-  // (#2070) it is told no target at all, so a saved address is not even handed to the shell.
+  // Keep the shell's default direct target aligned with any saved Direct address (multi-target multipath probes pass
+  // their candidate URLs per capability and never drop on default-target updates).
   const forwarder = directForwardBridge();
   if (forwarder !== null) {
-    const reportTarget = (): void =>
-      void forwarder.setTarget(DIRECT_PATH_ENABLED ? connectionStore.settings.directUrl : "");
+    let reported: string | undefined;
+    const reportTarget = (): void => {
+      const next = DIRECT_PATH_ENABLED ? connectionStore.settings.directUrl : "";
+      if (next === reported) return;
+      reported = next;
+      void forwarder.setTarget(next);
+    };
     reportTarget();
     connectionStore.subscribe(reportTarget);
   }

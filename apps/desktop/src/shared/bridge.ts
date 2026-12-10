@@ -504,8 +504,8 @@ export interface DorifaceBridge
   onNoticeClick(listener: (terminal: string | null) => void): void;
   /** Tells the shell the Direct address the page saved; the shell checks it and forwards nothing else (#449). */
   setDirectTarget(directUrl: string): Promise<boolean>;
-  /** Asks for one forward capability, or why the shell will not forward. */
-  forwardDirect(): Promise<DirectForwardAnswer>;
+  /** Asks for one forward capability for `target` (or the saved target), or why the shell will not forward. */
+  forwardDirect(target?: string): Promise<DirectForwardAnswer>;
   /** Tells the shell the page gave up on a capability, so no socket is opened for it later. */
   cancelDirectForward(url: string): Promise<boolean>;
   /** Dictation through the system recognizer: present only on a Mac build where it loaded (#726). */

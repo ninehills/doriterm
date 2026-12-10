@@ -1,23 +1,26 @@
 import { MachinesListError } from "../workspace/machines-list-error.tsx";
 import type { HcConnection } from "@doriface/client";
-import type { MachineView, Terminal } from "@doriface/protocol";
+import type { DirectTransport, MachineView, Terminal } from "@doriface/protocol";
 import { Button, Notice, SettingRow, cn } from "@doriface/ui";
 import { Monitor, Plus, Server } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { useConnection } from "../connection/store.ts";
+import { useConnection, useConnectionSettings } from "../connection/store.ts";
+import { desktopBridge } from "../desktop/bridge.ts";
+import { meshLineHostId } from "../mesh/groups.ts";
+import { useBrowserMembership } from "../mesh/membership-state.ts";
+import { findMeshMember, useMeshStatus } from "../mesh/use-mesh-uplink.ts";
 import { ConnectDeviceSheet } from "../workspace/connect-device-dialog.tsx";
 import { machineCause } from "../workspace/machine-cause.ts";
+import { formatAge } from "../workspace/model.ts";
 import { RemoveMachineButton, removable } from "../workspace/remove-machine.tsx";
 import { RetryButton } from "../workspace/retry-button.tsx";
-import { formatAge } from "../workspace/model.ts";
 import { useMachines } from "../workspace/use-machines.ts";
 import { useNow } from "../workspace/use-now.ts";
-import { desktopBridge } from "../desktop/bridge.ts";
-import { useConnectionSettings } from "../connection/store.ts";
-import { useBrowserMembership } from "../mesh/membership-state.ts";
-import { MembershipMachines } from "./membership-device.tsx";
 import { AgentSkill, type SkillParts } from "./agent-skill-line.tsx";
+import { MembershipMachines } from "./membership-device.tsx";
+import { directTransportLabel, formatTransportWithRtt, transportShortLabel } from "./session-path.ts";
 import { AGENT_SKILL_ROW } from "./setting-rows.ts";
+import { useHostRoundTrip } from "./use-host-round-trip.ts";
 
 const NO_TERMINALS: readonly Terminal[] = [];
 
@@ -55,17 +58,25 @@ export interface AddedMachineProps {
   readonly onRetry: () => Promise<void>;
   /** Removes it; offered for a machine added by hand, never a mesh member (#2456). */
   readonly onRemove: (machine: string) => Promise<void>;
+  /** Active peer transport from `doriface-mesh` when reported. */
+  readonly transport?: DirectTransport | undefined;
+  /** Measured direct RTT in ms from `doriface-mesh` when reported. */
+  readonly directRttMs?: number | undefined;
   /** Its agent skill line and Install or Update, while it is connected. */
   readonly skill?: SkillParts;
 }
 
-export function AddedMachine({ view, now, onRetry, onRemove, skill }: AddedMachineProps) {
+export function AddedMachine({ view, now, onRetry, onRemove, transport, directRttMs, skill }: AddedMachineProps) {
   const cause = machineCause(view);
   const seen = lastSeen(view, now);
   const word = STATE_WORDS[view.state] ?? "Not connected";
   const problem = PROBLEMS.has(view.state);
   const retry = problem && cause?.retryless !== true;
   const remove = removable(view);
+  const transportText =
+    view.state === "connected" && transport !== undefined
+      ? formatTransportWithRtt(directTransportLabel(transport), directRttMs)
+      : undefined;
   return (
     <li>
       <SettingRow
@@ -74,6 +85,7 @@ export function AddedMachine({ view, now, onRetry, onRemove, skill }: AddedMachi
         description={
           <>
             <span className={cn(problem && "text-status-blocked-text")}>{word}</span>
+            {transportText === undefined ? null : ` · ${transportText}`}
             {seen === undefined ? null : ` · ${seen}`}
             {cause === undefined ? null : <span className="block">{cause.detail}</span>}
             {skill?.line}
@@ -94,10 +106,20 @@ export function AddedMachine({ view, now, onRetry, onRemove, skill }: AddedMachi
 }
 
 function MachineRows({ connection, onAdd }: { readonly connection: HcConnection; readonly onAdd: () => void }) {
+  const state = useConnection();
   const settings = useConnectionSettings();
   const ownComputer = desktopBridge() !== null && settings.mode === "loopback";
   const { views, retry, remove, listError } = useMachines(connection, NO_TERMINALS);
+  const meshStatus = useMeshStatus(connection);
+  const roundTrip = useHostRoundTrip(ownComputer ? null : connection);
   const now = useNow();
+  const hostPathText =
+    state.phase === "open"
+      ? formatTransportWithRtt(
+          transportShortLabel(state.path, state.directKind),
+          state.path === "direct" ? (state.directRttMs ?? roundTrip) : roundTrip,
+        )
+      : "Relay";
   return (
     <div className="flex flex-col gap-3">
       <ul aria-label="Machines" className="flex flex-col divide-y divide-border">
@@ -110,7 +132,7 @@ function MachineRows({ connection, onAdd }: { readonly connection: HcConnection;
                 title={title(<Monitor aria-hidden />, connection.hello.core.name)}
                 description={
                   <>
-                    {ownComputer ? "This machine" : "Online · Relay"}
+                    {ownComputer ? "This machine" : `Online · ${hostPathText}`}
                     {skill.line}
                   </>
                 }
@@ -119,18 +141,29 @@ function MachineRows({ connection, onAdd }: { readonly connection: HcConnection;
             </li>
           )}
         </AgentSkill>
-        {views.map((view) => (
-          <AgentSkill
-            key={view.id}
-            connection={view.state === "connected" ? connection : null}
-            machine={view.name}
-            name={view.name}
-          >
-            {(skill) => (
-              <AddedMachine view={view} now={now} onRetry={() => retry(view.name)} onRemove={remove} skill={skill} />
-            )}
-          </AgentSkill>
-        ))}
+        {views.map((view) => {
+          const member = findMeshMember(meshStatus, view.name, meshLineHostId(view));
+          return (
+            <AgentSkill
+              key={view.id}
+              connection={view.state === "connected" ? connection : null}
+              machine={view.name}
+              name={view.name}
+            >
+              {(skill) => (
+                <AddedMachine
+                  view={view}
+                  now={now}
+                  onRetry={() => retry(view.name)}
+                  onRemove={remove}
+                  transport={member?.transport}
+                  directRttMs={member?.directRttMs}
+                  skill={skill}
+                />
+              )}
+            </AgentSkill>
+          );
+        })}
       </ul>
       {listError === undefined ? null : <MachinesListError cause={listError} />}
       <div>

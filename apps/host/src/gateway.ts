@@ -4,6 +4,7 @@ import {
   isResumeRequest,
   MAX_BATCH_PLAINTEXT,
   type SecureLink,
+  type SecureSession,
   SessionKind,
 } from "@doriface/crypto";
 import { requireWithin } from "@doriface/policy";
@@ -35,8 +36,10 @@ export type { ChildLink, Gateway, GatewayOptions, MeshStreamHandler } from "./ga
 export function createGateway(options: GatewayOptions): Gateway {
   const links = new WeakMap<WSEvents, WsLink<BunWebSocketData>>();
   const sockets = new Set<WsLink<BunWebSocketData>>();
+  const lanSockets = new Set<WsLink<BunWebSocketData>>();
   const children = new Set<Promise<unknown>>();
   const e2eeEvents = new WeakSet<WSEvents>();
+  const lanE2eeEvents = new WeakSet<WSEvents>();
   const pushEvents = new WeakSet<WSEvents>();
   const { log, e2ee } = options;
   const resumes = new ResumableSessions(log, options.resumeGraceMs);
@@ -67,6 +70,7 @@ export function createGateway(options: GatewayOptions): Gateway {
       upgradeWebSocket(() => {
         const events: WSEvents = {};
         e2eeEvents.add(events);
+        if (target === lanApp) lanE2eeEvents.add(events);
         return events;
       }),
     );
@@ -201,18 +205,22 @@ export function createGateway(options: GatewayOptions): Gateway {
   };
 
   /** A member's line to a machine attached here: registered so a revoke closes it, and counted as any session. */
-  const serveAttached = (secure: SecureLink): void => {
+  const serveAttached = (secure: SecureSession): void => {
     if (e2ee === undefined || !e2ee.sessions.admitLimited(secure, e2ee.policy)) return;
     if (e2ee.attachedStream === undefined) secure.close(1011, "this host serves no attached machines");
-    else e2ee.attachedStream(secure);
+    else {
+      resumes.register(secure);
+      e2ee.attachedStream(secure);
+    }
   };
 
-  const serveMcp = (secure: SecureLink): void => {
+  const serveMcp = (secure: SecureSession): void => {
     if (e2ee === undefined || !e2ee.sessions.admitLimited(secure, e2ee.policy)) return;
     if (options.mcp === undefined) secure.close(1011, "this host serves no mcp stream");
     else {
       const key = base64urlEncode(secure.remoteStatic);
       e2ee.mesh?.recordClientSession(key);
+      resumes.register(secure);
       options.mcp(e2ee.sessions.guardMcp(secure), key);
     }
   };
@@ -252,10 +260,15 @@ export function createGateway(options: GatewayOptions): Gateway {
     perMessageDeflate: false,
     open(ws) {
       const direct = e2ee !== undefined && e2eeEvents.has(ws.data.events);
+      const fromLan = lanE2eeEvents.has(ws.data.events);
       const link = new WsLink(ws, { keepaliveIdleMs: direct ? (options.directIdleMs ?? DIRECT_IDLE_MS) : undefined });
       links.set(ws.data.events, link);
       sockets.add(link);
-      link.onClose(() => sockets.delete(link));
+      if (fromLan) lanSockets.add(link);
+      link.onClose(() => {
+        sockets.delete(link);
+        lanSockets.delete(link);
+      });
       if (pushEvents.has(ws.data.events)) {
         if (options.push === undefined) link.close(1011, "this host sends no push notices");
         else options.push(link, LOOPBACK_OWNER);
@@ -279,9 +292,13 @@ export function createGateway(options: GatewayOptions): Gateway {
     drain(ws) {
       links.get(ws.data.events)?.drained();
     },
-    close(ws) {
-      links.get(ws.data.events)?.peerClosed();
+    close(ws, code, reason) {
+      links.get(ws.data.events)?.peerClosed(code, reason);
     },
+  };
+
+  const closeDirect = (): void => {
+    for (const link of Array.from(lanSockets)) link.close(CloseCode.IdleTimeout, "direct listener stopped");
   };
 
   const closeAll = async (): Promise<void> => {
@@ -291,5 +308,5 @@ export function createGateway(options: GatewayOptions): Gateway {
     await Promise.all(children);
   };
 
-  return { app, lanApp, websocket, serveE2ee, closeAll };
+  return { app, lanApp, websocket, serveE2ee, closeDirect, closeAll };
 }

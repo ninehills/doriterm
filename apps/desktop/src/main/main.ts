@@ -442,7 +442,8 @@ function ready(): void {
       return showNotice(notice, (terminal) => sendToPage(Channel.noticeClicked, terminal));
     },
     setDirectTarget: (directUrl) => forwarder?.setTarget(directUrl) ?? false,
-    forwardDirect: async (windowId) => (await forwarder?.issue(windowId)) ?? { refused: "no forwarder" },
+    forwardDirect: async (windowId, target) =>
+      (await forwarder?.issue(windowId, target)) ?? { refused: "no forwarder" },
     cancelDirectForward: (url) => forwarder?.cancel(url) ?? false,
     dictation,
     takeGesture: (contentsId) => gestures.take(contentsId),

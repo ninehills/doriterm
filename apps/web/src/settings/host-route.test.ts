@@ -26,14 +26,12 @@ describe("how this app reaches its host", () => {
     expect(route.label).toContain("end-to-end encrypted");
   });
 
-  test("the desktop shell names only the relay while the direct path is off, whatever address the file holds (#2070)", () => {
+  test("the desktop shell enables the direct route label while a browser stays relay-only", () => {
     const shell = installShellForwarder();
     try {
-      expect(hostRouteOf({ ...base, hostId: "a-paired-host", directUrl: "https://192.0.2.10:7766" })).toEqual({
-        route: "relay",
-        address: "relay.example.dev",
-        label: "Through the relay relay.example.dev · end-to-end encrypted",
-      });
+      const route = hostRouteOf({ ...base, hostId: "a-paired-host", directUrl: "https://192.0.2.10:7766" });
+      expect(route.route).toBe("relay");
+      expect(route.label).toContain("or direct to 192.0.2.10:7766 when it answers");
     } finally {
       shell.restore();
     }

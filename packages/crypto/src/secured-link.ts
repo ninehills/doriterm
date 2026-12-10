@@ -9,9 +9,15 @@ import {
   unpackRecordBatch,
 } from "./record-batch.ts";
 import { RecordRing } from "./record-ring.ts";
-import { type RecordCounters, resumeKeys, type ResumeKeys } from "./resume.ts";
+import {
+  type RecordCounters,
+  RESUME_ANSWER_TIMEOUT_MS,
+  resumeKeys,
+  type ResumeKeys,
+  type ResumeRequest,
+} from "./resume.ts";
 import type { EstablishedSession, SessionInfo } from "./session-info.ts";
-import { acceptResume, type ResumableSession, resumeOn } from "./session-resume.ts";
+import { acceptResume, joinable, requestResume, type ResumableSession, resumeOn } from "./session-resume.ts";
 import type { Transport } from "./transport.ts";
 
 /** Unread plaintext a session holds for a listener before it closes with 4408 instead of buffering more. */
@@ -62,6 +68,12 @@ export interface SecureSession extends SecureLink {
    * closed and the session still detached, when the host refuses, answers wrongly or does not answer within `timeoutMs`.
    */
   resume(link: ByteLink, timeoutMs?: number): Promise<void>;
+  /**
+   * Initiator: atomically switches a live attached session to `newLink` (make-before-break 0x04 resume). Suspends
+   * inbound decryption and outbound transmission on the old link during the exchange; on failure or timeout, closes
+   * `newLink` and restores the old link with zero dropped records and zero nonce drift.
+   */
+  switchLink(newLink: ByteLink, timeoutMs?: number): Promise<void>;
   /**
    * Responder: answers `request` (the first message on `link`, `pending` what followed it) and carries the session on
    * over `link`; false refuses it and leaves the session as it was.
@@ -114,6 +126,11 @@ export class SecuredLink implements SecureSession, ResumableSession {
   #draining = false;
   #closed = false;
   #closeError: Error | undefined;
+  #switching = false;
+  #switchSentFrom = 0;
+  readonly #suspendedInbound: Uint8Array[] = [];
+  #switchOldClosed: { readonly error: Error | undefined } | undefined;
+  #cancelSwitch: ((error: Error) => void) | undefined;
 
   constructor(
     link: ByteLink,
@@ -200,7 +217,7 @@ export class SecuredLink implements SecureSession, ResumableSession {
   }
 
   flush(): void {
-    if (!this.#closed && this.#link !== undefined) this.#batcher?.flush();
+    if (!this.#closed && !this.#switching && this.#link !== undefined) this.#batcher?.flush();
   }
 
   #send(bytes: Uint8Array, immediate: boolean): void {
@@ -217,6 +234,12 @@ export class SecuredLink implements SecureSession, ResumableSession {
         if (this.#link === undefined && this.#ring.first > this.#detachedAt) {
           return this.fail(new SecureLinkError(CloseCode.IdleTimeout, "too much data while detached"));
         }
+        if (this.#switching) {
+          if (this.#ring.first > this.#switchSentFrom) {
+            return this.fail(new SecureLinkError(CloseCode.IdleTimeout, "too much data while switching"));
+          }
+          continue;
+        }
         this.#link?.send(record);
       }
       return;
@@ -227,8 +250,11 @@ export class SecuredLink implements SecureSession, ResumableSession {
       if (this.#link === undefined && this.#ring.first > this.#detachedAt) {
         return this.fail(new SecureLinkError(CloseCode.IdleTimeout, "too much data while detached"));
       }
+      if (this.#switching && this.#ring.first > this.#switchSentFrom) {
+        return this.fail(new SecureLinkError(CloseCode.IdleTimeout, "too much data while switching"));
+      }
     }
-    if (this.#link !== undefined) this.#batcher.push(records, immediate);
+    if (this.#link !== undefined && !this.#switching) this.#batcher.push(records, immediate);
   }
 
   onData(listener: (bytes: Uint8Array) => void): Unsubscribe {
@@ -251,7 +277,7 @@ export class SecuredLink implements SecureSession, ResumableSession {
 
   close(code?: number, reason?: string): void {
     if (this.#closed) return;
-    if (this.#link !== undefined) this.#batcher?.flush();
+    if (this.#link !== undefined && !this.#switching) this.#batcher?.flush();
     const link = this.#link;
     this.#end(undefined);
     link?.close(code, reason);
@@ -263,8 +289,13 @@ export class SecuredLink implements SecureSession, ResumableSession {
   }
 
   /** Feeds one wire message (one Noise record, or a negotiated record batch); any failure closes with 4400. */
-  receive(wireBytes: Uint8Array): void {
+  receive(wireBytes: Uint8Array, link?: ByteLink): void {
     if (this.#closed) return;
+    if (link !== undefined && link !== this.#link) return;
+    if (this.#switching) {
+      this.#suspendedInbound.push(wireBytes);
+      return;
+    }
     if (!this.recordBatching) {
       this.#openRecord(wireBytes);
       return;
@@ -311,6 +342,10 @@ export class SecuredLink implements SecureSession, ResumableSession {
   linkClosed(error: Error | undefined, link?: ByteLink): void {
     if (this.#closed) return;
     if (link !== undefined && link !== this.#link) return;
+    if (this.#switching) {
+      this.#switchOldClosed ??= { error };
+      return;
+    }
     if (error !== undefined && !goingAway(error) && this.#resumable && this.#link !== undefined) {
       return this.#detachFor(error);
     }
@@ -320,6 +355,11 @@ export class SecuredLink implements SecureSession, ResumableSession {
   #end(error: Error | undefined): void {
     if (this.#closed) return;
     this.#closed = true;
+    const cancelSwitch = this.#cancelSwitch;
+    this.#cancelSwitch = undefined;
+    this.#switching = false;
+    this.#suspendedInbound.length = 0;
+    this.#switchOldClosed = undefined;
     this.#batcher?.clear();
     const code = closeCodeOf(error);
     this.#closeError =
@@ -331,6 +371,7 @@ export class SecuredLink implements SecureSession, ResumableSession {
     this.#attached?.resolve();
     this.#held.length = 0;
     this.#heldBytes = 0;
+    cancelSwitch?.(this.#closeError ?? new SecureLinkError(NORMAL_CLOSE, "secure link is closed"));
     this.#close.emit(this.#closeError);
   }
 
@@ -345,13 +386,107 @@ export class SecuredLink implements SecureSession, ResumableSession {
     if (this.#closed || !this.#resumable) return false;
     const link = this.#link;
     if (link === undefined) return true;
+    const cancelSwitch = this.#cancelSwitch;
+    this.#cancelSwitch = undefined;
+    this.#switching = false;
+    this.#suspendedInbound.length = 0;
+    this.#switchOldClosed = undefined;
     this.#detachFor(reason);
     link.close(CloseCode.IdleTimeout, reason.message);
+    cancelSwitch?.(reason);
     return true;
   }
 
   resume(link: ByteLink, timeoutMs?: number): Promise<void> {
     return resumeOn(this, link, timeoutMs);
+  }
+
+  async switchLink(newLink: ByteLink, timeoutMs = RESUME_ANSWER_TIMEOUT_MS): Promise<void> {
+    if (this.#closed) {
+      newLink.close(NORMAL_CLOSE, "secure link is closed");
+      throw new SecureLinkError(undefined, "secure link is closed");
+    }
+    if (!this.#resumable) {
+      newLink.close(NORMAL_CLOSE, "resume is not enabled");
+      throw new SecureLinkError(undefined, "resume is not enabled on this session");
+    }
+    const oldLink = this.#link;
+    if (oldLink === undefined) {
+      newLink.close(NORMAL_CLOSE, "the session is detached");
+      throw new SecureLinkError(undefined, "the session is not attached");
+    }
+    if (this.#switching) {
+      newLink.close(NORMAL_CLOSE, "link switch already in progress");
+      throw new SecureLinkError(undefined, "a link switch is already in progress");
+    }
+    const switchSentFrom = this.#sent - (this.#batcher?.queuedRecords ?? 0);
+    this.#batcher?.clear();
+    this.#switching = true;
+    this.#switchSentFrom = switchSentFrom;
+    this.#suspendedInbound.length = 0;
+    this.#switchOldClosed = undefined;
+    const mine = this.counters;
+    const request: ResumeRequest = { ...mine, generation: this.#resumeGeneration + 1 };
+    this.advanceResumeGeneration(request.generation);
+    let cancel: ((error: Error) => void) | undefined;
+    this.#cancelSwitch = (error) => cancel?.(error);
+    let committed = false;
+    try {
+      const { answer, drain } = await requestResume(this.resumeKeys, request, newLink, timeoutMs, (fn) => {
+        cancel = fn;
+      });
+      const replay = this.replayFrom(answer.received);
+      if (this.#closed || this.#link !== oldLink || !joinable(mine, answer, replay)) {
+        drain();
+        newLink.close(CloseCode.ResumeRefused, "positions do not meet");
+        throw new SecureLinkError(CloseCode.ResumeRefused, "the host's position cannot be joined to this session's");
+      }
+      committed = true;
+      this.#cancelSwitch = undefined;
+      this.#switching = false;
+      this.#suspendedInbound.length = 0;
+      this.#switchOldClosed = undefined;
+      try {
+        this.sendReplay(newLink, replay);
+      } catch (sendError) {
+        const err = sendError instanceof Error ? sendError : new Error(String(sendError));
+        oldLink.close(NORMAL_CLOSE, "switched to another link");
+        this.#detachFor(err);
+        newLink.close(CloseCode.IdleTimeout, err.message);
+        throw err;
+      }
+      this.rebind(newLink, drain(), "switched to another link");
+    } catch (error) {
+      this.#cancelSwitch = undefined;
+      if (!committed) this.#rollbackSwitch(oldLink, switchSentFrom);
+      throw error;
+    }
+  }
+
+  #rollbackSwitch(oldLink: ByteLink, switchSentFrom: number): void {
+    if (!this.#switching) return;
+    this.#switching = false;
+    const buffered = this.#suspendedInbound.splice(0);
+    const oldClosed = this.#switchOldClosed;
+    this.#switchOldClosed = undefined;
+    if (this.#closed || this.#link !== oldLink) return;
+    if (oldClosed === undefined) {
+      const pendingOut = this.#ring.from(switchSentFrom);
+      if (pendingOut !== undefined && pendingOut.length > 0) {
+        try {
+          this.sendReplay(oldLink, pendingOut);
+        } catch {
+          // oldLink closed concurrently; its close callback detaches the session while RecordRing keeps pendingOut.
+        }
+      }
+    }
+    for (const frame of buffered) {
+      if (this.#closed) return;
+      this.receive(frame, oldLink);
+    }
+    if (oldClosed !== undefined && !this.#closed && this.#link === oldLink) {
+      this.linkClosed(oldClosed.error, oldLink);
+    }
   }
 
   accept(link: ByteLink, request: Uint8Array, pending: readonly Uint8Array[] = []): boolean {
@@ -374,17 +509,21 @@ export class SecuredLink implements SecureSession, ResumableSession {
    * Carries the session on over `link`: what arrived on it before this session listened is opened first, then its
    * records come here as they arrive, and its close is this session's to judge. A former link still open is closed.
    */
-  rebind(link: ByteLink, pending: readonly Uint8Array[] = []): void {
+  rebind(link: ByteLink, pending: readonly Uint8Array[] = [], closeReason = "resumed on another link"): void {
     const former = this.#link;
     this.#batcher?.clear();
     this.#unbind();
     this.#link = link;
-    for (const record of pending) this.receive(record);
+    for (const record of pending) this.receive(record, link);
+    if (this.#closed) {
+      former?.close(NORMAL_CLOSE, closeReason);
+      return;
+    }
     this.#bound = [
-      link.onData((record) => this.receive(record)),
+      link.onData((record) => this.receive(record, link)),
       link.onClose((error) => this.linkClosed(error, link)),
     ];
-    former?.close(NORMAL_CLOSE, "resumed on another link");
+    former?.close(NORMAL_CLOSE, closeReason);
     this.#links.emit(link);
     this.#attached?.resolve();
     this.#attached = undefined;

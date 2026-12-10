@@ -73,10 +73,10 @@ export interface DesktopBridge {
 export type ForwardedSocket = { readonly url: string } | { readonly refused: string };
 
 export interface DirectForwardBridge {
-  /** The Direct address the shell may forward to; it checks the value itself and drops every forward when it changes. */
+  /** The Direct address the shell may forward to; it checks the value itself and drops default-target forwards when it changes. */
   setTarget(directUrl: string): Promise<boolean>;
-  /** One capability: one socket to the frozen target, for this window, used once. */
-  forward(): Promise<ForwardedSocket>;
+  /** One capability: one socket to `target` (or the saved target), for this window, used once. */
+  forward(target?: string): Promise<ForwardedSocket>;
   /** Gives a capability up, so its late upgrade is refused instead of opening a socket. */
   cancel(url: string): Promise<boolean>;
 }
@@ -89,8 +89,8 @@ export function directForwardBridge(scope: object = globalThis): DirectForwardBr
   if (setTarget === null || forward === null || cancel === null) return null;
   return {
     setTarget: async (directUrl) => (await setTarget(directUrl)) === true,
-    forward: async () => {
-      const answer: unknown = await forward();
+    forward: async (target) => {
+      const answer: unknown = target === undefined ? await forward() : await forward(target);
       const field = (key: string): unknown =>
         typeof answer === "object" && answer !== null ? Reflect.get(answer, key) : undefined;
       const url = field("url");

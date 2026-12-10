@@ -1,7 +1,9 @@
-import { type HostInfo, type MachineView, systemName } from "@doriface/protocol";
+import { type DirectTransport, type HostInfo, type MachineView, systemName } from "@doriface/protocol";
+import type { DirectKind } from "../connection/connect.ts";
 import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
 import { meshLineHostId } from "../mesh/groups.ts";
 import { describeProblem, type Problem } from "../problems/problem.ts";
+import { directKindName, formatRtt } from "../settings/session-path.ts";
 import type { MachineEntry } from "../workspace/machines.ts";
 import { formatAge } from "../workspace/model.ts";
 import { COUNTING, type ShownCount } from "./machine-counts.ts";
@@ -75,6 +77,10 @@ export interface MachineRow {
   readonly space: string | undefined;
   /** How this window reaches it; the map groups and labels its link by this. */
   readonly route: MachineRoute;
+  /** The direct endpoint class when `route === "direct"` (for encrypted direct links). */
+  readonly directKind?: DirectKind | undefined;
+  /** Measured direct RTT in ms when `route === "direct"`. */
+  readonly directRttMs?: number | undefined;
   /** Its live terminals, when counted: the map draws a connected machine with any as "in use". */
   readonly terminals: number | undefined;
   /** Its 1-minute load, when its core reports one. */
@@ -85,24 +91,55 @@ export interface MachineRow {
   readonly member: string | undefined;
 }
 
-/** This machine; a relay line; ssh; or a provider's own command, which the hub does not name. */
-export type MachineRoute = "local" | "relay" | "ssh" | "other";
+/** This machine; an encrypted direct link; a relay line; ssh; or a provider's own command, which the hub does not name. */
+export type MachineRoute = "local" | "direct" | "relay" | "ssh" | "other";
 
 export const ROUTE_LABEL: Readonly<Record<MachineRoute, string>> = {
   local: "this machine",
+  direct: "direct",
   relay: "via relay",
   ssh: "ssh",
   other: "",
 };
 
+/** Live transport reported for a host or mesh member (from ConnectionStore or `doriface-mesh`). */
+export interface MachineTransportInfo {
+  readonly transport: DirectTransport;
+  readonly rttMs?: number | undefined;
+}
+
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
-/** How a machine is reached: over the relay or ssh; any other line (a provider's command) is "other". */
-function routeOf(entry: MachineEntry, view: MachineView | undefined): MachineRoute {
-  if (entry.local) return "local";
-  if (view === undefined) return "other";
-  if (view.via === true) return RELAY_LINE.test(view.target) ? "relay" : "other";
-  return view.target === "" ? "relay" : "ssh";
+/** How a machine is reached: real peer transport when reported, else the hc line target. */
+function routeOf(
+  entry: MachineEntry,
+  view: MachineView | undefined,
+  transportInfo?: MachineTransportInfo,
+): {
+  readonly route: MachineRoute;
+  readonly directKind?: DirectKind | undefined;
+  readonly directRttMs?: number | undefined;
+} {
+  if (entry.local) {
+    if (transportInfo === undefined || transportInfo.transport === "local") return { route: "local" };
+    if (transportInfo.transport === "relay") return { route: "relay" };
+    return {
+      route: "direct",
+      directKind: transportInfo.transport,
+      directRttMs: transportInfo.rttMs,
+    };
+  }
+  if (transportInfo !== undefined) {
+    if (transportInfo.transport === "relay") return { route: "relay" };
+    return {
+      route: "direct",
+      directKind: transportInfo.transport,
+      directRttMs: transportInfo.rttMs,
+    };
+  }
+  if (view === undefined) return { route: "other" };
+  if (view.via === true) return { route: RELAY_LINE.test(view.target) ? "relay" : "other" };
+  return { route: view.target === "" ? "relay" : "ssh" };
 }
 
 const hcVersionOf = (view: MachineView | undefined): string | undefined =>
@@ -112,24 +149,38 @@ const hcVersionOf = (view: MachineView | undefined): string | undefined =>
       ? view.version
       : `hc ${view.version}`;
 
-/** "Linux · x86_64 · via relay"; an unreachable machine says when it was last seen in place of its route. */
+function directRouteText(directKind: DirectKind | undefined, directRttMs: number | undefined): string {
+  const base = directKind === undefined ? ROUTE_LABEL.direct : `direct (${directKindName(directKind)})`;
+  const rtt = formatRtt(directRttMs);
+  return rtt === undefined ? base : `${base} · ${rtt}`;
+}
+
+/** "Linux · x86_64 · direct (Tailscale) · 4 ms"; an unreachable machine says when it was last seen in place of its route. */
 function sublineOf(
   entry: MachineEntry,
   view: MachineView | undefined,
   info: HostInfo | undefined,
   state: MachineStateName,
   now: number,
+  resolved: {
+    readonly route: MachineRoute;
+    readonly directKind?: DirectKind | undefined;
+    readonly directRttMs?: number | undefined;
+  },
 ): string {
   const os = info === undefined ? undefined : systemName(info);
   const arch = info?.arch;
-  if (entry.local) return ["This machine", os].filter((part) => part !== undefined).join(" · ");
+  if (entry.local && resolved.route === "local")
+    return ["This machine", os].filter((part) => part !== undefined).join(" · ");
   const seen =
     state === "unreachable" && typeof view?.since_ms === "number" ? `last seen ${ago(view.since_ms, now)}` : undefined;
   // With no word from its host, the row keeps what hc says: the hc version it last saw there.
   const version = info === undefined && seen === undefined ? hcVersionOf(view) : undefined;
-  return [os, arch, seen ?? ROUTE_LABEL[routeOf(entry, view)], version]
-    .filter((part) => part !== undefined && part !== "")
-    .join(" · ");
+  const routeText =
+    resolved.route === "direct"
+      ? directRouteText(resolved.directKind, resolved.directRttMs)
+      : ROUTE_LABEL[resolved.route];
+  return [os, arch, seen ?? routeText, version].filter((part) => part !== undefined && part !== "").join(" · ");
 }
 
 const DETAIL_BY_STATE: Readonly<Record<Exclude<MachineStateName, "connected">, string>> = {
@@ -158,10 +209,13 @@ export function machineRows(
   counts: ReadonlyMap<string | null, Pick<ShownCount, "spaces" | "terminals" | "first">>,
   now: number,
   hostOf: (machine: string | null) => HostInfo | undefined = () => undefined,
+  transportOf: (machine: string | null, memberId: string | undefined) => MachineTransportInfo | undefined = () =>
+    undefined,
 ): MachineRow[] {
   return entries.map((entry) => {
     const machine = entry.local ? null : entry.name;
     const view = entry.local ? undefined : views.find((each) => each.name === entry.name);
+    const member = view === undefined ? undefined : meshLineHostId(view);
     const state = machineStateOf(entry.state);
     const count = counts.get(machine);
     const load = loadOf(view);
@@ -184,21 +238,24 @@ export function machineRows(
         : state === "unreachable" && problem !== undefined
           ? problem.summary
           : DETAIL_BY_STATE[state];
+    const resolved = routeOf(entry, view, transportOf(machine, member));
     return {
       id: entry.id,
       machine,
       name: entry.name,
       local: entry.local,
       state,
-      subline: sublineOf(entry, view, hostOf(machine), state, now),
+      subline: sublineOf(entry, view, hostOf(machine), state, now, resolved),
       detail,
       action: ACTION_OF[state],
       space: count?.first,
-      route: routeOf(entry, view),
+      route: resolved.route,
+      ...(resolved.directKind === undefined ? {} : { directKind: resolved.directKind }),
+      ...(resolved.directRttMs === undefined ? {} : { directRttMs: resolved.directRttMs }),
       terminals: count?.terminals,
       load,
       problem,
-      member: view === undefined ? undefined : meshLineHostId(view),
+      member,
     };
   });
 }

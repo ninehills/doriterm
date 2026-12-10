@@ -81,8 +81,8 @@ export interface IpcDeps extends PasteInviteDeps {
   readonly showNotice: (notice: DesktopNotice) => Promise<NoticeAnswer>;
   /** Keeps the page's saved Direct address, checked by the shell; a change drops every forward. */
   readonly setDirectTarget: (directUrl: string) => boolean;
-  /** One capability for `windowId`, or why the shell will not forward. */
-  readonly forwardDirect: (windowId: number) => Promise<DirectForwardAnswer>;
+  /** One capability for `windowId` bound to `target` (or the saved target), or why the shell will not forward. */
+  readonly forwardDirect: (windowId: number, target?: string) => Promise<DirectForwardAnswer>;
   /** Forgets a capability the page gave up on. */
   readonly cancelDirectForward: (url: string) => boolean;
   /** The system recognizer's sessions; absent where this build has none (Windows, Linux, a Mac without the addon). */
@@ -130,8 +130,8 @@ export interface IpcHandlers {
   showNotice(event: IpcSender, candidate: unknown): Promise<NoticeAnswer>;
   /** Keeps the page's saved Direct address as the only forward target, checked by the shell itself (#449). */
   setDirectTarget(event: IpcSender, candidate: unknown): Promise<boolean>;
-  /** One forward capability for the window that asked, or why the shell will not forward. */
-  forwardDirect(event: IpcSender): Promise<DirectForwardAnswer>;
+  /** One forward capability for the window that asked, bound to `candidate` or the saved target. */
+  forwardDirect(event: IpcSender, candidate?: unknown): Promise<DirectForwardAnswer>;
   /** Forgets a capability this window gave up on. */
   cancelDirectForward(event: IpcSender, candidate: unknown): Promise<boolean>;
   /** Where this Mac recognizes the language; none for anything that is not a language tag. */
@@ -300,11 +300,12 @@ export function ipcHandlers(deps: IpcDeps): IpcHandlers {
       if (typeof candidate !== "string") return false;
       return deps.setDirectTarget(candidate);
     },
-    async forwardDirect(event) {
+    async forwardDirect(event, candidate) {
       assertAppFrame(event, deps.origin);
       const windowId = event.sender?.id;
       if (windowId === undefined) return { refused: "no window to forward for" };
-      return deps.forwardDirect(windowId);
+      if (candidate !== undefined && typeof candidate !== "string") return { refused: "unusable direct address" };
+      return deps.forwardDirect(windowId, candidate);
     },
     async cancelDirectForward(event, candidate) {
       assertAppFrame(event, deps.origin);

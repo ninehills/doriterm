@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { MeshStore } from "../state/mesh.ts";
 import type { MemberEntry } from "./authorize-index.ts";
 import type { Clock, Random } from "./clock.ts";
+import type { GossipEndpoint } from "./endpoints-gossip.ts";
 import type { FormatAnswers } from "./format-answers.ts";
 import { type HcControl, type HcMachines, type HcTarget, openHcControl } from "./hc-machines.ts";
 import type { LineLink } from "./lines.ts";
@@ -29,6 +30,8 @@ export interface HostRuntimeOptions {
   readonly merged: (records: readonly Signed[]) => void;
   /** What each machine said it reads, kept across restarts (`HostSync`). */
   readonly formats: FormatAnswers;
+  readonly localEndpoints?: (() => readonly GossipEndpoint[]) | undefined;
+  readonly onPeerEndpoints?: ((peer: string, endpoints: readonly GossipEndpoint[]) => void) | undefined;
 }
 
 export interface HostRuntime {
@@ -124,6 +127,8 @@ export function startHostRuntime(options: HostRuntimeOptions): HostRuntime {
     stateDir: options.stateDir,
     onView: (_view, result) => options.merged(result.added),
     formats: options.formats,
+    localEndpoints: options.localEndpoints,
+    onPeerEndpoints: options.onPeerEndpoints,
   });
   const socket: Promise<LineSocket | undefined> = listenLineSocket({
     path: join(options.stateDir, LINE_SOCKET),

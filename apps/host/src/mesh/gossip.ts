@@ -13,6 +13,7 @@ import { MemberBook, StoredMesh } from "./stored-mesh.ts";
 import { RevokedLast } from "./revoked-last.ts";
 import { Claims } from "./claims.ts";
 import { Confirmed } from "./confirmed.ts";
+import type { GossipEndpoint } from "./endpoints-gossip.ts";
 import { FormatAnswers } from "./format-answers.ts";
 import { retireIfGone, revokedBy } from "./revocation.ts";
 import { Sweeps } from "./sweeps.ts";
@@ -51,6 +52,8 @@ export interface GossipOptions extends MergeDeps {
   readonly timings?: GossipTimings;
   /** What each member said it reads; the host keeps it in its state dir (`HostSync`). */
   readonly formats?: FormatAnswers;
+  readonly localEndpoints?: (() => readonly GossipEndpoint[]) | undefined;
+  readonly onPeerEndpoints?: ((peer: string, endpoints: readonly GossipEndpoint[]) => void) | undefined;
 }
 
 /**
@@ -293,6 +296,20 @@ export class Gossip implements SyncHost {
 
   ended(session: SyncSession): void {
     if (this.#sessions.get(session.peer) === session) this.#sessions.delete(session.peer);
+  }
+
+  localEndpoints(): readonly GossipEndpoint[] {
+    return this.#options.localEndpoints?.() ?? [];
+  }
+
+  heardEndpoints(peer: string, endpoints: readonly GossipEndpoint[]): void {
+    this.#options.onPeerEndpoints?.(peer, endpoints);
+  }
+
+  broadcastEndpoints(endpoints: readonly GossipEndpoint[]): void {
+    for (const session of this.#sessions.values()) {
+      if (!session.closed) session.sendEndpoints(endpoints);
+    }
   }
 
   /**

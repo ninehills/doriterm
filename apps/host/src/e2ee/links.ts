@@ -1,4 +1,10 @@
-import type { ByteLink, SecureSession, SessionInfo, Unsubscribe } from "@doriface/crypto";
+import {
+  type ByteLink,
+  SecureLinkError,
+  type SecureSession,
+  type SessionInfo,
+  type Unsubscribe,
+} from "@doriface/crypto";
 import { ByteQueue, type DataHandler, type Link } from "../link.ts";
 import type { WsLink } from "../ws-link.ts";
 
@@ -51,8 +57,9 @@ export class WsByteLink<T> implements E2eeWire {
 
   onClose(listener: (error: Error | undefined) => void): Unsubscribe {
     let active = true;
-    this.#ws.onClose(() => {
-      if (active) listener(undefined);
+    this.#ws.onClose((code, reason) => {
+      if (!active) return;
+      listener(code === 1000 ? undefined : new SecureLinkError(code, reason || `socket closed (${code})`));
     });
     return () => {
       active = false;

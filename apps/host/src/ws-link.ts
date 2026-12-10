@@ -18,7 +18,7 @@ export interface WsLinkOptions {
 export class WsLink<T> implements Link {
   readonly #ws: ServerWebSocket<T>;
   readonly #inbox: ByteQueue;
-  readonly #closeHandlers: (() => void)[] = [];
+  readonly #closeHandlers: ((code: number, reason: string) => void)[] = [];
   readonly #idleMs: number | undefined;
   #idle: ReturnType<typeof setTimeout> | undefined;
   /** While the host itself holds reads back, the peer's pings go unread, so the idle deadline waits too. */
@@ -26,6 +26,8 @@ export class WsLink<T> implements Link {
   #pongWaits = false;
   #drain: PromiseWithResolvers<void> | undefined;
   #closed = false;
+  #closeCode = 1000;
+  #closeReason = "";
 
   constructor(ws: ServerWebSocket<T>, options: WsLinkOptions = {}) {
     this.#ws = ws;
@@ -66,8 +68,8 @@ export class WsLink<T> implements Link {
   }
 
   /** Bun's `close` callback: the peer or the server closed the socket. */
-  peerClosed(): void {
-    this.#finish();
+  peerClosed(code = 1006, reason = ""): void {
+    this.#finish(code, reason);
   }
 
   async send(bytes: Uint8Array): Promise<void> {
@@ -84,14 +86,14 @@ export class WsLink<T> implements Link {
     this.#inbox.setHandler(handler);
   }
 
-  onClose(handler: () => void): void {
-    if (this.#closed) handler();
+  onClose(handler: (code: number, reason: string) => void): void {
+    if (this.#closed) handler(this.#closeCode, this.#closeReason);
     else this.#closeHandlers.push(handler);
   }
 
   close(code = 1000, reason = ""): void {
     if (this.#closed) return;
-    this.#finish();
+    this.#finish(code, reason);
     this.#ws.close(code, reason);
   }
 
@@ -111,12 +113,14 @@ export class WsLink<T> implements Link {
     this.#idle = setTimeout(() => this.close(IDLE_CLOSE, "idle"), this.#idleMs);
   }
 
-  #finish(): void {
+  #finish(code: number, reason: string): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.#closeCode = code;
+    this.#closeReason = reason;
     clearTimeout(this.#idle);
     this.#inbox.clear();
     this.drained();
-    for (const handler of this.#closeHandlers.splice(0)) handler();
+    for (const handler of this.#closeHandlers.splice(0)) handler(code, reason);
   }
 }

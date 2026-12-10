@@ -156,7 +156,7 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
     done = true;
     clearTimeout(timer);
     session = secured;
-    for (const bytes of inbox.splice(0)) secured.receive(bytes);
+    for (const bytes of inbox.splice(0)) secured.receive(bytes, link);
     settled.resolve(secured);
   };
   const drain = async (): Promise<void> => {
@@ -175,7 +175,7 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
     options.timeoutMs ?? HANDSHAKE_TIMEOUT_MS,
   );
   link.onData((bytes) => {
-    if (session !== undefined) return session.receive(bytes);
+    if (session !== undefined) return session.receive(bytes, link);
     if (done) return;
     inbox.push(bytes);
     inboxBytes += bytes.byteLength;
@@ -221,7 +221,7 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
     const confirm = guarded(async (record) => {
       const secured = pending;
       if (secured === undefined) return;
-      secured.receive(record);
+      secured.receive(record, link);
       if (secured.closed) throw failure(CloseCode.CryptoFailure, "key confirmation failed");
       resolve(secured);
     });

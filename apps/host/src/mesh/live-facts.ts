@@ -1,4 +1,4 @@
-import { MESH_LINE_STATES_WITH_REASON, type MeshLineState } from "@doriface/protocol";
+import { type DirectTransport, MESH_LINE_STATES_WITH_REASON, type MeshLineState } from "@doriface/protocol";
 import type { Clock } from "./clock.ts";
 import type { DialPolicy } from "./dial-policy.ts";
 import type { Gossip } from "./gossip.ts";
@@ -16,6 +16,10 @@ export interface LiveParts {
   readonly reconciler: { lines(): readonly MeshEntry[]; readonly status: ReadonlyMap<string, LineStatus> };
   /** Whether an authenticated session from this Noise key (an hc line, say) is open on this host now. */
   readonly openFrom: (noisePub: string) => boolean;
+  /** Active transport path for outbound lines to `signPub` (relay vs direct endpoint class). */
+  readonly transportOf?: (
+    signPub: string,
+  ) => { readonly transport: DirectTransport; readonly directRttMs?: number | undefined } | undefined;
 }
 
 const LINE_STATES: readonly Exclude<MeshLineState, "self">[] = [
@@ -56,6 +60,7 @@ export function liveFactsOf(parts: LiveParts, clock: Clock, wallNow = Date.now()
   const peers = new Map<string, PeerFacts>();
   for (const { signPub, noisePub } of members) {
     const gate = policy.gate(signPub);
+    const path = parts.transportOf?.(signPub);
     peers.set(signPub, {
       // Section 8.6: presence is an authenticated session from the member open now.
       presence: gossip.session(signPub) !== undefined || parts.openFrom(noisePub),
@@ -64,6 +69,8 @@ export function liveFactsOf(parts: LiveParts, clock: Clock, wallNow = Date.now()
       // A 4429 is this host's own rate limit, which the budget's halvedUntil names (section 8.2), not an offline member.
       gate: gate?.cause !== "offline" ? null : { refusals: gate.misses, nextProbeAt: wallAt(gate.nextAt) },
       unreachableSince: wall(policy.unreachableSince(signPub)),
+      ...(path === undefined ? {} : { transport: path.transport }),
+      ...(path?.directRttMs === undefined ? {} : { directRttMs: path.directRttMs }),
     });
   }
   const keyOf = new Map(members.map((member) => [member.hostId, member.signPub]));

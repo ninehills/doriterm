@@ -1,11 +1,7 @@
 import type { MeshMemberStatus } from "@doriface/protocol";
+import { directTransportLabel, formatTransportWithRtt } from "../settings/session-path.ts";
 
-/**
- * Whether this host is exchanging with a member right now, and whether the member is this host. It deliberately says
- * nothing about the route: the host dials every member stream, the herdr `hc` line included, through its own relay
- * (`apps/host/src/mesh/host-sync.ts` `#dialOnce`), and a LAN session counts as presence too, so "direct" and "relayed"
- * cannot be told apart from here and a row must not guess (review of #772).
- */
+/** Whether this host is exchanging with a member right now, and whether the member is this host. */
 export type Reach = "this-host" | "open-session" | "no-session";
 
 /** Presence is the only proof something is reached now; a line herdr holds without a session proves nothing (#754). */
@@ -19,3 +15,15 @@ export const REACH_LABEL: Readonly<Record<Reach, string>> = {
   "open-session": "session open now",
   "no-session": "no session now",
 };
+
+/** Formatted active transport for a mesh member (`Direct (Tailscale) · 4 ms`, `Direct (LAN)`, `Relay`), or the reach fallback. */
+export function memberReachLabel(
+  member: Pick<MeshMemberStatus, "line" | "presence" | "transport" | "directRttMs">,
+): string {
+  const reach = reachOf(member);
+  if (reach === "this-host") return REACH_LABEL[reach];
+  if (member.presence && member.transport !== undefined) {
+    return formatTransportWithRtt(directTransportLabel(member.transport), member.directRttMs);
+  }
+  return REACH_LABEL[reach];
+}

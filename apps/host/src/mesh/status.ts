@@ -83,6 +83,8 @@ function member(sources: MeshSources, names: Names, key: string, now: Date): Mes
     witnessAsk: witness.ask === null ? null : names.hostId(witness.ask),
     unreachableSince: iso(since),
     revokeSuggested: stale,
+    ...(peer?.transport === undefined ? {} : { transport: peer.transport }),
+    ...(peer?.directRttMs === undefined ? {} : { directRttMs: peer.directRttMs }),
   };
 }
 

@@ -1,5 +1,6 @@
 import { LOG_WARN_RECORDS, MAX_OPEN_RECORDS, MAX_RECORDS } from "@doriface/mesh";
 import {
+  type DirectTransport,
   type MeshMemberStatus,
   type MeshStatus,
   type MeshStuckReason,
@@ -35,6 +36,20 @@ function stuckLine(reason: MeshStuckReason, nameOf: (hostId: string) => string):
   }
 }
 
+const TRANSPORT_LABELS: Readonly<Record<DirectTransport, string>> = {
+  relay: "via relay",
+  local: "direct (local)",
+  lan: "direct (LAN)",
+  tailscale: "direct (Tailscale)",
+  public: "direct (public)",
+};
+
+function formatTransport(transport: DirectTransport, rttMs: number | undefined): string {
+  const base = TRANSPORT_LABELS[transport];
+  if (transport === "relay" || rttMs === undefined) return base;
+  return `${base} ${Math.round(rttMs)} ms`;
+}
+
 function memberLine(member: MeshMemberStatus, nameOf: (hostId: string) => string): string {
   const parts = [
     member.line === "self"
@@ -48,6 +63,7 @@ function memberLine(member: MeshMemberStatus, nameOf: (hostId: string) => string
   if (member.admittedBy !== null) parts.push(`admitted by ${nameOf(member.admittedBy)}`);
   else if (!member.overCap) parts.push("founder");
   if (member.overCap) parts.push("over an older host's member cap");
+  if (member.transport !== undefined) parts.push(formatTransport(member.transport, member.directRttMs));
   if (member.presence) parts.push("present");
   if (member.lastSync !== null) parts.push(`last sync ${member.lastSync}`);
   if (member.owed > 0) parts.push(`${member.owed} records owed`);

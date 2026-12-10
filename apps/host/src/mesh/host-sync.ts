@@ -1,12 +1,31 @@
-import { base64urlEncode, type HostIdentity, type SecureLink, SessionKind, type Stream } from "@doriface/crypto";
+import {
+  base64urlEncode,
+  type HostIdentity,
+  type SecureLink,
+  type SecureSession,
+  SessionKind,
+  type Stream,
+} from "@doriface/crypto";
 import { hashOf, type Signed, type View, viewOf } from "@doriface/mesh";
-import { type CreateSocket, type RelayProofs, type TrafficClass, type WakeClock } from "@doriface/relay-client";
+import type { DirectTransport } from "@doriface/protocol";
+import {
+  type CreateSocket,
+  MultipathController,
+  type MultipathPolicy,
+  type PathChangeEvent,
+  type RelayProofs,
+  type TrafficClass,
+  type WakeClock,
+} from "@doriface/relay-client";
+import { openHostDirectSocket } from "../direct-socket.ts";
+import { HOST_MULTIPATH_POLICY } from "../env-config.ts";
 import type { RelayUsage } from "../relay/relay-usage.ts";
 import type { MeshStore } from "../state/mesh.ts";
 import { SuitePins } from "../state/suite-pins.ts";
 import type { MemberEntry } from "./authorize-index.ts";
 import { type Clock, monotonicClock, type Random } from "./clock.ts";
 import { join } from "node:path";
+import { type GossipEndpoint, PeerEndpointBook } from "./endpoints-gossip.ts";
 import { FORMATS_FILE, FormatAnswers } from "./format-answers.ts";
 import {
   CLIENT_ADMISSION_FORMAT,
@@ -19,7 +38,7 @@ import type { Gossip } from "./gossip.ts";
 import type { HcTarget } from "./hc-machines.ts";
 import { type HostRuntime, startHostRuntime } from "./host-runtime.ts";
 import { machinesOf, meshViewOf } from "./mesh-view.ts";
-import { dialMember } from "./member-dial.ts";
+import { dialMember, dialMemberRelayLink } from "./member-dial.ts";
 import { NoUplinkError } from "./no-uplink.ts";
 import type { MeshRuntime } from "./runtime.ts";
 import { StoredMesh } from "./stored-mesh.ts";
@@ -53,6 +72,9 @@ export interface HostSyncOptions {
   readonly log: (line: string) => void;
   readonly clock?: Clock;
   readonly random?: Random;
+  readonly localEndpoints?: (() => readonly GossipEndpoint[]) | undefined;
+  readonly multipathPolicy?: MultipathPolicy | undefined;
+  readonly onTransportChange?: (() => void) | undefined;
 }
 
 /**
@@ -65,6 +87,9 @@ export class HostSync {
   readonly #seen = new Set<string>();
   readonly #formats: FormatAnswers;
   readonly #pins: SuitePins;
+  readonly #endpoints = new PeerEndpointBook();
+  readonly #linePaths = new Map<string, Map<SecureSession, PathChangeEvent>>();
+  readonly #controllers = new Set<MultipathController>();
   #droppedAt: number | undefined;
   #running: HostRuntime | undefined;
   #stopped = false;
@@ -81,12 +106,47 @@ export class HostSync {
     return this.#running?.runtime.gossip;
   }
 
+  get endpoints(): PeerEndpointBook {
+    return this.#endpoints;
+  }
+
+  broadcastEndpoints(endpoints: readonly GossipEndpoint[]): void {
+    this.#running?.runtime.gossip.broadcastEndpoints(endpoints);
+  }
+
+  transportOf(
+    signPub: string,
+  ): { readonly transport: DirectTransport; readonly directRttMs?: number | undefined } | undefined {
+    const paths = this.#linePaths.get(signPub);
+    if (paths === undefined || paths.size === 0) return undefined;
+    let bestDirect: PathChangeEvent | undefined;
+    for (const entry of paths.values()) {
+      if (entry.path === "direct") {
+        if (bestDirect === undefined || (entry.rttMs ?? Infinity) < (bestDirect.rttMs ?? Infinity)) bestDirect = entry;
+      }
+    }
+    if (bestDirect !== undefined) {
+      return {
+        transport: bestDirect.transport,
+        ...(bestDirect.rttMs === undefined ? {} : { directRttMs: bestDirect.rttMs }),
+      };
+    }
+    return { transport: "relay" };
+  }
+
   /** The running mesh's live facts for `mesh status` (none before sync runs). */
   live(): SyncFacts {
     const runtime = this.#running?.runtime;
     return runtime === undefined
       ? NOT_RUNNING
-      : liveFactsOf({ ...runtime, openFrom: this.#options.openFrom }, this.#clock());
+      : liveFactsOf(
+          {
+            ...runtime,
+            openFrom: this.#options.openFrom,
+            transportOf: (signPub) => this.transportOf(signPub),
+          },
+          this.#clock(),
+        );
   }
 
   /** The running mesh (sync, reconciler, lines) once this host has a mesh.json. */
@@ -214,6 +274,9 @@ export class HostSync {
   async stop(): Promise<void> {
     this.#stopped = true;
     this.#stopPasses();
+    for (const controller of this.#controllers) controller.stop();
+    this.#controllers.clear();
+    this.#linePaths.clear();
     await this.#running?.stop();
   }
 
@@ -234,6 +297,8 @@ export class HostSync {
       dialLine: (member, attached) =>
         attached === undefined ? this.#dial(member, "hc") : this.#dialAttached(member, attached),
       formats: this.#formats,
+      localEndpoints: this.#options.localEndpoints,
+      onPeerEndpoints: (peer, endpoints) => this.#endpoints.setFromGossip(peer, endpoints),
       merged: (records) => {
         for (const record of records) this.#seen.add(hashOf(record));
         this.#options.closeRevoked();
@@ -257,8 +322,57 @@ export class HostSync {
     return secure;
   }
 
-  #dial(member: MemberEntry, stream: Stream): Promise<SecureLink> {
+  async #dial(member: MemberEntry, stream: Stream): Promise<SecureSession> {
     const { identity, relay } = this.#options;
-    return dialMember({ identity, relay, clock: this.#clock(), pins: this.#pins }, member, stream);
+    const secure = await dialMember({ identity, relay, clock: this.#clock(), pins: this.#pins }, member, stream);
+    this.#endpoints.mergeHandshake(member.signPub, secure.lanUrls);
+    if (stream === "hc" || stream === "attached") this.#attachMultipath(member, stream, secure);
+    return secure;
+  }
+
+  #attachMultipath(member: MemberEntry, stream: Stream, secure: SecureSession): void {
+    secure.allowResume();
+    const peerPaths = this.#linePaths.get(member.signPub) ?? new Map<SecureSession, PathChangeEvent>();
+    this.#linePaths.set(member.signPub, peerPaths);
+    const initial: PathChangeEvent = { path: "relay", transport: "relay" };
+    peerPaths.set(secure, initial);
+    this.#options.onTransportChange?.();
+
+    const controller = new MultipathController({
+      session: secure,
+      policy: this.#options.multipathPolicy ?? HOST_MULTIPATH_POLICY,
+      initialCandidates: this.#endpoints.candidatesOf(member.signPub),
+      openDirect: openHostDirectSocket,
+      openRelay: (signal) =>
+        dialMemberRelayLink({ relay: this.#options.relay, clock: this.#clock() }, member, stream, signal),
+      onPathChange: (event) => {
+        peerPaths.set(secure, event);
+        this.#options.log(
+          `mesh: ${member.name} line switched to ${event.transport}${event.rttMs === undefined ? "" : ` (${Math.round(event.rttMs)} ms)`}`,
+        );
+        this.#options.onTransportChange?.();
+      },
+      onError: (error) => {
+        this.#options.log(`mesh: ${member.name} multipath error: ${error.message}`);
+      },
+    });
+    this.#controllers.add(controller);
+    const unsubEndpoints = this.#endpoints.subscribe(member.signPub, (candidates) => {
+      controller.updateCandidates(candidates);
+    });
+    const unsubDetached = secure.onDetached((reason) => {
+      if (controller.currentPath().path === "relay" && secure.detached) secure.abandon(reason);
+    });
+    secure.onClose(() => {
+      unsubEndpoints();
+      unsubDetached();
+      controller.stop();
+      this.#controllers.delete(controller);
+      peerPaths.delete(secure);
+      if (peerPaths.size === 0 && this.#linePaths.get(member.signPub) === peerPaths) {
+        this.#linePaths.delete(member.signPub);
+      }
+      this.#options.onTransportChange?.();
+    });
   }
 }

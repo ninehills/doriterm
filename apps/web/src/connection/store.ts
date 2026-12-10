@@ -7,6 +7,7 @@ import {
   DeviceNotPairedError,
   LoopbackTokenError,
   type ConnectionPath,
+  type DirectKind,
   type OpenConnection,
   type OpenOptions,
 } from "./connect.ts";
@@ -14,6 +15,7 @@ import type { DirectReason } from "./direct-attempt.ts";
 import { helloName } from "./hello-name.ts";
 import { closeCodeOf, isFinal, isHostOffline } from "./host-failure.ts";
 import { MeshConnections, type MemberEntry } from "./mesh-connections.ts";
+import { type MultipathStoreOptions, pathPatchFromEvent } from "./multipath-wiring.ts";
 import { reconnectDelay } from "./reconnect-delay.ts";
 import { type ResumeWiring, wireResume } from "./resume-wiring.ts";
 import {
@@ -58,6 +60,8 @@ export type ConnectionState =
       readonly phase: "open";
       readonly connection: HcConnection;
       readonly path: ConnectionPath;
+      readonly directKind?: DirectKind | undefined;
+      readonly directRttMs?: number | undefined;
       readonly directReason?: DirectReason | undefined;
       /**
        * How long this attempt took to open the session, measured on this device from its start (#637). Absent when this
@@ -152,6 +156,7 @@ export class ConnectionStore {
   readonly #sight: ReconnectSight | undefined;
   /** Jitters an offline host's waits, so clients dropped together do not redial in step (#3584). */
   readonly #random: () => number;
+  readonly #multipath: MultipathStoreOptions;
 
   /**
    * `save` is how this store records a change to its settings. A store that owns the saved settings writes them itself; one that
@@ -167,6 +172,7 @@ export class ConnectionStore {
     now: () => number = () => performance.now(),
     sight?: ReconnectSight,
     random: () => number = Math.random,
+    multipath: MultipathStoreOptions = {},
   ) {
     this.#settings = lockRelay(settings);
     this.#connect = open;
@@ -176,6 +182,7 @@ export class ConnectionStore {
     this.#now = now;
     this.#sight = sight;
     this.#random = random;
+    this.#multipath = multipath;
   }
 
   get settings(): ConnectionSettings {
@@ -248,6 +255,11 @@ export class ConnectionStore {
   setSelected(selected: boolean): void {
     this.#selected = selected;
     if (selected) this.#offlineStreak = 0;
+  }
+
+  /** Feeds newly discovered direct candidate URLs (e.g. from mesh updates) into Desktop multipath probing. */
+  updateDirectCandidates(urls: readonly string[]): void {
+    this.#resume?.updateCandidates(urls);
   }
 
   stop(): void {
@@ -329,14 +341,28 @@ export class ConnectionStore {
         if (state.phase === "open" && state.connection === connection && state.resuming === true)
           this.#set({ ...state, resumeFailure: error });
       },
+      onPathChange: (event) => {
+        const state = this.#state;
+        if (state.phase !== "open" || state.connection !== connection) return;
+        const patch = pathPatchFromEvent(event);
+        this.#set({
+          ...state,
+          path: patch.path,
+          directKind: patch.directKind,
+          directRttMs: patch.directRttMs,
+        });
+      },
+      settings: this.#settings,
+      multipath: this.#multipath,
       links: this.#links,
       sight: this.#sight,
     });
     connection.onClose((error) => {
       if (this.#abort !== abort) return;
+      const finalPath = this.#resume?.currentPath() ?? opened.path;
       this.#resume?.stop();
       this.#resume = null;
-      if (opened.path === "direct") this.#relayFirst = true;
+      if (finalPath === "direct") this.#relayFirst = true;
       this.#stale = connection;
       const closedFor = this.#closedFor;
       this.#closedFor = null;
@@ -353,6 +379,8 @@ export class ConnectionStore {
       phase: "open",
       connection,
       path: opened.path,
+      ...(opened.directKind === undefined ? {} : { directKind: opened.directKind }),
+      ...(opened.directRttMs === undefined ? {} : { directRttMs: opened.directRttMs }),
       ...(opened.directReason === undefined ? {} : { directReason: opened.directReason }),
       ...(connectMs === undefined ? {} : { connectMs }),
       ...(opened.session === undefined ? {} : { kex: opened.session.secure.suite ?? "x25519" }),
@@ -588,7 +616,10 @@ export class ConnectionStore {
     if (this.#state.phase === "connecting") return this.#restart();
     // A session being carried on dials again now; one that is not is checked.
     if (this.#state.phase === "open" && this.#resume?.resumer.active === true) return this.#resume.resumer.now();
-    if (this.#state.phase === "open") return this.#probe(this.#state.connection);
+    if (this.#state.phase === "open") {
+      this.#resume?.triggerProbe();
+      return this.#probe(this.#state.connection);
+    }
     this.#wakePending();
   }
 

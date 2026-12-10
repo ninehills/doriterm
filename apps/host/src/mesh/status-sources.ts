@@ -1,5 +1,5 @@
 import type { View } from "@doriface/mesh";
-import type { MeshLineState, MeshLineStuck, MeshReplacedMachine } from "@doriface/protocol";
+import type { DirectTransport, MeshLineState, MeshLineStuck, MeshReplacedMachine } from "@doriface/protocol";
 
 // What `mesh status` reads, one snapshot per call. Every key is a signing public key (base64url).
 // Each part is owned by another module of the mesh (design section 11): the view by `packages/mesh`, the stored state
@@ -50,6 +50,8 @@ export interface PeerFacts {
   /** Set after a 4404: the 4404s in a row and when the next probe is due (the local timer's wall time). */
   readonly gate: { readonly refusals: number; readonly nextProbeAt: Date } | null;
   readonly unreachableSince: Date | null;
+  readonly transport?: DirectTransport | undefined;
+  readonly directRttMs?: number | undefined;
 }
 
 export interface LineFacts {

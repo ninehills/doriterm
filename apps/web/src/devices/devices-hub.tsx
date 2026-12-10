@@ -1,24 +1,25 @@
 import { Badge, SegmentedControl } from "@doriface/ui";
-import { use, useMemo, useState } from "react";
-import { CHIP, HubHeader, Row, Section } from "./hub-rows.tsx";
-import { PairedSection } from "./paired-section.tsx";
-import { RevokeDeviceDialog, usePairedDevices } from "../settings/use-paired-devices.tsx";
-import { guardedLocalStorage } from "../storage/guarded.ts";
-import { useNow } from "../workspace/use-now.ts";
-import { useHostInfoOf } from "../workspace/host-facts.ts";
-import { useMachinesContext } from "../workspace/use-machines.ts";
-import { LiveTerminalsContext } from "../workspace/use-shown.ts";
-import { useSpaceSelection } from "../workspace/space-selection.ts";
-import { machineCounts } from "./machine-counts.ts";
-import { useMachineCounts } from "./use-machine-counts.ts";
-import { deviceRows, machineRows, STATE_LABEL } from "./devices-model.ts";
-import { DevicesMap } from "./devices-map.tsx";
-import { MachineRowActions } from "./machine-row-actions.tsx";
+import { use, useCallback, useMemo, useState } from "react";
+import { useConnection } from "../connection/store.ts";
 import { DisconnectMachineDialog } from "../mesh/disconnect-machine.tsx";
 import { useMeshRevoke } from "../mesh/use-mesh-revoke.ts";
-import type { MachineRow } from "./devices-model.ts";
+import { findMeshMember, useMeshStatus } from "../mesh/use-mesh-uplink.ts";
+import { RevokeDeviceDialog, usePairedDevices } from "../settings/use-paired-devices.tsx";
+import { guardedLocalStorage } from "../storage/guarded.ts";
+import { useHostInfoOf } from "../workspace/host-facts.ts";
+import { useSpaceSelection } from "../workspace/space-selection.ts";
+import { useMachinesContext } from "../workspace/use-machines.ts";
+import { useNow } from "../workspace/use-now.ts";
+import { LiveTerminalsContext } from "../workspace/use-shown.ts";
+import { DevicesMap } from "./devices-map.tsx";
+import { deviceRows, machineRows, type MachineRow, type MachineTransportInfo, STATE_LABEL } from "./devices-model.ts";
+import { CHIP, HubHeader, Row, Section } from "./hub-rows.tsx";
+import { machineCounts } from "./machine-counts.ts";
+import { MachineRowActions } from "./machine-row-actions.tsx";
 import { MACHINE_TONE } from "./machine-tone.ts";
 import { machineIcon } from "./map-detail.tsx";
+import { PairedSection } from "./paired-section.tsx";
+import { useMachineCounts } from "./use-machine-counts.ts";
 
 type HubView = "map" | "list";
 
@@ -63,10 +64,28 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
     [spaces, live],
   );
   const counts = useMachineCounts(machines.entries, counted);
+  const connectionState = useConnection();
+  const meshStatus = useMeshStatus(connectionState.phase === "open" ? connectionState.connection : null);
   const hostOf = useHostInfoOf();
+  const transportOf = useCallback(
+    (machine: string | null, memberId: string | undefined): MachineTransportInfo | undefined => {
+      if (machine === null) {
+        if (connectionState.phase !== "open") return undefined;
+        if (connectionState.path === "loopback") return { transport: "local" };
+        if (connectionState.path === "direct") {
+          return { transport: connectionState.directKind ?? "lan", rttMs: connectionState.directRttMs };
+        }
+        return { transport: "relay" };
+      }
+      const member = findMeshMember(meshStatus, machine, memberId);
+      if (member?.transport === undefined) return undefined;
+      return { transport: member.transport, rttMs: member.directRttMs };
+    },
+    [connectionState, meshStatus],
+  );
   const rows = useMemo(
-    () => machineRows(machines.entries, machines.views, counts, now, hostOf),
-    [machines, counts, now, hostOf],
+    () => machineRows(machines.entries, machines.views, counts, now, hostOf, transportOf),
+    [machines, counts, now, hostOf, transportOf],
   );
   const devices = useMemo(
     () => (paired.view.kind === "listed" ? deviceRows(paired.view.devices, now) : []),

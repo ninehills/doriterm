@@ -2,9 +2,9 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { type FakeRelayHost, startFakeRelayHost } from "./relay-route.ts";
 
-// #1435 item 1: the desktop shell's connection path label in the status bar. A browser always says Relay (#1381 §8). The
-// direct path is off (#2070), so the shell says Relay too, even with a saved Direct address and a forwarder that could
-// carry it. The forwarder here is a stub that would hand the page the fake host's own direct listener, were it asked.
+// #1435 item 1: the desktop shell's connection path label in the status bar. A regular browser stays Relay-only,
+// while the desktop shell (with its main-process ciphertext forwarder) probes direct candidates and hot-switches to
+// Direct once the host's `/v1/e2ee` listener answers.
 test.use({ serviceWorkers: "block" });
 
 const SETTINGS_KEY = "doriface.connection";
@@ -30,8 +30,8 @@ async function pairWithDirectAddress(page: Page, host: FakeRelayHost): Promise<v
 }
 
 /**
- * The shell's forwarder, stubbed: `forward` is what each forward answers. The targets the page set are kept on the
- * window, so the spec can tell the forwarder was asked for the saved address.
+ * The shell's forwarder, stubbed: `forward` is what each forward answers. The targets the page asks to forward are kept
+ * on the window, so the spec can verify which candidates were probed.
  */
 async function withForwarder(page: Page, forward: { readonly url: string } | { readonly refused: string }) {
   await page.addInitScript((answer) => {
@@ -39,16 +39,16 @@ async function withForwarder(page: Page, forward: { readonly url: string } | { r
     Reflect.set(window, "__directTargets", targets);
     Reflect.set(window, "doriface", {
       setDirectTarget: (target: string) => {
-        targets.push(target);
+        if (target !== "") targets.push(target);
         return Promise.resolve(true);
       },
-      forwardDirect: () => Promise.resolve(answer),
+      forwardDirect: (target?: string) => {
+        if (typeof target === "string" && target !== "") targets.push(target);
+        return Promise.resolve(answer);
+      },
       cancelDirectForward: () => Promise.resolve(true),
     });
   }, forward);
-  // The direct race's 300 ms is the page's own clock: on a busy machine the socket alone can take longer, and the page
-  // rightly takes the relay. Here only the forwarded attempt's answer decides which path the bar names (#780).
-  await page.addInitScript(() => Reflect.set(window, "__dorifaceDirectBudgetMs", Number.POSITIVE_INFINITY));
 }
 
 const directTargets = (page: Page): Promise<unknown> => page.evaluate(() => Reflect.get(window, "__directTargets"));
@@ -61,29 +61,31 @@ test.describe("the desktop shell's connection path label (#1435)", () => {
   });
   test.afterAll(async () => host.stop());
 
-  test("with the direct path off, a shell whose forwarder could carry the saved address says Relay and is never handed it (#2070)", async ({
+  test("the desktop shell opens on Relay and automatically hot-switches to Direct when the forwarder reaches the host", async ({
     page,
   }) => {
     test.setTimeout(90_000);
     await pairWithDirectAddress(page, host);
-    // A forwarder that would carry the session to the host's own direct listener, were it asked to.
     await withForwarder(page, { url: host.directUrl });
+    await page.goto("/");
+    const path = page.locator("[data-connection-path]");
+    await expect(path).toHaveAttribute("data-connection-path", "direct", { timeout: 30_000 });
+    await expect(path).toHaveText(/^(Direct|Local)$/);
+    const targets = await directTargets(page);
+    expect(Array.isArray(targets) && targets.length > 0).toBe(true);
+  });
+
+  test("a regular browser without the desktop forwarder stays Relay and never dials the direct listener", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await pairWithDirectAddress(page, host);
     const sockets: string[] = [];
     page.on("websocket", (socket) => sockets.push(socket.url()));
     await page.goto("/");
     const path = page.locator("[data-connection-path]");
     await expect(path).toHaveAttribute("data-connection-path", "relay", { timeout: 30_000 });
     await expect(path).toHaveText("Relay");
-    await expect(path).toHaveAttribute("title", "Relay: every session goes through the relay.");
-    // The saved address never left the page: the forwarder was handed no address, and no socket went to the
-    // direct listener. That the relay carried it the label already says: it shows only for a session open over the relay.
-    // (The relay's /v1/client/ sockets are served by page.routeWebSocket, which emits no page "websocket" event, so they
-    // cannot be counted here.)
-    const targets = await directTargets(page);
-    // Never handed an address: nothing dials it (connect.ts gates openForwardedLink, the only setTarget with one), so the
-    // stub records no target, or only main.tsx's "" where the full desktop bridge is present.
-    expect(Array.isArray(targets)).toBe(true);
-    expect((Array.isArray(targets) ? targets : []).filter((target) => target !== "")).toEqual([]);
     expect(sockets).not.toContain(host.directUrl);
   });
 });

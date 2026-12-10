@@ -227,8 +227,11 @@ const bridge: DorifaceBridge = {
     const kept: unknown = await ipcRenderer.invoke(Channel.setDirectTarget, directUrl);
     return kept === true;
   },
-  async forwardDirect() {
-    const answer: unknown = await ipcRenderer.invoke(Channel.directForward);
+  async forwardDirect(target) {
+    const answer: unknown =
+      target === undefined
+        ? await ipcRenderer.invoke(Channel.directForward)
+        : await ipcRenderer.invoke(Channel.directForward, target);
     if (isDirectForward(answer)) return { url: answer.url };
     if (isDirectForwardRefused(answer)) return { refused: answer.refused };
     return { refused: "the shell returned no forward" };

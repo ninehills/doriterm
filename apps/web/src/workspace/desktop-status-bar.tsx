@@ -5,7 +5,9 @@ import { Button, Kbd, StatusBar, StatusBarItem } from "@doriface/ui";
 import { Keyboard, KeyboardOff, Monitor } from "lucide-react";
 import { useActionKeys } from "../keys/use-action-keys.ts";
 import { desktopBridge } from "../desktop/bridge.ts";
-import { useMeshUplink } from "../mesh/use-mesh-uplink.ts";
+import { meshLineHostId } from "../mesh/groups.ts";
+import { findMeshMember, useMeshStatus } from "../mesh/use-mesh-uplink.ts";
+import { useHostRoundTrip } from "../settings/use-host-round-trip.ts";
 import { useMachineLine } from "../terminal/use-machine-line.ts";
 import { agentStatus, nextNeedingYou } from "./attention.ts";
 import { machineOf, type Session } from "./model.ts";
@@ -81,10 +83,27 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
   const offline = focusedTerminal?.offline === true && focusedAddress !== null ? machineOf(focusedAddress) : undefined;
   const away = useAwayShown(useMachineLine(connection, watched ?? "", watched !== null));
   const awayWhy = useMachineDownWhy(connection, away ?? "");
-  const uplink = useMeshUplink(connection);
+  const meshStatus = useMeshStatus(connection);
+  const uplink = meshStatus?.uplink;
   const meshOffline = useMeshOffline(uplink);
   const recovery = useMeshRecovery(uplink, meshOffline !== null && !reconnecting, restartThisHost);
-  const { entries } = useMachinesContext();
+  const { entries, views } = useMachinesContext();
+  const roundTrip = useHostRoundTrip(connection);
+  const focusedRemote = focusedAddress !== null ? machineOf(focusedAddress) : undefined;
+  const focusedView = focusedRemote === undefined ? undefined : views.find((view) => view.name === focusedRemote);
+  const focusedMember =
+    focusedRemote === undefined
+      ? undefined
+      : findMeshMember(meshStatus, focusedRemote, focusedView === undefined ? undefined : meshLineHostId(focusedView));
+  const remoteHop =
+    focusedRemote !== undefined && focusedMember?.transport !== undefined
+      ? {
+          hostName: connection.hello.core.name,
+          machineName: focusedRemote,
+          transport: focusedMember.transport,
+          rttMs: focusedMember.directRttMs,
+        }
+      : undefined;
   // With the Devices panel focused the place item says how many machines answer, as mockup 04's bar does (#3195).
   const reachable = useFocusedPanel() === DEVICES_MOD ? reachableMachines(entries).spoken : null;
   return (
@@ -156,7 +175,7 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
           )}
           {reconnecting ? null : <HistoryGapStatus address={focusedAddress} />}
           <UnsentStatus address={focusedAddress} />
-          <ConnectionPathItem />
+          <ConnectionPathItem rttMs={roundTrip} remoteHop={remoteHop} />
         </>
       }
       end={

@@ -1,7 +1,9 @@
 import { Button, IconButton, Sheet, cn } from "@doriface/ui";
 import { CircleAlert, Copy, Ellipsis, Pencil, Power, Search, TextSelect } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { useConnection } from "../connection/store.ts";
 import { runAction } from "../keys/dispatcher.ts";
+import { formatTransportWithRtt, transportShortLabel } from "../settings/session-path.ts";
 import { nextNeedingYou, waitingBesides } from "./attention.ts";
 import type { Session } from "./model.ts";
 import { usePhoneSessionExtras } from "./phone-session-extras.ts";
@@ -44,11 +46,20 @@ function Row(props: {
   );
 }
 
-/** Where the session lives: machine and space, then its directory; no directory line when the terminal reports none. */
-export function SessionPlace({ where, dir }: { readonly where: string; readonly dir: string | undefined }) {
+/** Where the session lives: machine and space, optional transport detail, then its directory. */
+export function SessionPlace({
+  where,
+  dir,
+  transport,
+}: {
+  readonly where: string;
+  readonly dir: string | undefined;
+  readonly transport?: string | undefined;
+}) {
   return (
     <div data-session-place className="flex flex-col gap-0.5 pb-2">
       <p className="text-sm text-muted-foreground">{where}</p>
+      {transport ? <p className="text-xs text-muted-foreground tabular-nums">{transport}</p> : null}
       {dir ? <p className="font-mono text-xs break-all text-muted-foreground">{dir}</p> : null}
     </div>
   );
@@ -62,7 +73,15 @@ export function SessionPlace({ where, dir }: { readonly where: string; readonly 
  */
 export function PhoneSessionSheet({ terminal, terminals, title, where, onOpen }: PhoneSessionSheetProps) {
   const [open, setOpen] = useState(false);
+  const state = useConnection();
   const ask = useAskSession();
+  const transport =
+    state.phase === "open"
+      ? formatTransportWithRtt(
+          transportShortLabel(state.path, state.directKind),
+          state.path === "direct" ? state.directRttMs : undefined,
+        )
+      : undefined;
   const { address } = terminal;
   const next = nextNeedingYou(terminals, address);
   const nextAgent = next === null || next === address ? null : next;
@@ -83,7 +102,7 @@ export function PhoneSessionSheet({ terminal, terminals, title, where, onOpen }:
       onOpenChange={setOpen}
       trigger={<IconButton data-session-actions label={`Session actions for ${title}`} icon={<Ellipsis />} size="md" />}
     >
-      <SessionPlace where={where} dir={terminal.foreground?.cwd ?? terminal.cwd} />
+      <SessionPlace where={where} dir={terminal.foreground?.cwd ?? terminal.cwd} transport={transport} />
       {tabs === null ? null : (
         // The header's tabs chip, where the header leaves it no room: the mic keeps its place at every width.
         <div className="flex flex-col border-t border-border pt-1 min-[430px]:hidden">

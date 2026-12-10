@@ -9,7 +9,7 @@ import { type ConnectTarget, parseTarget } from "../connect/target.ts";
 import { defaultStateDir } from "../state/files.ts";
 import { loadDeviceKey } from "../state/known-hosts.ts";
 import { resolveRelayTraffic } from "../relay/traffic.ts";
-import { relayUrlFromEnv } from "../env-config.ts";
+import { HOST_MULTIPATH_POLICY, relayUrlFromEnv } from "../env-config.ts";
 
 export const CONNECT_USAGE = `usage: doriface-host connect <hostId | pairing link | code> [options]
 
@@ -131,6 +131,7 @@ export async function connectCommand(args: readonly string[], log: (line: string
     replace: values.replace === true,
     stream: values.mcp === true ? ("mcp" as const) : undefined,
     traffic: resolveRelayTraffic({ cli: values["relay-traffic"], env: process.env, stateDir }),
+    multipathPolicy: HOST_MULTIPATH_POLICY,
     log,
   };
   let dialed: Dialed;
@@ -142,8 +143,11 @@ export async function connectCommand(args: readonly string[], log: (line: string
     log(error.message);
     return initialFailureExitCode(options.stream, error instanceof HostUnreachableError ? error.code : undefined);
   }
-  const { secure, link, held } = dialed;
-  const stop = (): void => secure.close();
+  const { secure, link, held, multipath } = dialed;
+  const stop = (): void => {
+    multipath?.stop();
+    secure.close();
+  };
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
   process.once("SIGHUP", stop);
@@ -154,7 +158,12 @@ export async function connectCommand(args: readonly string[], log: (line: string
     yield* Bun.stdin.stream();
     endedByCaller = true;
   })();
-  const error = await pipe({ secure, held, link, input, output });
+  let error: Error | undefined;
+  try {
+    error = await pipe({ secure, held, link, input, output });
+  } finally {
+    multipath?.stop();
+  }
   const end = { spoke: output.spoke, endedByCaller, error };
   if (error !== undefined) log(`the session ended: ${error.message}`);
   else if (!end.spoke && !endedByCaller) log("the session closed before the host said anything");

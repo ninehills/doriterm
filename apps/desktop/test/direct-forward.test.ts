@@ -201,4 +201,62 @@ test("with no usable address set, a capability is refused with its reason and no
   const forwarder = forwarderFor();
   expect(forwarder.setTarget("ws://192.0.2.10:7767/v1/hc")).toBe(false);
   expect(await forwarder.issue(7)).toEqual({ refused: "no direct address to forward to" });
+  expect(await forwarder.issue(7, "ws://192.0.2.10:7767/v1/hc")).toEqual({ refused: "unusable direct address" });
+  expect(await forwarder.issue(7, "http://192.0.2.10:7767/v1/e2ee")).toEqual({ refused: "unusable direct address" });
+});
+
+test("capabilities bound to distinct targets forward concurrently without dropping each other", async () => {
+  const peerA = await echoingPeer();
+  const peerB = await echoingPeer();
+  const forwarder = forwarderFor();
+  try {
+    const capA = await forwarder.issue(7, peerA.url);
+    const capB = await forwarder.issue(7, peerB.url);
+    if (!("url" in capA) || !("url" in capB)) throw new Error("expected two capabilities");
+    const socketA = pageSocket(capA.url);
+    const socketB = pageSocket(capB.url);
+    await Promise.all([opened(socketA), opened(socketB)]);
+
+    // Changing or clearing the default target does not drop per-target capabilities or live forwards.
+    expect(forwarder.setTarget(peerA.url)).toBe(true);
+    expect(forwarder.setTarget("")).toBe(false);
+
+    const replyA = answered(socketA);
+    const replyB = answered(socketB);
+    socketA.send(new Uint8Array([10, 11]));
+    socketB.send(new Uint8Array([20, 21]));
+    expect(Array.from(await replyA)).toEqual([10, 11]);
+    expect(Array.from(await replyB)).toEqual([20, 21]);
+    expect(peerA.connections()).toBe(1);
+    expect(peerB.connections()).toBe(1);
+
+    socketA.close();
+    socketB.close();
+    await Promise.all([closed(socketA), closed(socketB)]);
+  } finally {
+    await Promise.all([peerA.stop(), peerB.stop()]);
+  }
+});
+
+test("application close codes from the host cross the forward to the page", async () => {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await new Promise<void>((resolve) => server.once("listening", () => resolve()));
+  server.on("connection", (socket) => {
+    socket.once("message", () => socket.close(4413, "cannot resume this session"));
+  });
+  const url = `ws://127.0.0.1:${portOf(server)}/v1/e2ee`;
+  const forwarder = forwarderFor();
+  try {
+    const cap = await forwarder.issue(7, url);
+    if (!("url" in cap)) throw new Error("expected a capability");
+    const socket = pageSocket(cap.url);
+    await opened(socket);
+    const closeInfo = new Promise<{ readonly code: number; readonly reason: string }>((resolve) =>
+      socket.once("close", (code: number, reason: Buffer) => resolve({ code, reason: reason.toString("utf8") })),
+    );
+    socket.send(new Uint8Array([4, 0, 1]));
+    expect(await closeInfo).toEqual({ code: 4413, reason: "cannot resume this session" });
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });

@@ -18,6 +18,7 @@ import {
   when,
 } from "./mesh-status-guards.ts";
 import {
+  type DirectTransport,
   MESH_LINE_STATES_WITH_REASON,
   MESH_STATUS_VERSION,
   type MeshBudget,
@@ -97,7 +98,11 @@ const readReplaced = objectOf<MeshReplacedMachine>({
   name: readName,
   kind: oneOfOrUnknown("ssh", "connect", "command"),
 });
-const readMemberBase = objectOf<Omit<MeshMemberStatus, "lastSessionAt" | "kind">>({
+const readDirectTransport = oneOf<DirectTransport>("relay", "local", "lan", "tailscale", "public");
+const readNonNegativeFinite = when(
+  (value): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0,
+);
+const readMemberBase = objectOf<Omit<MeshMemberStatus, "lastSessionAt" | "kind" | "transport" | "directRttMs">>({
   hostId: readId,
   name: nullable(readName),
   localName: nullable(readName),
@@ -126,10 +131,18 @@ const readMember: Reader<MeshMemberStatus> = (value) => {
   // A kind a newer host adds reads as no kind (a machine), as other closed sets read an added value (#1139).
   const kind = value["kind"];
   if (kind !== undefined && typeof kind !== "string") return undefined;
+  const rawTransport = value["transport"];
+  const transport = rawTransport === undefined ? undefined : readDirectTransport(rawTransport);
+  if (rawTransport !== undefined && transport === undefined) return undefined;
+  const rawRtt = value["directRttMs"];
+  const directRttMs = rawRtt === undefined ? undefined : readNonNegativeFinite(rawRtt);
+  if (rawRtt !== undefined && directRttMs === undefined) return undefined;
   return {
     ...base,
     ...(lastSessionAt === undefined ? {} : { lastSessionAt }),
     ...(kind === "machine" || kind === "client" ? { kind } : {}),
+    ...(transport === undefined ? {} : { transport }),
+    ...(directRttMs === undefined ? {} : { directRttMs }),
   };
 };
 const readRevoked = objectOf<MeshRevokedStatus>({

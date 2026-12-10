@@ -22,14 +22,17 @@ export const USAGE = `usage: doriface-host [options]
   --token <token>       the client token (default $DORIFACE_HOST_TOKEN, else 32 random bytes)
   --print-token         print the token on stdout once listening
   --unsafe-listen       allow a non-loopback --listen (plaintext: anyone who can reach it gets a shell)
-  --lan-listen <h:p>    for tests: also serve the end-to-end encrypted /v1/e2ee (only) here; no shipped client dials it (#2070)
+  --direct-listen <h:p> where to serve the encrypted-only /v1/e2ee direct listener (default $DORIFACE_DIRECT_LISTEN, else 0.0.0.0:0)
+  --lan-listen <h:p>    alias for --direct-listen
+  --no-direct           disable the encrypted /v1/e2ee direct listener (relay and loopback only)
+  --advertise-url <u>   explicit direct /v1/e2ee URL(s) to advertise (comma-separated or repeatable; default $DORIFACE_ADVERTISE_URL)
   --state-dir <dir>     host keys and paired devices (default $DORIFACE_HOST_STATE_DIR, else $XDG_STATE_HOME/doriface-host,
                         or $XDG_STATE_HOME/doriface-host-profiles/<profile>)
   --relay <url>         the relay this host keeps an encrypted-only uplink to (default $DORIFACE_RELAY_URL, else ${DEFAULT_RELAY_URL})
   --relay-traffic <c>   optional traffic bucket for tests or opt-in internal hosts: test or internal (default $DORIFACE_RELAY_TRAFFIC)
   --local-only          run with no relay at all: only this computer reaches the host (the desktop app and terminals
-                        here); pairing a device and joining or offering a mesh are refused. Not with --relay or --lan-listen
-  --no-relay            for tests: keep no relay uplink, so only this computer and a --lan-listen test reach the host
+                        here); pairing a device and joining or offering a mesh are refused. Not with --relay, --direct-listen or --lan-listen
+  --no-relay            for tests: keep no relay uplink, so only this computer and a direct listener reach the host
   --auto-update <ch>    stable or beta: update this binary from $DORIFACE_UPDATE_ORIGIN's signed manifest (default https://dori.ninehills.tech) and exit for the
                         service manager to restart it; off (the default) leaves updates to you
   --push-test-origin <origin>  for tests: also post web push notices to this push service origin (port 0: any port)

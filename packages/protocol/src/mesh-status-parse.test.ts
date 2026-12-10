@@ -314,3 +314,22 @@ test("a solo host's joins document is read forward compatibly, and refused in an
   expect(parseSoloJoins({ ...doc, v: 2 })).toBeUndefined();
   expect(parseSoloJoins(null)).toBeUndefined();
 });
+
+test("member transport and directRttMs are parsed when valid and rejected when malformed", () => {
+  expect(parseMeshStatus(status)?.members[1]?.transport).toBeUndefined();
+  expect(parseMeshStatus(status)?.members[1]?.directRttMs).toBeUndefined();
+
+  for (const transport of ["relay", "local", "lan", "tailscale", "public"] as const) {
+    const parsed = parseMeshStatus(memberAt(1, { transport, directRttMs: 4.5 }));
+    expect(parsed?.members[1]?.transport).toBe(transport);
+    expect(parsed?.members[1]?.directRttMs).toBe(4.5);
+  }
+  expect(parseMeshStatus(memberAt(1, { directRttMs: 0 }))?.members[1]?.directRttMs).toBe(0);
+
+  expect(parseMeshStatus(memberAt(1, { transport: "quic" }))).toBeUndefined();
+  expect(parseMeshStatus(memberAt(1, { transport: 42 }))).toBeUndefined();
+  expect(parseMeshStatus(memberAt(1, { directRttMs: -1 }))).toBeUndefined();
+  expect(parseMeshStatus(memberAt(1, { directRttMs: Number.NaN }))).toBeUndefined();
+  expect(parseMeshStatus(memberAt(1, { directRttMs: Number.POSITIVE_INFINITY }))).toBeUndefined();
+  expect(parseMeshStatus(memberAt(1, { directRttMs: "4" }))).toBeUndefined();
+});

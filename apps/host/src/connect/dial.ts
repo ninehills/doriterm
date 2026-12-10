@@ -11,16 +11,24 @@ import {
   type SecureLink,
   secureLink,
   SecureLinkError,
+  type SecureSession,
 } from "@doriface/crypto";
 import {
+  classifyEndpoint,
   connectRelayClient,
   type CreateSocket,
   lookupPairSlot,
+  MultipathController,
+  type MultipathPolicy,
   pairSlotOf,
+  type PathChangeEvent,
+  rankCandidates,
   systemWakeClock,
   type TrafficClass,
   type WebSocketLink,
 } from "@doriface/relay-client";
+import { openHostDirectSocket } from "../direct-socket.ts";
+import { HOST_MULTIPATH_POLICY } from "../env-config.ts";
 import { HeldLink } from "./pipe.ts";
 import { type KnownHost, KnownHosts } from "../state/known-hosts.ts";
 import { SuitePins } from "../state/suite-pins.ts";
@@ -43,12 +51,19 @@ export interface DialOptions {
   /** `"mcp"` opens the host's MCP stream instead of its hc stream (contract v1.12); pairing is the same either way. */
   readonly stream?: "mcp" | undefined;
   readonly traffic?: TrafficClass | undefined;
+  /** Explicit multipath probing and hot-switch policy; defaults to HOST_MULTIPATH_POLICY. */
+  readonly multipathPolicy?: MultipathPolicy | undefined;
+  /** Set false to disable direct path probing and keep the session on the relay only. */
+  readonly direct?: boolean | undefined;
+  /** Invoked whenever the active transport path switches between relay and direct. */
+  readonly onPathChange?: ((event: PathChangeEvent) => void) | undefined;
 }
 
 export interface Dialed {
-  readonly secure: SecureLink;
+  readonly secure: SecureSession;
   readonly link: WebSocketLink;
   readonly held: HeldLink;
+  readonly multipath?: MultipathController | undefined;
 }
 
 /**
@@ -88,7 +103,8 @@ export async function dial(target: ConnectTarget, options: DialOptions): Promise
             held,
             options.stream === undefined ? session : { ...session, stream: options.stream },
           );
-          return { secure, link, held };
+          const multipath = attachConnectMultipath(secure, host, relayUrl, options);
+          return { secure, link, held, multipath };
         } catch (error) {
           throw refusal(host.hostId, error, options.stream);
         }
@@ -125,6 +141,47 @@ function refusal(hostId: string, error: unknown, stream?: "mcp"): Error {
   const message = worded?.(hostId);
   if (message === undefined) return error instanceof Error ? error : new Error(String(error));
   return new SecureLinkError(code, `${message} (${code})`, { cause: error });
+}
+
+function attachConnectMultipath(
+  secure: SecureSession,
+  host: KnownHost,
+  relayUrl: string,
+  options: DialOptions,
+): MultipathController | undefined {
+  if (options.direct === false || secure.lanUrls.length === 0) return undefined;
+  secure.allowResume();
+  const initialCandidates = rankCandidates(secure.lanUrls.map((url) => ({ url, kind: classifyEndpoint(url) })));
+  const controller = new MultipathController({
+    session: secure,
+    policy: options.multipathPolicy ?? HOST_MULTIPATH_POLICY,
+    initialCandidates,
+    openDirect: openHostDirectSocket,
+    openRelay: async (signal) => {
+      if (signal.aborted) throw new Error("relay dial aborted");
+      const link = await connectRelayClient({
+        relayUrl,
+        hostId: host.hostId,
+        ...socketOf(options),
+        wakeClock: systemWakeClock,
+        ...(options.traffic === undefined ? {} : { traffic: options.traffic }),
+      });
+      if (signal.aborted) {
+        link.close();
+        throw new Error("relay dial aborted");
+      }
+      return new HeldLink(link);
+    },
+    ...(options.onPathChange === undefined ? {} : { onPathChange: options.onPathChange }),
+  });
+  const unsubDetached = secure.onDetached((reason) => {
+    if (controller.currentPath().path === "relay" && secure.detached) secure.abandon(reason);
+  });
+  secure.onClose(() => {
+    unsubDetached();
+    controller.stop();
+  });
+  return controller;
 }
 
 const socketOf = (options: DialOptions): { readonly createSocket?: CreateSocket } =>

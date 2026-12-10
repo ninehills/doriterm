@@ -22,7 +22,13 @@ export function installShellForwarder(scope: object = globalThis): ShellForwarde
       targets.push(target);
       return true;
     },
-    forwardDirect: (): { readonly url: string } => ({ url: target }),
+    forwardDirect: (url?: unknown): { readonly url: string } => {
+      if (typeof url === "string" && url !== "") {
+        targets.push(url);
+        return { url };
+      }
+      return { url: target };
+    },
     cancelDirectForward: (): boolean => true,
   });
   return {

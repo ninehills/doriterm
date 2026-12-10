@@ -3,6 +3,7 @@ import { Monitor, Server } from "lucide-react";
 import type { MemberEntry } from "../connection/mesh-connections.ts";
 import { formatAge } from "../workspace/model.ts";
 import { AgentSkill } from "./agent-skill-line.tsx";
+import { formatTransportWithRtt, transportShortLabel } from "./session-path.ts";
 
 export function MeshDevice({
   name,
@@ -61,6 +62,12 @@ function stateOf(entry: MemberEntry): string {
   }
 }
 
+function transportOf(entry: MemberEntry): string {
+  if (entry.state.phase !== "open") return "Relay";
+  const label = transportShortLabel(entry.state.path, entry.state.directKind);
+  return formatTransportWithRtt(label, entry.state.path === "direct" ? entry.state.directRttMs : undefined);
+}
+
 /** Every machine has one row; the local marker is supplied only by the shell's own-computer identity. */
 export function MeshMachineList({
   entries,
@@ -103,7 +110,7 @@ export function MeshMachineList({
                     {meshes.size > 1 && entry.target.meshId !== undefined ? (
                       <span className="block [overflow-wrap:anywhere]">{`Mesh ${entry.target.meshId}`}</span>
                     ) : null}
-                    <span>{`${stateOf(entry)} · Relay`}</span>
+                    <span>{`${stateOf(entry)} · ${transportOf(entry)}`}</span>
                     {entry.state.phase !== "open" && entry.lastSeen !== undefined ? (
                       <span className="block">{`Last seen ${formatAge(entry.lastSeen, Date.now())} ago`}</span>
                     ) : null}

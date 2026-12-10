@@ -5,6 +5,7 @@ import { countersOf, missingSince, signerFirst } from "./anti-entropy.ts";
 import type { Clock } from "./clock.ts";
 import { deadline } from "./deadline.ts";
 import { MESH_READS } from "../state/mesh-file.ts";
+import { encodeEndpointsLine, type GossipEndpoint, tapEndpointsLink } from "./endpoints-gossip.ts";
 import { type LineLink, type MeshLine, MeshLines, recordLines, SYNC_EXPECTS } from "./lines.ts";
 import type { MergeResult } from "./merge.ts";
 
@@ -40,6 +41,8 @@ export interface SyncHost {
   /** The peer owed a `done` past ANSWER_MS with no line of progress; the session closes 4400 right after. */
   overdue(session: SyncSession): void;
   ended(session: SyncSession): void;
+  localEndpoints?(): readonly GossipEndpoint[];
+  heardEndpoints?(peer: string, endpoints: readonly GossipEndpoint[]): void;
 }
 
 /**
@@ -53,6 +56,7 @@ export class SyncSession {
   readonly dialer: string;
   /** This host opened it to sweep or probe: what it merges here is owed onwards (section 5.3). */
   readonly sweeping: boolean;
+  readonly #rawLink: LineLink;
   readonly #lines: MeshLines;
   readonly #host: SyncHost;
   readonly #clock: Clock;
@@ -83,7 +87,15 @@ export class SyncSession {
     this.peer = ends.peer;
     this.dialer = ends.dialer;
     this.sweeping = ends.sweeping;
-    this.#lines = new MeshLines(link, SYNC_EXPECTS);
+    this.#rawLink = link;
+    this.#lines = new MeshLines(
+      tapEndpointsLink(link, (endpoints) => {
+        if (this.#closed) return;
+        this.#touch();
+        this.#host.heardEndpoints?.(this.peer, endpoints);
+      }),
+      SYNC_EXPECTS,
+    );
     this.#host = host;
     this.#clock = clock;
     this.#lingerMs = lingerMs;
@@ -127,6 +139,17 @@ export class SyncSession {
     this.#retiring = undefined;
   }
 
+  /** Sends a transient `endpoints` control line (never persisted in the DAG). */
+  sendEndpoints(endpoints: readonly GossipEndpoint[]): void {
+    if (this.#closed) return;
+    this.#touch();
+    try {
+      this.#rawLink.send(encodeEndpointsLine(endpoints));
+    } catch {
+      this.#ended();
+    }
+  }
+
   close(code = 1000, reason = "sync done"): void {
     if (this.#closed) return;
     this.#lines.close(code, reason);
@@ -159,6 +182,8 @@ export class SyncSession {
       n: countersOf(records),
       reads: MESH_READS,
     });
+    const localEndpoints = this.#host.localEndpoints?.();
+    if (localEndpoints !== undefined && localEndpoints.length > 0) this.sendEndpoints(localEndpoints);
     this.#owesAnswer();
   }
 

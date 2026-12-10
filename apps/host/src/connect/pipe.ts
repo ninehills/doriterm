@@ -1,4 +1,4 @@
-import type { ByteLink, SecureLink, Unsubscribe } from "@doriface/crypto";
+import type { ByteLink, SecureLink, SecureSession, Unsubscribe } from "@doriface/crypto";
 import type { WebSocketLink } from "@doriface/relay-client";
 
 /** Where decrypted bytes go: `write` is false once the sink's buffer is full, and `drained` waits for it to empty. */
@@ -30,6 +30,10 @@ export class HeldLink implements ByteLink {
     this.#link.send(bytes);
   }
 
+  drained(): Promise<void> {
+    return this.#link.drained();
+  }
+
   onData(listener: (bytes: Uint8Array) => void): Unsubscribe {
     return this.#link.onData((bytes) => {
       listener(bytes);
@@ -43,6 +47,27 @@ export class HeldLink implements ByteLink {
 
   close(): void {
     this.#link.close();
+  }
+}
+
+const isSecureSession = (secure: SecureLink): secure is SecureSession =>
+  "attached" in secure && "link" in secure && "closed" in secure;
+
+async function waitSendDrained(secure: SecureLink, fallback: WebSocketLink): Promise<void> {
+  if (!isSecureSession(secure)) {
+    await fallback.drained();
+    return;
+  }
+  await secure.attached();
+  const current = secure.link;
+  if (current === undefined) return;
+  if ("drained" in current && typeof current.drained === "function") {
+    try {
+      await (current as { drained(): Promise<void> }).drained();
+    } catch (error) {
+      if (!secure.closed) return;
+      throw error;
+    }
   }
 }
 
@@ -100,7 +125,8 @@ export async function pipe(ends: PipeEnds): Promise<Error | undefined> {
         if (!output.write(next)) {
           const task = finishDrain(output.drained());
           drainTask = task;
-          held.hold(task);
+          const active = isSecureSession(secure) ? secure.link : held;
+          if (active instanceof HeldLink) active.hold(task);
           return;
         }
       } catch (error) {
@@ -120,7 +146,7 @@ export async function pipe(ends: PipeEnds): Promise<Error | undefined> {
     try {
       for await (const chunk of input) {
         secure.send(chunk);
-        await link.drained();
+        await waitSendDrained(secure, link);
       }
     } catch (error) {
       ended.resolve(error instanceof Error ? error : new Error(String(error)));

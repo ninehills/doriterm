@@ -128,6 +128,9 @@ const REPLACED_KIND_TEXT: { readonly [K in MeshReplacedMachine["kind"]]: string 
 export const replacedMachineText = (replaced: MeshReplacedMachine): string =>
   `replaced machine "${replaced.name}" (${REPLACED_KIND_TEXT[replaced.kind]}) with the mesh line`;
 
+/** Active transport path for a peer link (relay vs direct endpoint class). */
+export type DirectTransport = "relay" | "local" | "lan" | "tailscale" | "public";
+
 /** Times are display only: ISO 8601 strings, except lastSessionAt in epoch milliseconds. Every key is a hostId. */
 export type MeshMemberStatus = {
   readonly hostId: string;
@@ -178,6 +181,8 @@ export type MeshMemberStatus = {
    * command, since any client can rewrite it.
    */
   readonly revokeSuggested: boolean;
+  readonly transport?: DirectTransport;
+  readonly directRttMs?: number;
 };
 
 export type MeshRevokedStatus = {

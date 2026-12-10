@@ -1,12 +1,12 @@
 import { HcConnection, HcHandshakeTimeoutError } from "@doriface/client";
 import type { ByteLink } from "@doriface/client";
 import { type ClientSuite, earlyAllowed, type SecureSession } from "@doriface/crypto";
-import { clientSocketCount, connectRelayClient } from "@doriface/relay-client";
+import type { DirectTransport } from "@doriface/protocol";
+import { classifyEndpoint, clientSocketCount, connectRelayClient } from "@doriface/relay-client";
 import { directDial, type PageAccess, pageAccess, parseDirectAddress } from "./direct-address.ts";
 import { attemptDirect, DIRECT_BUDGET_MS, DirectFailure, type DirectReason, openDirectLink } from "./direct-attempt.ts";
 import { directBudgetProbe } from "./direct-budget-probe.ts";
 import { canForwardPlainWs, openForwardedLink } from "./direct-forward.ts";
-import { DIRECT_PATH_ENABLED } from "./direct-switch.ts";
 import { type DialBudget, relayUpgrades } from "./relay-dial-budget.ts";
 import { BROWSER_DEPS, type RelayDeps } from "./relay-deps.ts";
 import { resolveRelayTraffic } from "./relay-traffic.ts";
@@ -36,10 +36,15 @@ export class LoopbackTokenError extends Error {
 /** Which transport carried the session, so the workspace can say Direct or Relay (#446 §5). */
 export type ConnectionPath = "direct" | "relay" | "loopback";
 
+/** The direct endpoint class when `path === "direct"`. */
+export type DirectKind = Exclude<DirectTransport, "relay">;
+
 /** A session that opened, and the path it opened on; `directReason` says why direct did not carry it, when one is set. */
 export interface OpenConnection {
   readonly connection: HcConnection;
   readonly path: ConnectionPath;
+  readonly directKind?: DirectKind | undefined;
+  readonly directRttMs?: number | undefined;
   readonly directReason?: DirectReason | undefined;
   /**
    * The encrypted session under the connection and how to dial its path again, so a dropped socket is carried on
@@ -165,7 +170,13 @@ async function openHostPaths(
   suite: ClientSuite,
 ): Promise<OpenConnection> {
   const direct = await openDirect(settings, signal, deps, options, suite);
-  if ("connection" in direct) return { connection: direct.connection, path: "direct", session: direct.session };
+  if ("connection" in direct)
+    return {
+      connection: direct.connection,
+      path: "direct",
+      directKind: direct.directKind,
+      session: direct.session,
+    };
   signal?.throwIfAborted();
   const relayed = await openRelaySession(settings, deps, signal, options.bestOf, suite);
   const helloSent = earlyAllowed(suite);
@@ -183,12 +194,13 @@ async function openHostPaths(
 }
 
 type DirectOutcome =
-  | { readonly connection: HcConnection; readonly session: ResumableSession }
+  | { readonly connection: HcConnection; readonly session: ResumableSession; readonly directKind: DirectKind }
   | { readonly reason: DirectReason | undefined };
 
 /**
- * One direct attempt at a saved address. Every failure is a value here: the caller dials the relay next, so an address
- * that cannot be used costs a reason, never the connection.
+ * One direct attempt at a saved address. Initial connects go straight to the relay with 0 blocking while Desktop's
+ * MultipathController probes and hot-switches direct candidates in the background; `options.directPath: true` retains
+ * the direct-first race for direct-attempt mechanism tests.
  */
 async function openDirect(
   settings: ConnectionSettings,
@@ -197,9 +209,7 @@ async function openDirect(
   options: OpenOptions,
   suite: ClientSuite,
 ): Promise<DirectOutcome> {
-  // #2070: the direct path is off. connect() goes to the relay, and the address a file holds is left unused; no reason
-  // is set, as no attempt was made.
-  if (!(options.directPath ?? DIRECT_PATH_ENABLED)) return { reason: undefined };
+  if (options.directPath !== true) return { reason: undefined };
   // #1381 §8: a browser reaches every member over the relay. Only the desktop shell's forwarder may dial a saved
   // address, so everywhere else connect() goes to the relay and the address an older file holds is left unused.
   if (!canForwardPlainWs()) return { reason: undefined };
@@ -224,7 +234,7 @@ async function openDirect(
     const connection = await provedSession(secured, left, signal, earlyAllowed(suite));
     const redial = (again: AbortSignal): Promise<ByteLink> =>
       open === undefined ? openDirectLink(dial.url, again) : open(dial.url, again);
-    return { connection, session: { secure: secured, redial } };
+    return { connection, session: { secure: secured, redial }, directKind: classifyEndpoint(dial.url) };
   } catch (error) {
     return { reason: directFailureReason(error) };
   }

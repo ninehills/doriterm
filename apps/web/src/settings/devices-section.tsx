@@ -103,8 +103,13 @@ function PairedDevicesSection() {
             {describe(state)}
             {state.phase === "open" ? (
               <span className="block text-muted-foreground">
-                {sessionPathLabel(state.path, state.directReason)}
-                {linkFacts(state.connectMs, roundTrip).map((fact) =>
+                {sessionPathLabel(
+                  state.path,
+                  state.directReason,
+                  state.path === "direct" ? true : undefined,
+                  state.directKind,
+                )}
+                {linkFacts(state.connectMs, roundTrip ?? state.directRttMs).map((fact) =>
                   fact.kind === "connect" ? ` · connected in ${fact.ms} ms` : ` · ${fact.ms} ms round trip`,
                 )}
               </span>

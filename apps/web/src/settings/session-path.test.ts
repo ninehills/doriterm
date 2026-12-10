@@ -24,11 +24,12 @@ describe("sessionPathLabel", () => {
     expect(sessionPathLabel("loopback")).toBe("On this computer");
   });
 
-  test("the desktop shell says the relay too while the direct path is off (#2070)", () => {
+  test("the desktop shell enables direct path labels and reasons while a browser stays relay-only", () => {
     const shell = installShellForwarder();
     try {
+      expect(sessionPathLabel("direct", undefined, undefined, "tailscale")).toBe("Direct (Tailscale) to this host");
       expect(sessionPathLabel("relay")).toBe("Through the relay");
-      expect(sessionPathLabel("relay", "no-answer")).toBe("Through the relay");
+      expect(sessionPathLabel("relay", "no-answer")).toBe("The direct link did not answer, so the relay carries it.");
       expect(sessionPathLabel("loopback")).toBe("On this computer");
     } finally {
       shell.restore();

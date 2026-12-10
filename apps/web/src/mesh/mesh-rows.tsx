@@ -6,7 +6,7 @@ import type { MeshRevoke } from "../desktop/mesh-revoke.ts";
 import { describeProblem, type Problem } from "../problems/problem.ts";
 import { DisconnectMachineButton } from "./disconnect-machine.tsx";
 import { formatAge } from "../workspace/model.ts";
-import { REACH_LABEL, reachOf } from "./reach.ts";
+import { memberReachLabel } from "./reach.ts";
 
 export type NameOf = (hostId: string) => string;
 
@@ -151,7 +151,7 @@ export function MemberRow({ member, nameOf, now, revoke = null, onRevoked = () =
         <>
           <span className="block" data-member-status>
             <span className={cn(NEEDS_CARE.has(member.line) && "text-status-blocked-text")}>{problem.summary}</span>
-            {[...(member.line === "self" ? [] : [REACH_LABEL[reachOf(member)]]), ...memberFacts(member, now)]
+            {[...(member.line === "self" ? [] : [memberReachLabel(member)]), ...memberFacts(member, now)]
               .map((part) => ` · ${part}`)
               .join("")}
           </span>

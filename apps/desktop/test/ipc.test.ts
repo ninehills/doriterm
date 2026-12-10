@@ -104,7 +104,9 @@ const setup = (
       targets.push(directUrl);
       return directUrl !== "";
     },
-    forwardDirect: async (windowId) => ({ url: `ws://127.0.0.1:1/${windowId}` }),
+    forwardDirect: async (windowId, target) => ({
+      url: `ws://127.0.0.1:1/${windowId}${target === undefined ? "" : `?t=${encodeURIComponent(target)}`}`,
+    }),
     cancelDirectForward: () => true,
     dictation,
     takeGesture: () => true,
@@ -361,6 +363,15 @@ describe("IPC sender gate", () => {
     expect(refused).toEqual([false, false, false, false, false]);
     expect(await handlers.setRunInBackground(app, false)).toBe(true);
     expect(background).toEqual([true, false]);
+  });
+
+  test("forwardDirect forwards an optional target string and rejects non-string targets", async () => {
+    const { handlers } = setup();
+    expect(await handlers.forwardDirect(app)).toEqual({ url: "ws://127.0.0.1:1/7" });
+    expect(await handlers.forwardDirect(app, "ws://100.64.0.1:7767/v1/e2ee")).toEqual({
+      url: `ws://127.0.0.1:1/7?t=${encodeURIComponent("ws://100.64.0.1:7767/v1/e2ee")}`,
+    });
+    expect(await handlers.forwardDirect(app, 42)).toEqual({ refused: "unusable direct address" });
   });
 
   test("the app origin can ask its window to close", async () => {

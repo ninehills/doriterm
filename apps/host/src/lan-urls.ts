@@ -1,14 +1,22 @@
 import { fitLanUrls } from "@doriface/crypto";
+import {
+  classifyEndpoint,
+  type DirectCandidate,
+  type DirectEndpointKind,
+  isVirtualInterface,
+  rankCandidates,
+} from "@doriface/relay-client";
 import { networkInterfaces } from "node:os";
-import { formatHost } from "./listen.ts";
+import { formatHost, type ListenAddress } from "./listen.ts";
+
+export type { DirectCandidate, DirectEndpointKind };
 
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+const LAN_URL_LITERAL = /^ws:\/\/(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-Fa-f:.]+\]):(\d{1,5})\/v1\/e2ee$/;
 
-/** A dotted-quad whose four octets are each at most 255. */
 const isIpv4 = (hostname: string): boolean =>
   IPV4.test(hostname) && hostname.split(".").every((octet) => Number(octet) <= 255);
 
-/** The canonical form of an IPv6 literal (`::0` and `0:0::0` both become `::`), or undefined for anything else. */
 function canonicalIpv6(hostname: string): string | undefined {
   const bare = hostname.replace(/^\[(.*)\]$/, "$1");
   if (!bare.includes(":") || !URL.canParse(`ws://[${bare}]/`)) return undefined;
@@ -18,24 +26,31 @@ function canonicalIpv6(hostname: string): string | undefined {
 const isLinkLocal = (ipv6: string): boolean => /^fe[89ab]/i.test(ipv6);
 
 export interface InterfaceAddress {
+  readonly name?: string | undefined;
   readonly address: string;
   readonly family: "IPv4" | "IPv6";
   readonly internal: boolean;
 }
 
-const systemAddresses = (): readonly InterfaceAddress[] =>
-  Object.values(networkInterfaces()).flatMap((entries) => entries ?? []);
+export const systemAddresses = (): readonly InterfaceAddress[] => {
+  const out: InterfaceAddress[] = [];
+  for (const [name, entries] of Object.entries(networkInterfaces())) {
+    if (entries === undefined) continue;
+    for (const entry of entries) {
+      out.push({ name, address: entry.address, family: entry.family, internal: entry.internal });
+    }
+  }
+  return out;
+};
 
-/**
- * The non-internal addresses a wildcard bind is reachable on, IPv4 first; link-local IPv6 needs a zone id, so it is
- * left out. `0.0.0.0` listens on IPv4 only; `::` is a dual-stack bind, so it takes both families.
- */
 function wildcardHosts(addresses: readonly InterfaceAddress[], families: readonly string[]): string[] {
-  const usable = addresses.filter((entry) => !entry.internal && !isLinkLocal(entry.address));
+  const usable = addresses.filter(
+    (entry) =>
+      !entry.internal && (entry.name === undefined || !isVirtualInterface(entry.name)) && !isLinkLocal(entry.address),
+  );
   return families.flatMap((family) => usable.filter((entry) => entry.family === family).map((entry) => entry.address));
 }
 
-/** The addresses a client can dial for this bind: every interface for a wildcard, the literal itself, or none. */
 function dialableHosts(hostname: string, addresses: readonly InterfaceAddress[]): string[] {
   if (isIpv4(hostname)) return hostname === "0.0.0.0" ? wildcardHosts(addresses, ["IPv4"]) : [hostname];
   const ipv6 = canonicalIpv6(hostname);
@@ -43,15 +58,37 @@ function dialableHosts(hostname: string, addresses: readonly InterfaceAddress[])
   return ipv6 === "::" ? wildcardHosts(addresses, ["IPv4", "IPv6"]) : [ipv6];
 }
 
-/**
- * The `ws://<IP literal>:<port>/v1/e2ee` URLs a client can try directly: the bound address when it is a literal, every
- * interface address for a wildcard bind, nothing for a hostname (clients never resolve names on this path) or for a
- * link-local address (it needs a zone id). The list is cut to what fits message 2's 256-byte reply line.
- */
+export function isMessage2LanUrl(url: string): boolean {
+  const match = LAN_URL_LITERAL.exec(url);
+  const port = Number(match?.[1]);
+  return match !== null && URL.canParse(url) && port >= 1 && port <= 65_535;
+}
+
+export function directEndpointsFor(
+  bind: ListenAddress | undefined,
+  advertiseUrls: readonly string[] = [],
+  addresses: readonly InterfaceAddress[] = systemAddresses(),
+): readonly DirectCandidate[] {
+  const candidates: DirectCandidate[] = [];
+  for (const url of advertiseUrls) {
+    candidates.push({ url, kind: classifyEndpoint(url), advertised: true });
+  }
+  if (bind !== undefined) {
+    for (const host of dialableHosts(bind.hostname, addresses)) {
+      const url = `ws://${formatHost(host)}:${bind.port}/v1/e2ee`;
+      candidates.push({ url, kind: classifyEndpoint(url) });
+    }
+  }
+  return rankCandidates(candidates);
+}
+
 export function lanUrlsFor(
   hostname: string,
   port: number,
   addresses: readonly InterfaceAddress[] = systemAddresses(),
+  advertiseUrls: readonly string[] = [],
 ): readonly string[] {
-  return fitLanUrls(dialableHosts(hostname, addresses).map((host) => `ws://${formatHost(host)}:${port}/v1/e2ee`));
+  const endpoints = directEndpointsFor({ hostname, port }, advertiseUrls, addresses);
+  const literals = endpoints.map((entry) => entry.url).filter(isMessage2LanUrl);
+  return fitLanUrls(literals, { recordBatching: true, pq: true });
 }

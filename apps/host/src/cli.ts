@@ -3,7 +3,16 @@ import { PRIVATE_STATE_REFUSED_EXIT_CODE } from "./state/private-state-refused.t
 import { PrivateStateRefused } from "./state/private-state-refused.ts";
 import { parseArgs } from "node:util";
 import { assertValidToken, generateToken } from "./auth.ts";
-import { pushServicesFromEnv, relayUrlFromEnv, webOriginFromEnv } from "./env-config.ts";
+import {
+  advertiseUrlsFromEnv,
+  DEFAULT_DIRECT_LISTEN,
+  directListenFromEnv,
+  HOST_MULTIPATH_POLICY,
+  parseAdvertiseUrls,
+  pushServicesFromEnv,
+  relayUrlFromEnv,
+  webOriginFromEnv,
+} from "./env-config.ts";
 import { HostRefused } from "./control.ts";
 import { CONNECT_USAGE, connectCommand } from "./commands/connect.ts";
 import { DEVICES_USAGE, devicesCommand } from "./commands/devices.ts";
@@ -109,7 +118,10 @@ async function serve(args: readonly string[]): Promise<void> {
       token: { type: "string" },
       "print-token": { type: "boolean", default: false },
       "unsafe-listen": { type: "boolean", default: false },
+      "direct-listen": { type: "string" },
       "lan-listen": { type: "string" },
+      "no-direct": { type: "boolean", default: false },
+      "advertise-url": { type: "string", multiple: true },
       "state-dir": { type: "string" },
       relay: { type: "string" },
       "relay-traffic": { type: "string" },
@@ -136,11 +148,34 @@ async function serve(args: readonly string[]): Promise<void> {
   const localOnly = values["local-only"];
   for (const [flag, given] of [
     ["--relay", values.relay],
+    ["--direct-listen", values["direct-listen"]],
     ["--lan-listen", values["lan-listen"]],
+    ["--advertise-url", values["advertise-url"]?.[0]],
     ["--auto-update", values["auto-update"] === "off" ? undefined : values["auto-update"]],
   ] as const) {
     if (localOnly && given !== undefined) throw new Error(`--local-only cannot be combined with ${flag}`);
   }
+  if (values["direct-listen"] !== undefined && values["lan-listen"] !== undefined) {
+    throw new Error("--direct-listen and --lan-listen cannot both be set");
+  }
+  const directFlag = values["direct-listen"] !== undefined ? "--direct-listen" : "--lan-listen";
+  const explicitDirect = values["direct-listen"] ?? values["lan-listen"];
+  if (values["no-direct"] && explicitDirect !== undefined) {
+    throw new Error(`--no-direct cannot be combined with ${directFlag}`);
+  }
+  const directListenRaw =
+    localOnly || values["no-direct"]
+      ? undefined
+      : (explicitDirect ?? directListenFromEnv(process.env) ?? DEFAULT_DIRECT_LISTEN);
+  const directListen =
+    directListenRaw === undefined
+      ? undefined
+      : parseListen(directListenRaw, explicitDirect !== undefined ? directFlag : "DORIFACE_DIRECT_LISTEN");
+  const advertiseUrls = localOnly
+    ? []
+    : values["advertise-url"] !== undefined
+      ? parseAdvertiseUrls(values["advertise-url"], "--advertise-url")
+      : advertiseUrlsFromEnv(process.env);
   const relayUrl = values.relay ?? relayUrlFromEnv(process.env);
   if (!URL.canParse(relayUrl)) throw new Error(`--relay wants a URL, got ${JSON.stringify(relayUrl)}`);
   const webOrigin = webOriginFromEnv(process.env);
@@ -163,7 +198,9 @@ async function serve(args: readonly string[]): Promise<void> {
     hc: values.hc,
     session: defaults.session,
     unsafeListen: values["unsafe-listen"],
-    lanListen: values["lan-listen"] === undefined ? undefined : parseListen(values["lan-listen"], "--lan-listen"),
+    directListen,
+    advertiseUrls,
+    multipathPolicy: HOST_MULTIPATH_POLICY,
     stateDir,
     relay: values["no-relay"] || localOnly ? undefined : { url: relayUrl, traffic: relayTraffic },
     localOnly,

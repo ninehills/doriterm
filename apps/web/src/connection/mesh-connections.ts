@@ -28,6 +28,8 @@ export interface MemberConnection {
   hostStartFailed(failure: HostStartFailure): void;
   /** Marks whether this member is the workspace's selected machine; unselected offline peers use slower backoff. */
   setSelected?(selected: boolean): void;
+  /** Feeds newly discovered direct candidate URLs into this member's multipath controller. */
+  updateDirectCandidates?(urls: readonly string[]): void;
 }
 
 export type StoreFactory = (settings: ConnectionSettings, save: Saver) => MemberConnection;
@@ -261,6 +263,11 @@ export class MeshConnections {
     this.#running = false;
     this.#started.clear();
     for (const store of this.#stores.values()) store.stop();
+  }
+
+  /** Feeds newly discovered direct candidate URLs into one member's multipath controller. */
+  updateDirectCandidates(hostId: string, urls: readonly string[]): void {
+    this.#stores.get(hostId)?.updateDirectCandidates?.(urls);
   }
 
   /** Retries one member: the row a person clicked, not every connection this app holds. */

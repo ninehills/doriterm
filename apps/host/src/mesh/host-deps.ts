@@ -1,6 +1,6 @@
 import type { HostIdentity, SecureLink } from "@doriface/crypto";
 import type { PlanPolicy } from "@doriface/policy";
-import type { CreateSocket, RelayProofs, TrafficClass } from "@doriface/relay-client";
+import type { CreateSocket, MultipathPolicy, RelayProofs, TrafficClass } from "@doriface/relay-client";
 import type { LiveSessions } from "../e2ee/sessions.ts";
 import type { RelayUsage } from "../relay/relay-usage.ts";
 import type { PairingSlots } from "../pairing-slots.ts";
@@ -9,6 +9,7 @@ import type { MeshStore } from "../state/mesh.ts";
 import type { HostEvents } from "../telemetry/host-events.ts";
 import { monotonicClock } from "./clock.ts";
 import { MeshCommands } from "./commands.ts";
+import type { GossipEndpoint } from "./endpoints-gossip.ts";
 import type { MeshHooks } from "./host-hooks.ts";
 import type { PendingJoinFact } from "./status-sources.ts";
 import { HostMesh } from "./host-mesh.ts";
@@ -41,6 +42,9 @@ export interface MeshDepsOptions {
   readonly hooks?: MeshHooks | undefined;
   /** Records each join, admission, leave and revoke this host runs. */
   readonly events?: HostEvents | undefined;
+  readonly localEndpoints?: (() => readonly GossipEndpoint[]) | undefined;
+  readonly multipathPolicy?: MultipathPolicy | undefined;
+  readonly onTransportChange?: (() => void) | undefined;
   readonly log: (line: string) => void;
 }
 
@@ -53,7 +57,20 @@ export function meshDeps(options: MeshDepsOptions) {
   const program = options.program ?? meshProgram(stateDir);
   const closeRevoked = (): void => sessions.closeRevoked();
   const openFrom = (noisePub: string): boolean => sessions.has(noisePub);
-  const sync = new HostSync({ identity, mesh, relay, hc, stateDir, program, openFrom, closeRevoked, log });
+  const sync = new HostSync({
+    identity,
+    mesh,
+    relay,
+    hc,
+    stateDir,
+    program,
+    openFrom,
+    closeRevoked,
+    localEndpoints: options.localEndpoints,
+    multipathPolicy: options.multipathPolicy,
+    onTransportChange: options.onTransportChange,
+    log,
+  });
   sync.changed();
   const hostMesh = new HostMesh({
     stateDir,

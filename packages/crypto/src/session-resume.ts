@@ -1,4 +1,4 @@
-import { type ByteLink, CloseCode, SecureLinkError, type Unsubscribe } from "./link.ts";
+import { type ByteLink, CloseCode, closeCodeOf, SecureLinkError, type Unsubscribe } from "./link.ts";
 import {
   decodeResumeAnswer,
   decodeResumeRequest,
@@ -42,7 +42,12 @@ interface Opened {
  * `drain`, keeping what follows in order: a link delivers to nobody what arrives while no one listens, and the records
  * the responder sends right after its answer must not be lost to the gap before the session binds the link.
  */
-function open(link: ByteLink, request: Uint8Array, timeoutMs: number): Promise<Opened> {
+function open(
+  link: ByteLink,
+  request: Uint8Array,
+  timeoutMs: number,
+  onCancel?: (cancel: (error: Error) => void) => void,
+): Promise<Opened> {
   return new Promise((resolve, reject) => {
     const later: Uint8Array[] = [];
     let first: Uint8Array | undefined;
@@ -59,9 +64,10 @@ function open(link: ByteLink, request: Uint8Array, timeoutMs: number): Promise<O
       done = true;
       clearTimeout(timer);
       drain();
-      link.close(CloseCode.IdleTimeout, error.message);
+      link.close(closeCodeOf(error) ?? CloseCode.IdleTimeout, error.message);
       reject(error);
     };
+    onCancel?.(fail);
     const timer = setTimeout(
       () => fail(new SecureLinkError(CloseCode.IdleTimeout, "no resume answer in time")),
       timeoutMs,
@@ -86,11 +92,33 @@ function open(link: ByteLink, request: Uint8Array, timeoutMs: number): Promise<O
   });
 }
 
+export interface ResumeExchange {
+  readonly answer: RecordCounters;
+  readonly drain: () => Uint8Array[];
+}
+
+export async function requestResume(
+  keys: ResumeKeys,
+  request: ResumeRequest,
+  link: ByteLink,
+  timeoutMs: number,
+  onCancel?: (cancel: (error: Error) => void) => void,
+): Promise<ResumeExchange> {
+  const { first, drain } = await open(link, encodeResumeRequest(keys, request), timeoutMs, onCancel);
+  const answer = decodeResumeAnswer(keys, request, first);
+  if (answer === undefined) {
+    drain();
+    link.close(CloseCode.CryptoFailure, "not a resume answer");
+    throw new SecureLinkError(CloseCode.CryptoFailure, "the host's answer was not a resume answer for this session");
+  }
+  return { answer, drain };
+}
+
 /**
  * Whether the peer's position lets this side carry on exactly: it has sent at least what this side opened, and what it
  * opened is no further than this side sent and no further back than the records this side still holds.
  */
-function joinable(
+export function joinable(
   mine: RecordCounters,
   peer: RecordCounters,
   replay: readonly Uint8Array[] | undefined,
@@ -115,13 +143,7 @@ export async function resumeOn(
   const mine = session.counters;
   const request: ResumeRequest = { ...mine, generation: session.resumeGeneration + 1 };
   session.advanceResumeGeneration(request.generation);
-  const { first, drain } = await open(link, encodeResumeRequest(session.resumeKeys, request), timeoutMs);
-  const answer = decodeResumeAnswer(session.resumeKeys, request, first);
-  if (answer === undefined) {
-    drain();
-    link.close(CloseCode.CryptoFailure, "not a resume answer");
-    throw new SecureLinkError(CloseCode.CryptoFailure, "the host's answer was not a resume answer for this session");
-  }
+  const { answer, drain } = await requestResume(session.resumeKeys, request, link, timeoutMs);
   const replay = session.replayFrom(answer.received);
   if (session.closed || !session.detached || !joinable(mine, answer, replay)) {
     drain();

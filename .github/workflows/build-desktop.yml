@@ -108,7 +108,9 @@ jobs:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
-      - run: bun install --frozen-lockfile
+      # Skip lifecycle scripts: workerd's postinstall fails on win32 arm64 LE (and is only used by wrangler);
+      # none of the packages with install scripts are needed for Desktop packaging, and electron-builder fetches Electron directly.
+      - run: bun install --frozen-lockfile --ignore-scripts
       - name: Build web client, desktop app, native speech and host
         working-directory: apps/desktop
         env:

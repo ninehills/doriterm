@@ -177,7 +177,7 @@ function createHarness(options: UseOAuthAuthorizeOptions) {
 }
 
 describe("Service Worker navigation denylist", () => {
-  test("excludes /.well-known, /mcp, and /oauth API endpoints while allowing /oauth/authorize SPA route", () => {
+  test("excludes /.well-known, /mcp, and all /oauth routes including /oauth/authorize from SW cache", () => {
     for (const denied of [
       "/.well-known/oauth-protected-resource",
       "/.well-known/oauth-protected-resource/mcp",
@@ -188,11 +188,14 @@ describe("Service Worker navigation denylist", () => {
       "/mcp",
       "/mcp/",
       "/mcp?session=1",
+      "/oauth",
       "/oauth/register",
       "/oauth/token",
       "/oauth/revoke",
       "/oauth/devices",
       "/oauth/devices/dev-1/revoke",
+      "/oauth/authorize",
+      `/oauth/authorize${VALID_SEARCH}`,
       "/oauth/authorize/info?client_id=abc",
       "/oauth/authorize/dial",
       "/oauth/authorize/confirm",
@@ -202,7 +205,7 @@ describe("Service Worker navigation denylist", () => {
       expect(isDeniedNavigation(denied)).toBe(true);
     }
 
-    for (const allowed of ["/", "/settings", "/pair", "/join", "/oauth/authorize", `/oauth/authorize${VALID_SEARCH}`]) {
+    for (const allowed of ["/", "/settings", "/pair", "/join", "/oauth-other"]) {
       expect(isDeniedNavigation(allowed)).toBe(false);
     }
   });

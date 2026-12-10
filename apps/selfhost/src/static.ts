@@ -40,6 +40,22 @@ const MIME_TYPES: Readonly<Record<string, string>> = {
 
 const ASSET_EXTENSION = /\.[a-z0-9]{1,12}$/i;
 
+const PUBLIC_ICON_PATHS = new Set([
+  "/icon.svg",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/favicon.svg",
+  "/favicon-16.png",
+  "/favicon-32.png",
+  "/apple-touch-icon.png",
+  "/og.png",
+  "/favicon.ico",
+]);
+
+function isPublicIconPath(pathname: string): boolean {
+  return PUBLIC_ICON_PATHS.has(pathname) || /^\/icon-maskable-[a-z0-9-]+\.png$/i.test(pathname);
+}
+
 function isOAuthAuthorizePath(pathname: string): boolean {
   return pathname === "/oauth/authorize" || pathname === "/oauth/authorize/";
 }
@@ -176,6 +192,7 @@ export function createStaticHandler(options: StaticHandlerOptions): StaticHandle
   }
 
   function webHeaders(pathname: string, filePath: string, extraHeaders?: Record<string, string>): Headers {
+    const publicIcon = isPublicIconPath(pathname);
     const headers = new Headers({
       "Content-Type": mimeTypeFor(filePath),
       "Cache-Control": webCacheControl(pathname),
@@ -184,7 +201,8 @@ export function createStaticHandler(options: StaticHandlerOptions): StaticHandle
       "Referrer-Policy": "no-referrer",
       "Content-Security-Policy": resolveCsp(),
       "Cross-Origin-Opener-Policy": "same-origin",
-      "Cross-Origin-Resource-Policy": "same-origin",
+      "Cross-Origin-Resource-Policy": publicIcon ? "cross-origin" : "same-origin",
+      ...(publicIcon ? { "Access-Control-Allow-Origin": "*" } : {}),
       ...extraHeaders,
     });
     if (pathname === "/sw.js" || pathname === "/manifest.webmanifest" || pathname === "/build.json") {
@@ -237,12 +255,19 @@ export function createStaticHandler(options: StaticHandlerOptions): StaticHandle
     const filePath = resolveRegularFile(options.landingDir, pathname);
     if (filePath === null) return textResponse(404, "not found");
 
+    const publicIcon = isPublicIconPath(pathname);
     const headers = new Headers({
       "Content-Type": mimeTypeFor(filePath),
       "Cache-Control": pathname === "/og.png" ? "public, max-age=86400" : "public, max-age=300",
       "X-Content-Type-Options": "nosniff",
       "X-Frame-Options": "DENY",
       "Referrer-Policy": "no-referrer",
+      ...(publicIcon
+        ? {
+            "Cross-Origin-Resource-Policy": "cross-origin",
+            "Access-Control-Allow-Origin": "*",
+          }
+        : {}),
     });
     return serveExistingFile(request, filePath, headers);
   }
@@ -259,6 +284,13 @@ export function createStaticHandler(options: StaticHandlerOptions): StaticHandle
     const webFile = resolveRegularFile(options.webDir, pathname);
     if (webFile !== null) {
       return serveExistingFile(request, webFile, webHeaders(pathname, webFile, mergedHeaders));
+    }
+
+    if (pathname === "/favicon.ico") {
+      const fallbackFavicon = resolveRegularFile(options.webDir, "/favicon-32.png");
+      if (fallbackFavicon !== null) {
+        return serveExistingFile(request, fallbackFavicon, webHeaders(pathname, fallbackFavicon, mergedHeaders));
+      }
     }
 
     // Landing pages may reference hashed assets under /assets/*; fall back when absent from webDir.

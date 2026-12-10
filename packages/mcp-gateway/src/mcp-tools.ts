@@ -1,4 +1,13 @@
-import { HcRpcError, STAT_FN, statLine, type Edit, type JsonObject, type MachineExecParams } from "@doriface/protocol";
+import {
+  HcRpcError,
+  STAT_FN,
+  statLine,
+  type Edit,
+  type JsonObject,
+  type MachineExecParams,
+  type MachineView,
+} from "@doriface/protocol";
+import { HOST_ID_PATTERN } from "@doriface/relay-client";
 import { readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, normalize, posix, resolve } from "node:path";
@@ -328,6 +337,15 @@ export function touchesState(targetPath: string, cwd?: string, extraStateDirs: r
   return candidates.some(checkOne);
 }
 
+const MESH_LINE_PATTERN = / connect --mesh\b.*?\s(\S+)$/;
+
+/** The mesh member hostId a machine.list entry dials via `connect --mesh`, or undefined for non-mesh machines. */
+export function meshLineHostId(machine: Pick<MachineView, "via" | "target">): string | undefined {
+  if (machine.via !== true) return undefined;
+  const dialed = MESH_LINE_PATTERN.exec(machine.target)?.[1];
+  return dialed !== undefined && HOST_ID_PATTERN.test(dialed) ? dialed : undefined;
+}
+
 function reqString(args: Readonly<Record<string, unknown>>, key: string): string {
   const val = args[key];
   if (typeof val !== "string" || val === "") throw new ToolRefusedError(`${key} must be a non-empty string`);
@@ -449,14 +467,19 @@ export async function executeMcpTool(params: {
         online: config.checkOnlineHost === undefined ? null : config.checkOnlineHost(m.hostId),
         source: "mesh",
       }));
+      const meshHostIds = new Set(ctx.machines.map((m) => m.hostId));
       const seen = new Set(meshEntries.map((m) => m.name.toLowerCase()));
       const extras: Array<Record<string, unknown>> = [];
       try {
         const outcome = await pool.call(ctx, "machine.list", {}, { signal });
         targetHostId = outcome.targetHostId;
         for (const m of outcome.result.machines) {
-          if (seen.has(m.name.toLowerCase())) continue;
-          seen.add(m.name.toLowerCase());
+          const lower = m.name.toLowerCase();
+          if (lower === "local") continue;
+          const dialedHostId = meshLineHostId(m);
+          if (dialedHostId !== undefined && meshHostIds.has(dialedHostId)) continue;
+          if (seen.has(lower)) continue;
+          seen.add(lower);
           extras.push({ name: m.name, host: m.host, state: m.state, source: "hc" });
         }
       } catch {
@@ -470,10 +493,20 @@ export async function executeMcpTool(params: {
       const all = args["all"] === true;
       const labels = optStringMap(args, "labels");
       const rpcParams = { ...(all ? { all: true } : {}), ...(labels === undefined ? {} : { labels }) };
+      const meshByHostId = new Map(ctx.machines.map((m) => [m.hostId, m]));
+      const meshByLowerName = new Map(ctx.machines.map((m) => [m.name.toLowerCase(), m]));
       if (machine !== undefined) {
         const outcome = await pool.call(ctx, "terminal.list", rpcParams, { machine, signal });
         targetHostId = outcome.targetHostId;
-        return { machine: outcome.targetHostName, hostId: outcome.targetHostId, terminals: outcome.result.terminals };
+        const hostMachinesByLower = new Map((outcome.result.machines ?? []).map((m) => [m.name.toLowerCase(), m]));
+        const terminals = outcome.result.terminals.filter((term) => {
+          const slash = term.address.indexOf("/");
+          if (slash <= 0) return true;
+          const machineView = hostMachinesByLower.get(term.address.slice(0, slash).toLowerCase());
+          const dialedHostId = machineView !== undefined ? meshLineHostId(machineView) : undefined;
+          return dialedHostId === undefined || !meshByHostId.has(dialedHostId);
+        });
+        return { machine: outcome.targetHostName, hostId: outcome.targetHostId, terminals };
       }
       const onlineHosts = ctx.machines.filter((m) => config.checkOnlineHost?.(m.hostId) !== false);
       const targets = onlineHosts.length > 0 ? onlineHosts : ctx.machines;
@@ -481,7 +514,7 @@ export async function executeMcpTool(params: {
         targets.map(async (host) => {
           try {
             const result = await pool.callOnHost(ctx, host, "terminal.list", rpcParams, { signal });
-            return { host, terminals: result.terminals };
+            return { host, terminals: result.terminals, machines: result.machines ?? [] };
           } catch {
             return undefined;
           }
@@ -493,10 +526,56 @@ export async function executeMcpTool(params: {
         if (entry === undefined) continue;
         if (targetHostId === "-") targetHostId = entry.host.hostId;
         for (const term of entry.terminals) {
-          const addr = term.address.includes("/") ? term.address : `${entry.host.name}/${term.address}`;
-          if (seen.has(addr)) continue;
-          seen.add(addr);
-          combined.push({ ...term, machine: entry.host.name, hostId: entry.host.hostId, clusterAddress: addr });
+          if (term.address.includes("/")) continue;
+          const dedupKey = `mesh:${entry.host.hostId}/${term.address}`;
+          if (seen.has(dedupKey)) continue;
+          seen.add(dedupKey);
+          combined.push({
+            ...term,
+            machine: entry.host.name,
+            hostId: entry.host.hostId,
+            clusterAddress: `${entry.host.name}/${term.address}`,
+          });
+        }
+      }
+      for (const entry of results) {
+        if (entry === undefined) continue;
+        const hostMachinesByLower = new Map(entry.machines.map((m) => [m.name.toLowerCase(), m]));
+        for (const term of entry.terminals) {
+          const slash = term.address.indexOf("/");
+          if (slash <= 0) continue;
+          const prefix = term.address.slice(0, slash);
+          const localAddr = term.address.slice(slash + 1);
+          const lowerPrefix = prefix.toLowerCase();
+          const machineView = hostMachinesByLower.get(lowerPrefix);
+          const dialedHostId = machineView !== undefined ? meshLineHostId(machineView) : undefined;
+          const targetMesh =
+            dialedHostId !== undefined
+              ? meshByHostId.get(dialedHostId)
+              : machineView === undefined
+                ? meshByLowerName.get(lowerPrefix)
+                : undefined;
+          if (targetMesh !== undefined) {
+            const dedupKey = `mesh:${targetMesh.hostId}/${localAddr}`;
+            if (seen.has(dedupKey)) continue;
+            seen.add(dedupKey);
+            combined.push({
+              ...term,
+              machine: targetMesh.name,
+              hostId: targetMesh.hostId,
+              clusterAddress: `${targetMesh.name}/${localAddr}`,
+            });
+            continue;
+          }
+          const dedupKey = `hc:${lowerPrefix}/${localAddr}`;
+          if (seen.has(dedupKey)) continue;
+          seen.add(dedupKey);
+          combined.push({
+            ...term,
+            machine: entry.host.name,
+            hostId: entry.host.hostId,
+            clusterAddress: term.address,
+          });
         }
       }
       return { terminals: combined };

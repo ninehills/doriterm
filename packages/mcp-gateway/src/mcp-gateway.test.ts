@@ -21,16 +21,17 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createMcpGateway, parseMcpGatewayConfig, touchesState, type McpGateway } from "./index.ts";
+import { createMcpGateway, meshLineHostId, parseMcpGatewayConfig, touchesState, type McpGateway } from "./index.ts";
 import { mintToken, unwrapDeviceKeys, wrapDeviceKeys } from "./envelope.ts";
 
 setDefaultTimeout(30_000);
 
 const UTF8 = new TextEncoder();
 const HC_BIN = process.env["HC_BIN"] || Bun.which("hc") || `${process.env["HOME"] ?? ""}/.local/bin/hc`;
+const shellQuote = (v: string): string => `'${v.replaceAll("'", `'\\''`)}'`;
 
 function pkcePair(): { readonly verifier: string; readonly challenge: string } {
   const verifier = base64urlEncode(crypto.getRandomValues(new Uint8Array(32)));
@@ -522,6 +523,39 @@ describe("config & crypto primitives", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test("meshLineHostId extracts hostId from mesh via targets and ignores non-mesh machines", () => {
+    const hostId = "nbp6a7lyfls3qzfzgorrslvgx4";
+    expect(
+      meshLineHostId({
+        via: true,
+        target: `exec '/Users/alice/.local/bin/doriface-host' connect --mesh --state-dir '/Users/alice/Library/Application Support/doriface-host' ${hostId}`,
+      }),
+    ).toBe(hostId);
+    expect(
+      meshLineHostId({
+        via: true,
+        target: `'/opt/doriface-host' connect --mesh --state-dir '/Users/Alice'\\''s Mac/doriface-host' ${hostId}`,
+      }),
+    ).toBe(hostId);
+    expect(
+      meshLineHostId({
+        via: true,
+        target: `"C:\\Users\\alice\\doriface-host.exe" connect --mesh --state-dir "C:\\Users\\alice\\AppData\\Local\\doriface-host" ${hostId}`,
+      }),
+    ).toBe(hostId);
+    expect(meshLineHostId({ via: true, target: `doriface-host connect --mesh ${hostId}` })).toBe(hostId);
+    expect(meshLineHostId({ via: false, target: `doriface-host connect --mesh ${hostId}` })).toBeUndefined();
+    expect(meshLineHostId({ target: `doriface-host connect --mesh ${hostId}` })).toBeUndefined();
+    expect(
+      meshLineHostId({
+        via: true,
+        target: `exec '/opt/doriface-host' connect --attached --state-dir '/state' ${hostId} devbox`,
+      }),
+    ).toBeUndefined();
+    expect(meshLineHostId({ via: true, target: "ssh -J bastion devbox" })).toBeUndefined();
+    expect(meshLineHostId({ via: true, target: "doriface-host connect --mesh not-a-host-id" })).toBeUndefined();
+  });
 });
 
 describe("MCP Gateway full E2E integration (zero mock, real Noise + Mesh + hc)", () => {
@@ -554,6 +588,9 @@ describe("MCP Gateway full E2E integration (zero mock, real Noise + Mesh + hc)",
     const pr = (await prRes.json()) as Record<string, unknown>;
     expect(pr["resource"]).toBe(`${cluster.origin}/mcp`);
     expect(pr["authorization_servers"]).toEqual([cluster.origin]);
+    expect(pr["resource_name"]).toBe("Doriterm");
+    expect(pr["logo_uri"]).toBe(`${cluster.origin}/icon-192.png`);
+    expect(pr["service_documentation"]).toBe(`${cluster.origin}/get`);
 
     const oidcRes = await fetch(`${cluster.url}/.well-known/openid-configuration`);
     expect(oidcRes.status).toBe(200);
@@ -561,6 +598,8 @@ describe("MCP Gateway full E2E integration (zero mock, real Noise + Mesh + hc)",
     expect(oidc["issuer"]).toBe(cluster.origin);
     expect(oidc["authorization_response_iss_parameter_supported"]).toBe(true);
     expect(oidc["code_challenge_methods_supported"]).toEqual(["S256"]);
+    expect(oidc["logo_uri"]).toBe(`${cluster.origin}/icon-192.png`);
+    expect(oidc["service_documentation"]).toBe(`${cluster.origin}/get`);
 
     const jwksRes = await fetch(`${cluster.url}/.well-known/jwks.json`);
     expect(jwksRes.status).toBe(200);
@@ -711,6 +750,28 @@ describe("MCP Gateway full E2E integration (zero mock, real Noise + Mesh + hc)",
     const sessionId = initRes.headers.get("mcp-session-id") ?? "";
     expect(sessionId).not.toBe("");
     expect(initRes.headers.get("mcp-protocol-version")).toBe("2025-11-25");
+    const initRpc = (await initRes.json()) as {
+      readonly result: {
+        readonly serverInfo: {
+          readonly name: string;
+          readonly title: string;
+          readonly websiteUrl: string;
+          readonly icons: ReadonlyArray<{
+            readonly src: string;
+            readonly mimeType: string;
+            readonly sizes: readonly string[];
+          }>;
+        };
+      };
+    };
+    expect(initRpc.result.serverInfo.name).toBe("doriface-mcp-gateway");
+    expect(initRpc.result.serverInfo.title).toBe("Doriterm");
+    expect(initRpc.result.serverInfo.websiteUrl).toBe(cluster.origin);
+    expect(initRpc.result.serverInfo.icons).toEqual([
+      { src: `${cluster.origin}/icon-192.png`, mimeType: "image/png", sizes: ["192x192"] },
+      { src: `${cluster.origin}/icon-512.png`, mimeType: "image/png", sizes: ["512x512"] },
+      { src: `${cluster.origin}/icon.svg`, mimeType: "image/svg+xml", sizes: ["any"] },
+    ]);
 
     const notifRes = await fetch(`${cluster.url}/mcp`, {
       method: "POST",
@@ -857,6 +918,9 @@ describe("MCP Gateway full E2E integration (zero mock, real Noise + Mesh + hc)",
     expect(prMcp.status).toBe(200);
     const asMeta = await fetch(`${cluster.url}/.well-known/oauth-authorization-server`);
     expect(asMeta.status).toBe(200);
+    const asMetaJson = (await asMeta.json()) as Record<string, unknown>;
+    expect(asMetaJson["logo_uri"]).toBe(`${cluster.origin}/icon-192.png`);
+    expect(asMetaJson["service_documentation"]).toBe(`${cluster.origin}/get`);
 
     const redirectUri = "https://claude.ai/api/mcp/auth_callback";
     const regRes = await fetch(`${cluster.url}/oauth/register`, {
@@ -1173,5 +1237,506 @@ describe("MCP Gateway full E2E integration (zero mock, real Noise + Mesh + hc)",
       .all(chatgptDevice?.deviceId ?? "");
     db.close();
     expect(remaining.every((r) => r.key_envelope === "")).toBe(true);
+  });
+
+  test("Case E (Mesh alias dedup): real hc mesh-line alias los02-<prefix> is deduplicated in list_machines & list_terminals while non-mesh SSH is kept", async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), "dori-mcp-dedup-"));
+    const dbPath = join(rootDir, "mcp.sqlite");
+    const stateDir = join(rootDir, "doriface-state");
+    const binDir = join(rootDir, "bin");
+    mkdirSync(stateDir, { recursive: true });
+    mkdirSync(binDir, { recursive: true });
+
+    const makeHcEnv = (tag: string, extra?: Record<string, string>) => {
+      const sessionName = `mcp-dedup-${tag}-${crypto.randomUUID().slice(0, 8)}`;
+      const socket = join(rootDir, `${tag}.sock`);
+      const env: Record<string, string | undefined> = {
+        ...process.env,
+        HC_SESSION: sessionName,
+        HC_SOCKET: socket,
+        XDG_STATE_HOME: join(rootDir, `${tag}-state`),
+        XDG_RUNTIME_DIR: join(rootDir, `${tag}-run`),
+        ...extra,
+      };
+      return { sessionName, socket, env };
+    };
+
+    const los02Hc = makeHcEnv("los02");
+    const sshBoxHc = makeHcEnv("sshbox");
+
+    const execHcScript = (target: ReturnType<typeof makeHcEnv>): string => {
+      const vars = [
+        `HC_SESSION=${shellQuote(target.sessionName)}`,
+        `HC_SOCKET=${shellQuote(target.socket)}`,
+        `XDG_STATE_HOME=${shellQuote(target.env["XDG_STATE_HOME"] ?? "")}`,
+        `XDG_RUNTIME_DIR=${shellQuote(target.env["XDG_RUNTIME_DIR"] ?? "")}`,
+      ].join(" ");
+      return `#!/bin/sh\nexec env ${vars} ${shellQuote(HC_BIN)} connect --session ${shellQuote(target.sessionName)}\n`;
+    };
+
+    const dorifaceHostWrapper = join(binDir, "doriface-host");
+    writeFileSync(dorifaceHostWrapper, execHcScript(los02Hc));
+    chmodSync(dorifaceHostWrapper, 0o755);
+
+    const sshShim = join(binDir, "ssh");
+    writeFileSync(sshShim, execHcScript(sshBoxHc));
+    chmodSync(sshShim, 0o755);
+
+    const macHc = makeHcEnv("mac", {
+      HC_SSH: sshShim,
+      PATH: `${binDir}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
+    });
+
+    const macIdentity = generateHostIdentity();
+    const los02Identity = generateHostIdentity();
+    const aliasName = `los02-${los02Identity.hostId.slice(0, 4)}`;
+
+    const runHcCmd = async (hc: ReturnType<typeof makeHcEnv>, args: readonly string[]): Promise<string> => {
+      const proc = Bun.spawn([HC_BIN, ...args], { env: hc.env, stdout: "pipe", stderr: "pipe" });
+      const [code, stdout, stderr] = await Promise.all([
+        proc.exited,
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+      ]);
+      if (code !== 0) throw new Error(`hc ${args.join(" ")} failed (${code}): ${stderr.trim()}`);
+      return stdout;
+    };
+
+    const stopHc = async (hc: ReturnType<typeof makeHcEnv>): Promise<void> => {
+      try {
+        const probe = await Bun.connect({ unix: hc.socket, socket: { data: () => {} } });
+        probe.end();
+        const stopper = Bun.spawn([HC_BIN, "connect", "--session", hc.sessionName], {
+          env: hc.env,
+          stdin: "pipe",
+          stdout: "pipe",
+          stderr: "ignore",
+        });
+        stopper.stdin.write(UTF8.encode('{"jsonrpc":"2.0","id":1,"method":"server.stop"}\n'));
+        await stopper.stdin.flush();
+        await stopper.stdin.end();
+        await stopper.exited;
+      } catch {
+        // Core was not running or already stopped.
+      }
+    };
+
+    const hostProcesses = new Set<ProcessLink>();
+    let gateway: McpGateway | undefined;
+    let server: Bun.Server<RelaySocketData> | undefined;
+
+    try {
+      // Pre-start los02 & ssh-box cores, then register los02-<prefix> (mesh via) and ssh-box (non-mesh SSH) on mac's real hc core.
+      await runHcCmd(los02Hc, ["server", "start"]);
+      await runHcCmd(sshBoxHc, ["server", "start"]);
+      await runHcCmd(macHc, [
+        "machine",
+        "add",
+        "--name",
+        aliasName,
+        "--via",
+        `exec ${shellQuote(dorifaceHostWrapper)} connect --mesh --state-dir ${shellQuote(stateDir)} ${los02Identity.hostId}`,
+      ]);
+      await runHcCmd(macHc, ["machine", "add", "ssh-box", "--name", "ssh-box"]);
+
+      // Confirm mac's real hc machine.list actually has both los02-<prefix> (via: true) and ssh-box (non-mesh).
+      const rawMachineList = JSON.parse(await runHcCmd(macHc, ["machine", "ls", "--json"])) as {
+        readonly machines: ReadonlyArray<{ readonly name: string; readonly via?: boolean; readonly target: string }>;
+      };
+      expect(rawMachineList.machines.some((m) => m.name === aliasName && m.via === true)).toBe(true);
+      expect(rawMachineList.machines.some((m) => m.name === "ssh-box" && m.via !== true)).toBe(true);
+
+      // Build real signed Mesh records with both `mac` (founder) and `los02` (admitted member).
+      const macSignPub = base64urlEncode(macIdentity.sign.publicKey);
+      const macCard = signCard(
+        cardBodyFor(
+          { hostId: macIdentity.hostId, sign: macIdentity.sign, noisePub: macIdentity.noise.publicKey },
+          { name: "mac", hcId: "hc-mac-1" },
+          { mesh: "-", inviter: "-", kind: "machine" },
+        ),
+        macIdentity.sign.secretKey,
+      );
+      const foundRecord = signRecord(
+        {
+          v: 2,
+          mesh: "-",
+          type: "found",
+          by: macSignPub,
+          n: 1,
+          prev: [],
+          subject: { card: macCard },
+        },
+        macIdentity.sign.secretKey,
+      );
+      const meshId = meshIdOf(foundRecord);
+      const los02Card = signCard(
+        cardBodyFor(
+          { hostId: los02Identity.hostId, sign: los02Identity.sign, noisePub: los02Identity.noise.publicKey },
+          { name: "los02", hcId: "hc-los02-1" },
+          { mesh: meshId, inviter: macSignPub, kind: "machine" },
+        ),
+        los02Identity.sign.secretKey,
+      );
+      const admitLos02 = signRecord(
+        {
+          v: 2,
+          mesh: meshId,
+          type: "admit",
+          by: macSignPub,
+          n: 2,
+          prev: [hashOf(foundRecord)],
+          subject: { card: los02Card },
+        },
+        macIdentity.sign.secretKey,
+      );
+      const records: Signed[] = [foundRecord, admitLos02];
+      let recordCounter = 2;
+      const admittedClients = new Set<string>();
+      const offer = createPairingOffer();
+
+      const hostsById = new Map<string, { readonly identity: HostIdentity; readonly hc: ReturnType<typeof makeHcEnv> }>(
+        [
+          [macIdentity.hostId, { identity: macIdentity, hc: macHc }],
+          [los02Identity.hostId, { identity: los02Identity, hc: los02Hc }],
+        ],
+      );
+
+      async function acceptHostLink(hostId: string, hostEnd: ByteLink): Promise<void> {
+        const host = hostsById.get(hostId);
+        if (host === undefined) return;
+        let secure;
+        try {
+          secure = await secureLink(hostEnd, {
+            role: "responder",
+            hostId: host.identity.hostId,
+            staticKey: rawStaticKey(host.identity.noise),
+            authorize: (hello) => {
+              if (hello.kind === SessionKind.Session) {
+                const key = base64urlEncode(hello.remoteStatic);
+                if (!admittedClients.has(key)) {
+                  return { accept: false, closeCode: CloseCode.UnknownDevice, reason: "unknown device" };
+                }
+                return { accept: true };
+              }
+              if (hello.kind === SessionKind.PairLink) {
+                return { accept: true, secret: { mode: "link", linkSecret: offer.linkSecret } };
+              }
+              return { accept: false, closeCode: CloseCode.UnknownDevice, reason: "unsupported kind" };
+            },
+          });
+        } catch {
+          return;
+        }
+
+        if (secure.stream === "mesh") {
+          const lines = new MeshLines(secure, INVITER_EXPECTS);
+          try {
+            const Ni = crypto.getRandomValues(new Uint8Array(32));
+            const commit = joinCommit(secure.handshakeHash, Ni);
+            const nonce = base64urlEncode(crypto.getRandomValues(new Uint8Array(16)));
+            lines.send({ t: "offer", mesh: meshId, inviter: macSignPub, nonce, commit });
+            const reply = await lines.next();
+            if (reply.t !== "card" || reply.sas === undefined) {
+              lines.refuse(CloseCode.UnknownDevice, "expected card with sas");
+              return;
+            }
+            const card = verifyCard({ body: reply.body, sig: reply.sig });
+            if (card === undefined || card.kind !== "client") {
+              lines.refuse(CloseCode.UnknownDevice, "invalid client card");
+              return;
+            }
+            lines.expect("confirm", "abort", "refused");
+            lines.send({ t: "reveal", Ni: base64urlEncode(Ni) });
+            const confirmLine = await lines.next();
+            if (confirmLine.t !== "confirm") {
+              lines.refuse(CloseCode.UnknownDevice, "denied");
+              return;
+            }
+            recordCounter += 1;
+            const prev = [hashOf(records[records.length - 1] ?? foundRecord)];
+            const admitClient = signRecord(
+              {
+                v: 2,
+                mesh: meshId,
+                type: "admit",
+                by: macSignPub,
+                n: recordCounter,
+                prev,
+                subject: { card: { body: reply.body, sig: reply.sig } },
+              },
+              macIdentity.sign.secretKey,
+            );
+            records.push(admitClient);
+            admittedClients.add(card.noisePub);
+            for (const line of recordLines(records)) lines.send(line);
+            lines.send({ t: "done", mesh: meshId });
+            lines.close(1000, "welcomed");
+          } catch {
+            lines.close(CloseCode.UnknownDevice, "join error");
+          }
+          return;
+        }
+
+        if (secure.stream === "hc" || secure.stream === undefined) {
+          const proc = Bun.spawn([HC_BIN, "connect", "--session", host.hc.sessionName], {
+            env: host.hc.env,
+            stdin: "pipe",
+            stdout: "pipe",
+            stderr: "pipe",
+          });
+          const hcLink = new ProcessLink(proc);
+          hostProcesses.add(hcLink);
+          hcLink.onClose(() => hostProcesses.delete(hcLink));
+          bridgeLinks(secure, hcLink);
+        }
+      }
+
+      server = Bun.serve<RelaySocketData>({
+        hostname: "127.0.0.1",
+        port: 0,
+        idleTimeout: 255,
+        async fetch(request, bunServer): Promise<Response | undefined> {
+          const url = new URL(request.url);
+          if (url.pathname.startsWith("/v1/client/")) {
+            const hostId = url.pathname.slice("/v1/client/".length);
+            if (!hostsById.has(hostId)) return new Response("offline", { status: 404 });
+            const upgraded = bunServer.upgrade(request, { data: { hostId } });
+            if (upgraded) return undefined;
+            return new Response("upgrade failed", { status: 400 });
+          }
+          if (gateway !== undefined) {
+            const handled = await gateway.handleFetch(request);
+            if (handled !== undefined) return handled;
+          }
+          return new Response("not found", { status: 404 });
+        },
+        websocket: {
+          open(ws): void {
+            const dataListeners = new Set<(bytes: Uint8Array) => void>();
+            const closeListeners = new Set<(error: Error | undefined) => void>();
+            let closed = false;
+            const link: ByteLink = {
+              send(bytes): void {
+                if (closed) return;
+                ws.sendBinary(bytes);
+              },
+              onData(listener): () => void {
+                dataListeners.add(listener);
+                return () => dataListeners.delete(listener);
+              },
+              onClose(listener): () => void {
+                closeListeners.add(listener);
+                return () => closeListeners.delete(listener);
+              },
+              close(code, reason): void {
+                if (closed) return;
+                closed = true;
+                try {
+                  ws.close(code ?? 1000, reason ?? "");
+                } catch {
+                  // Already closed.
+                }
+              },
+            };
+            ws.data.onMessage = (bytes) => {
+              for (const listener of dataListeners) listener(bytes);
+            };
+            ws.data.onClosed = (code, reason) => {
+              if (closed) return;
+              closed = true;
+              const err = code === 1000 ? undefined : new Error(`closed ${code}: ${reason}`);
+              for (const listener of closeListeners) listener(err);
+            };
+            void acceptHostLink(ws.data.hostId, link);
+          },
+          message(ws, message): void {
+            if (typeof message === "string") {
+              if (message === "ping") ws.sendText("pong");
+              return;
+            }
+            ws.data.onMessage?.(new Uint8Array(message));
+          },
+          close(ws, code, reason): void {
+            ws.data.onClosed?.(code, reason);
+          },
+        },
+      });
+
+      const baseUrl = `http://127.0.0.1:${server.port}`;
+      const origin = "https://dori.ninehills.tech";
+      gateway = createMcpGateway({
+        origin,
+        dbPath,
+        localRelayUrl: baseUrl,
+        accessTokenTtlSec: 3600,
+        refreshTokenTtlSec: 86_400,
+        authCodeTtlSec: 120,
+        sseKeepaliveMs: 20_000,
+        jsonTimeoutCapSec: 85,
+        checkOnlineHost: (id) => hostsById.has(id),
+      });
+
+      const redirectUri = "https://chatgpt.com/connector_platform_oauth_redirect";
+      const regRes = await fetch(`${baseUrl}/oauth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          client_name: "ChatGPT",
+          redirect_uris: [redirectUri],
+          token_endpoint_auth_method: "none",
+        }),
+      });
+      expect(regRes.status).toBe(201);
+      const clientId = String(((await regRes.json()) as Record<string, unknown>)["client_id"]);
+
+      const pkce = pkcePair();
+      const inviteLink = buildPairingDeepLink({
+        hostId: macIdentity.hostId,
+        noiseStaticPub: macIdentity.noise.publicKey,
+        signPub: macIdentity.sign.publicKey,
+        linkSecret: offer.linkSecret,
+        relayUrl: origin,
+        mesh: true,
+      });
+      const dialRes = await fetch(`${baseUrl}/oauth/authorize/dial`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clientId,
+          redirectUri,
+          codeChallenge: pkce.challenge,
+          codeChallengeMethod: "S256",
+          state: "dedup-state",
+          scope: "read",
+          resource: `${origin}/mcp`,
+          deviceName: "chatgpt-dedup",
+          invite: { kind: "link", link: inviteLink },
+        }),
+      });
+      expect(dialRes.status).toBe(200);
+      const dial = (await dialRes.json()) as Record<string, unknown>;
+      const confirmRes = await fetch(`${baseUrl}/oauth/authorize/confirm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: dial["sessionId"] }),
+      });
+      expect(confirmRes.status).toBe(200);
+
+      const status = await pollStatusUntilApproved(baseUrl, String(dial["sessionId"]));
+      expect(status.status).toBe("approved");
+      const authCode = new URL(status.redirectUrl ?? "").searchParams.get("code") ?? "";
+
+      const tokenRes = await fetch(`${baseUrl}/oauth/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          client_id: clientId,
+          code: authCode,
+          redirect_uri: redirectUri,
+          code_verifier: pkce.verifier,
+          resource: `${origin}/mcp`,
+        }),
+      });
+      expect(tokenRes.status).toBe(200);
+      const accessToken = String(((await tokenRes.json()) as Record<string, unknown>)["access_token"]);
+
+      const callTool = async (id: number, toolName: string, toolArgs: Record<string, unknown>) => {
+        const res = await fetch(`${baseUrl}/mcp`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id,
+            method: "tools/call",
+            params: { name: toolName, arguments: toolArgs },
+          }),
+        });
+        expect(res.status).toBe(200);
+        const rpc = (await res.json()) as {
+          readonly result: { readonly content: ReadonlyArray<{ readonly text: string }>; readonly isError: boolean };
+        };
+        return {
+          isError: rpc.result.isError,
+          data: JSON.parse(rpc.result.content[0]?.text ?? "{}") as Record<string, unknown>,
+        };
+      };
+
+      // 1. list_machines: `mac` and `los02` (mesh) + `ssh-box` (non-mesh hc); NO `los02-<prefix>` duplicate, NO `local`.
+      const listed = await callTool(1, "list_machines", {});
+      expect(listed.isError).toBe(false);
+      const machines = listed.data["machines"] as ReadonlyArray<{
+        readonly name: string;
+        readonly hostId?: string;
+        readonly source: string;
+      }>;
+      expect(machines.map((m) => m.name)).toEqual(["mac", "los02", "ssh-box"]);
+      expect(machines.find((m) => m.name === "los02")?.hostId).toBe(los02Identity.hostId);
+      expect(machines.find((m) => m.name === "los02")?.source).toBe("mesh");
+      expect(machines.find((m) => m.name === "ssh-box")?.source).toBe("hc");
+      expect(machines.some((m) => m.name === aliasName)).toBe(false);
+      expect(machines.some((m) => m.name.toLowerCase() === "local")).toBe(false);
+
+      // 2. list_terminals: real terminal on los02 is visible through mac's `los02-<prefix>` mesh line AND directly on los02;
+      //    cluster-wide list_terminals must normalize & deduplicate it by hostId to a single `los02/<addr>` entry.
+      const los02Run = await callTool(2, "run_terminal", {
+        machine: "los02",
+        command: "echo los02-ready && cat",
+        name: "los02-only-term",
+      });
+      expect(los02Run.isError).toBe(false);
+      const los02Addr = String(los02Run.data["address"]);
+
+      const macRun = await callTool(3, "run_terminal", {
+        machine: "mac",
+        command: "echo mac-ready && cat",
+        name: "mac-only-term",
+      });
+      expect(macRun.isError).toBe(false);
+      const macAddr = String(macRun.data["address"]);
+
+      // Confirm mac's real hc terminal.list genuinely exposes los02's terminal via the `los02-<prefix>` mesh alias.
+      const rawMacTerms = JSON.parse(await runHcCmd(macHc, ["ls", "--json"])) as {
+        readonly terminals: ReadonlyArray<{ readonly address: string }>;
+      };
+      expect(rawMacTerms.terminals.some((t) => t.address === `${aliasName}/${los02Addr}`)).toBe(true);
+
+      const clusterTerms = await callTool(4, "list_terminals", {});
+      expect(clusterTerms.isError).toBe(false);
+      const terminals = clusterTerms.data["terminals"] as ReadonlyArray<{
+        readonly address: string;
+        readonly name?: string | null;
+        readonly machine: string;
+        readonly hostId: string;
+        readonly clusterAddress: string;
+      }>;
+      const los02Matches = terminals.filter((t) => t.name === "los02-only-term");
+      expect(los02Matches).toHaveLength(1);
+      expect(los02Matches[0]?.machine).toBe("los02");
+      expect(los02Matches[0]?.hostId).toBe(los02Identity.hostId);
+      expect(los02Matches[0]?.clusterAddress).toBe(`los02/${los02Addr}`);
+      expect(terminals.some((t) => t.clusterAddress.startsWith(`${aliasName}/`))).toBe(false);
+
+      const macMatches = terminals.filter((t) => t.name === "mac-only-term");
+      expect(macMatches).toHaveLength(1);
+      expect(macMatches[0]?.machine).toBe("mac");
+      expect(macMatches[0]?.clusterAddress).toBe(`mac/${macAddr}`);
+
+      // Single-machine list_terminals on mac must not leak los02's terminal via the mesh-line alias.
+      const macScopedTerms = await callTool(5, "list_terminals", { machine: "mac" });
+      expect(macScopedTerms.isError).toBe(false);
+      const macTerminals = macScopedTerms.data["terminals"] as ReadonlyArray<{
+        readonly address: string;
+        readonly name?: string | null;
+      }>;
+      expect(macTerminals.some((t) => t.name === "mac-only-term")).toBe(true);
+      expect(macTerminals.some((t) => t.address.startsWith(`${aliasName}/`))).toBe(false);
+    } finally {
+      gateway?.close();
+      for (const proc of hostProcesses) proc.close();
+      server?.stop(true);
+      await Promise.all([stopHc(macHc), stopHc(los02Hc), stopHc(sshBoxHc)]);
+      rmSync(rootDir, { recursive: true, force: true });
+    }
   });
 });

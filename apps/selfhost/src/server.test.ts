@@ -30,6 +30,10 @@ function startHarness(relay?: StandaloneRelay, extraEnv?: Readonly<Record<string
   writeFileSync(join(webDir, "sw.js"), "// sw precache assets/app.js");
   writeFileSync(join(webDir, "manifest.webmanifest"), JSON.stringify({ scope: "/", start_url: "/" }));
   writeFileSync(join(webDir, "build.json"), JSON.stringify({ version: "0.1.47", sha: "deadbeef" }));
+  writeFileSync(join(webDir, "icon-192.png"), new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+  writeFileSync(join(webDir, "icon-maskable-192.png"), new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+  writeFileSync(join(webDir, "icon.svg"), '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+  writeFileSync(join(webDir, "favicon-32.png"), new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]));
 
   writeFileSync(join(landingDir, "privacy", "index.html"), "<html><body>Privacy Policy</body></html>");
   writeFileSync(join(landingDir, "telemetry", "index.html"), "<html><body>Telemetry Notice</body></html>");
@@ -136,6 +140,27 @@ describe("selfhost unified server, static hosting, storage-mark, and health", ()
     const assetResp = await fetch(`${running.url}/assets/app.js`);
     expect(assetResp.status).toBe(200);
     expect(assetResp.headers.get("cache-control")).toContain("immutable");
+    expect(assetResp.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+    expect(assetResp.headers.get("access-control-allow-origin")).toBeNull();
+
+    // Public icons allow cross-origin embedding (Gemini / ChatGPT / Claude MCP logo fetch) and /favicon.ico falls back to favicon-32.png.
+    const iconResponses = await Promise.all(
+      ["/icon-192.png", "/icon-maskable-192.png", "/icon.svg"].map((iconPath) => fetch(`${running.url}${iconPath}`)),
+    );
+    for (const iconResp of iconResponses) {
+      expect(iconResp.status).toBe(200);
+      expect(iconResp.headers.get("cross-origin-resource-policy")).toBe("cross-origin");
+      expect(iconResp.headers.get("access-control-allow-origin")).toBe("*");
+    }
+
+    const faviconResp = await fetch(`${running.url}/favicon.ico`);
+    expect(faviconResp.status).toBe(200);
+    expect(faviconResp.headers.get("content-type")).toBe("image/png");
+    expect(faviconResp.headers.get("cross-origin-resource-policy")).toBe("cross-origin");
+    expect(faviconResp.headers.get("access-control-allow-origin")).toBe("*");
+    expect(new Uint8Array(await faviconResp.arrayBuffer())).toEqual(
+      new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]),
+    );
 
     const swResp = await fetch(`${running.url}/sw.js`);
     expect(swResp.status).toBe(200);
@@ -171,6 +196,8 @@ describe("selfhost unified server, static hosting, storage-mark, and health", ()
     const ogResp = await fetch(`${running.url}/og.png`);
     expect(ogResp.status).toBe(200);
     expect(ogResp.headers.get("content-type")).toBe("image/png");
+    expect(ogResp.headers.get("cross-origin-resource-policy")).toBe("cross-origin");
+    expect(ogResp.headers.get("access-control-allow-origin")).toBe("*");
   });
 
   test("handles /storage-mark GET, POST, DELETE and same-origin checks", async () => {

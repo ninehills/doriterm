@@ -32,7 +32,9 @@ export function handleWellKnown(request: Request, pathname: string, origin: stri
         authorization_servers: [origin],
         scopes_supported: SUPPORTED_SCOPES,
         bearer_methods_supported: ["header"],
-        resource_name: "Doriterm Mesh MCP",
+        resource_name: "Doriterm",
+        logo_uri: `${origin}/icon-192.png`,
+        service_documentation: `${origin}/get`,
       },
       "public, max-age=300",
     );
@@ -56,6 +58,8 @@ export function handleWellKnown(request: Request, pathname: string, origin: stri
         subject_types_supported: ["public"],
         id_token_signing_alg_values_supported: ["EdDSA", "ES256"],
         authorization_response_iss_parameter_supported: true,
+        logo_uri: `${origin}/icon-192.png`,
+        service_documentation: `${origin}/get`,
       },
       "public, max-age=300",
     );

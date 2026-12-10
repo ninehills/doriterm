@@ -171,7 +171,17 @@ export function createMcpTransport(
         rpcOk(id, {
           protocolVersion: session.protocolVersion,
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: "doriface-mcp-gateway", version: "0.1.0" },
+          serverInfo: {
+            name: "doriface-mcp-gateway",
+            title: "Doriterm",
+            version: "0.1.0",
+            websiteUrl: config.origin,
+            icons: [
+              { src: `${config.origin}/icon-192.png`, mimeType: "image/png", sizes: ["192x192"] },
+              { src: `${config.origin}/icon-512.png`, mimeType: "image/png", sizes: ["512x512"] },
+              { src: `${config.origin}/icon.svg`, mimeType: "image/svg+xml", sizes: ["any"] },
+            ],
+          },
         }),
         200,
         sessionHeaders(session),

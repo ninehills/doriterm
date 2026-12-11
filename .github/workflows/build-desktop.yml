@@ -78,8 +78,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Security: self-hosted macOS runner is strictly limited to trusted tag pushes and workflow_dispatch (never pull_request).
         include:
-          - { name: macOS arm64, runner: macos-26, os: mac, arch: arm64, targets: dmg zip, files: dmg zip }
+          - {
+              name: macOS arm64,
+              runner: [self-hosted, macOS, ARM64, mba-macos],
+              os: mac,
+              arch: arm64,
+              targets: dmg zip,
+              files: dmg zip,
+            }
           - { name: macOS x64, runner: macos-15-intel, os: mac, arch: x64, targets: dmg zip, files: dmg zip }
           - { name: Windows x64, runner: windows-2025, os: win, arch: x64, targets: nsis, files: exe }
           - { name: Windows arm64, runner: windows-11-arm, os: win, arch: arm64, targets: nsis, files: exe }
@@ -171,6 +179,7 @@ jobs:
         run: |
           shopt -s nullglob
           out="$RUNNER_TEMP/out"
+          rm -rf "$out"
           mkdir -p "$out"
           for ext in ${{ matrix.files }}; do
             found=(*"$VERSION"*."$ext")

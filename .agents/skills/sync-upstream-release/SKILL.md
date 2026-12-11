@@ -185,7 +185,13 @@ PATH="$HOME/.bun/bin:$PATH" bun run --cwd apps/web build
 PATH="$HOME/.bun/bin:$PATH" bun apps/web/perf/bundle-budget.ts
 ```
 
-审计与门禁全部通过后，推送同步提交到 `origin/main`（`git push origin main`）。
+审计与门禁全部通过后，推送同步提交到 `origin/main`（`git push origin main`），并复核远端 GitHub Actions workflow 状态（避免上游新增的定时/部署 workflow 自动激活报错）：
+
+```bash
+# 仅保留自托管 Build Desktop 为 active，其余上游新增的 workflow 一律禁用（不删 YAML 以避免后续合并冲突）
+gh workflow list --all -R ninehills/doriterm
+# 若发现新增的上游 active workflow：gh workflow disable <ID> -R ninehills/doriterm
+```
 
 ---
 

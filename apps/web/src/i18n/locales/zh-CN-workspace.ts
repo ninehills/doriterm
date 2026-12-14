@@ -1,4 +1,6 @@
 export const ZH_CN_WORKSPACE: Readonly<Record<string, string>> = {
+  ", 1 needs you": "，1 个待处理",
+  ", {count} need you": "，{count} 个待处理",
   "1 child session": "1 个子会话",
   "1 commit ahead": "领先 1 个提交",
   "1 commit behind": "落后 1 个提交",
@@ -25,6 +27,9 @@ export const ZH_CN_WORKSPACE: Readonly<Record<string, string>> = {
   "After the reconnect, output older than what could be read back from your host is not in this terminal's history.":
     "重新连接后，早于主机可回读范围的输出不在该终端的历史记录中。",
   Agent: "代理",
+  "Agent skills not updated on this computer": "本机上的代理技能未更新",
+  "Agent skills not updated on {count} machines": "{count} 台机器上的代理技能未更新",
+  "Agent skills not updated on {machine}": "{machine} 上的代理技能未更新",
   "Agent skills not updated to v{version}": "代理技能未更新至 v{version}",
   "Agent skills on {machine} not updated to v{version}": "{machine} 上的代理技能未更新至 v{version}",
   "Agent skills on {machine} updated to v{version}": "{machine} 上的代理技能已更新至 v{version}",
@@ -77,6 +82,7 @@ export const ZH_CN_WORKSPACE: Readonly<Record<string, string>> = {
   "By space": "按空间",
   "By status": "按状态",
   "Can type into lanes": "可在终端输入",
+  "Can't bring it into this tab: {reason}": "无法移入此标签页：{reason}",
   "Can't connect": "无法连接",
   "Can't list this folder": "无法列出此文件夹",
   "Can't list this folder.": "无法列出此文件夹。",
@@ -602,6 +608,7 @@ export const ZH_CN_WORKSPACE: Readonly<Record<string, string>> = {
   Results: "结果",
   Retry: "重试",
   Return: "回车",
+  Review: "查看",
   "Revoke…": "撤销…",
   "Right arrow": "向右方向键",
   Route: "路由",
@@ -701,8 +708,10 @@ export const ZH_CN_WORKSPACE: Readonly<Record<string, string>> = {
   "Telemetry Notice": "遥测声明",
   Terminal: "终端",
   "Terminal keys": "终端按键",
+  "Terminal on another machine": "另一台机器上的终端",
   "Terminal palette": "终端调色板",
   Terminals: "终端",
+  "Terminals of another machine keep running there.": "另一台机器上的终端会在原处继续运行。",
   "Terminals that stop when a machine restarts show up here, with their folder, command and place in the layout.":
     "机器重启时停止的终端会显示在此处，并保留其目录、命令与布局位置。",
   "Terminals that stopped when a machine restarted. Restore brings back the folder, command and layout.":
@@ -763,6 +772,7 @@ export const ZH_CN_WORKSPACE: Readonly<Record<string, string>> = {
   "The tab was not pinned": "标签页未能固定",
   "The tab was not unpinned": "标签页未能取消固定",
   "The terminal renderer failed to load: {cause}": "终端渲染器加载失败：{cause}",
+  "The terminal of another machine keeps running there.": "另一台机器上的终端会在原处继续运行。",
   "The terminal's stream ended and it attached again: output older than what could be read back is not in its history.":
     "终端数据流中断后已重新附着：早于可回读范围的输出不在其历史记录中。",
   "The window you are using; every link on the map starts here.": "你当前使用的窗口；拓扑图上的所有连接均由此发起。",
@@ -777,6 +787,7 @@ export const ZH_CN_WORKSPACE: Readonly<Record<string, string>> = {
   "This PDF could not be opened: {reason}": "无法打开此 PDF：{reason}",
   "This browser can't recognize {language} on the device itself. Allow its speech service in Settings > Voice input, or type instead.":
     "此浏览器无法在本地识别 {language}。请在“设置 > 语音输入”中允许其语音服务，或直接打字输入。",
+  "This computer": "此电脑",
   "This device": "本设备",
   "This device can't open the Soniox key in the mesh vault. Add the key in Settings > Voice input, or pick another way to recognize speech there. Nothing was typed.":
     "此设备无法打开集群密钥库中的 Soniox 密钥。请在“设置 > 语音输入”中添加密钥或选择其他语音识别方式。未输入任何内容。",
@@ -804,6 +815,8 @@ export const ZH_CN_WORKSPACE: Readonly<Record<string, string>> = {
   "This tab is not saved yet.": "此标签页尚未保存。",
   "This terminal could not be drawn": "此终端无法渲染",
   "This terminal didn't open": "此终端未能打开",
+  "This terminal runs on a machine this computer has not added. It keeps running there; add that machine in Settings to use it here.":
+    "此终端运行在尚未添加到本机的机器上。它仍在原处继续运行；请在“设置”中添加该机器以在此处使用。",
   "This version of Doriterm can't show the {panel} panel. Update Doriterm, or open it on another device.":
     "当前版本的 Doriterm 无法显示 {panel} 面板。请更新 Doriterm，或在另一台设备上打开。",
   "Through the Encrypted Relay": "经由加密中继",
@@ -881,6 +894,7 @@ export const ZH_CN_WORKSPACE: Readonly<Record<string, string>> = {
   "another machine": "另一台机器",
   "bottom half": "下半部分",
   "by signal": "因信号终止",
+  "changed by you": "你已手动修改",
   "child session of {parent}": "{parent} 的子会话",
   conflicted: "冲突",
   connected: "已连接",
@@ -905,6 +919,8 @@ export const ZH_CN_WORKSPACE: Readonly<Record<string, string>> = {
   "herdr-app's {mod} panel opens in herdr-app.": "herdr-app 的 {mod} 面板需在 herdr-app 中打开。",
   "in {scope}": "位于 {scope}",
   "its folder is gone": "其文件夹已不存在",
+  "its machine gave no permanent id, so the tab could not say where the terminal runs for every device that reads it.":
+    "其所在机器未提供永久 ID，因此标签页无法为读取它的所有设备标明终端运行位置。",
   "just now": "刚刚",
   "last seen {ago}": "上次在线：{ago}",
   "left half": "左半部分",
@@ -928,6 +944,7 @@ export const ZH_CN_WORKSPACE: Readonly<Record<string, string>> = {
   "not a file": "不是文件",
   "not a folder": "不是文件夹",
   "not a git repository": "不是 Git 仓库",
+  "not installed by Doriterm": "非 Doriterm 安装",
   now: "当前",
   "of {machines} machines reachable": "/ {machines} 台机器可达",
   offline: "离线",
@@ -1023,6 +1040,7 @@ export const ZH_CN_WORKSPACE: Readonly<Record<string, string>> = {
   "{count}d": "{count}天",
   "{count}h": "{count}小时",
   "{count}m": "{count}分钟",
+  "{copies}.": "{copies}。",
   "{current} of {total}": "第 {current} / {total} 项",
   "{detail} Restarting it failed: {failure}": "{detail} 重启失败：{failure}",
   "{detail} · opened last in Files": "{detail} · 上次在文件中打开",
@@ -1039,6 +1057,7 @@ export const ZH_CN_WORKSPACE: Readonly<Record<string, string>> = {
   "{machine} is not connected": "{machine} 未连接",
   "{machine} isn't in this machine's list right now. Open Devices to add it again, or choose another machine.":
     "{machine} 当前不在本机的机器列表中。请打开“设备”重新添加，或选择另一台机器。",
+  "{machine}: {copies}.": "{machine}：{copies}。",
   "{mod} panel": "{mod} 面板",
   "{name} ({size}) stays on {machine}; the agent fetches it from there.":
     "{name}（{size}）保留在 {machine} 上；代理将从该处获取。",
@@ -1096,11 +1115,13 @@ export const ZH_CN_WORKSPACE: Readonly<Record<string, string>> = {
   "{sessions}, expanded": "{sessions}，已展开",
   "{size} pt · {cols} × {rows} on this phone": "{size} pt · {cols} × {rows}（本机）",
   "{skill} in {dir}": "位于 {dir} 的 {skill}",
+  "{skill} in {dir}, {reason}": "位于 {dir} 的 {skill}（{reason}）",
   "{status} {when}": "{status} {when}",
   "{title} already ended": "{title} 已结束",
   "{title} browser": "{title} 浏览器",
   "{title} output": "{title} 输出",
   "{title} terminal": "{title} 终端",
+  "{title} views": "{title} 视图",
   "{title}, in focus": "{title}（当前聚焦）",
   "{width} pixels": "{width} 像素",
 };

@@ -115,7 +115,8 @@ export async function startMeshHost(options: MeshHostOptions): Promise<MeshHost>
       `${name}'s relay uplink`,
       UPLINK_MS,
     );
-    const argv = ["--listen", "127.0.0.1:0", "--state-dir", stateDir, "--relay", relayUrl];
+    // Keep golden relay suites on the relay so relayBytes and relay session-cap assertions measure relay traffic.
+    const argv = ["--listen", "127.0.0.1:0", "--no-direct", "--state-dir", stateDir, "--relay", relayUrl];
     const started = Bun.spawn([process.execPath, CLI, ...argv, "--hc", session.hc, "--session", session.name], {
       cwd: scratch,
       stdin: "ignore",

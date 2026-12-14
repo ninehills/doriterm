@@ -13,18 +13,25 @@ import { QuietBusy } from "../terminal/quiet-busy.tsx";
 import { trackManualRetry } from "../telemetry/track.ts";
 import { ConnectingState } from "./connecting-state.tsx";
 import { useBootSettled } from "../connection/boot-state.ts";
-import { Suspense, useContext, useState } from "react";
+import { lazy, Suspense, useContext, useState } from "react";
 import { ActionsPaused } from "../keys/dispatcher.ts";
 import { restoreMembership } from "../mesh/membership-lifecycle.ts";
 import { useBrowserMembership, useMembershipFailure } from "../mesh/membership-state.ts";
-import { RemovedMembership } from "../settings/membership-device.tsx";
-import { JoinRequestCard } from "../mesh/join-request-card.tsx";
-import { RestoreMemberNotices } from "../restore/member-notices.tsx";
 
 import { preloadable } from "./preloadable.tsx";
 
 const workspace = preloadable(() => import("../workspace/workspace.tsx").then((module) => module.Workspace));
 const Workspace = workspace.Component;
+// Off the initial graph (budget B10): rare/background overlays load on demand.
+const RemovedMembership = lazy(() =>
+  import("../settings/membership-device.tsx").then((module) => ({ default: module.RemovedMembership })),
+);
+const JoinRequestCard = lazy(() =>
+  import("../mesh/join-request-card.tsx").then((module) => ({ default: module.JoinRequestCard })),
+);
+const RestoreMemberNotices = lazy(() =>
+  import("../restore/member-notices.tsx").then((module) => ({ default: module.RestoreMemberNotices })),
+);
 // A device that already names a host opens on the workspace: its code loads with the app, so the first draw of it does
 // not suspend and then wait out React's 300 ms Suspense fallback throttle (#3459 S5, a desktop launch's largest step).
 if (isConfigured(connectionStore.settings)) void workspace.preload();
@@ -70,7 +77,12 @@ export function WorkspaceRoute() {
         <Button onClick={() => void restoreMembership()}>{t("Try again")}</Button>
       </main>
     );
-  if (mesh.phase === "removed" && state.phase !== "open") return <RemovedMembership />;
+  if (mesh.phase === "removed" && state.phase !== "open")
+    return (
+      <Suspense fallback={null}>
+        <RemovedMembership />
+      </Suspense>
+    );
   // A link to this computer needs no network, so a lost network is never its cause (as in reconnect-status.tsx).
   const offline = !online && !staysOnThisComputer(connectionStore.settings);
   // Approving a restore needs only this browser's membership and its relay, not a host link: the notices poll on every
@@ -78,7 +90,9 @@ export function WorkspaceRoute() {
   // root shows them on every page instead (settings-route.tsx): one instance polls the holders.
   const notices = underSettings ? null : (
     <div className="fixed right-2 bottom-[calc(var(--statusbar-height)+0.5rem)] z-40 flex max-w-[min(26rem,calc(100%-1rem))] flex-col gap-2">
-      <RestoreMemberNotices />
+      <Suspense fallback={null}>
+        <RestoreMemberNotices />
+      </Suspense>
     </div>
   );
   const shown =

@@ -1,6 +1,6 @@
 import { cn } from "@doriface/ui";
 import { type PointerEvent, type ReactNode, useLayoutEffect, useRef } from "react";
-import { animateTabPanel, leavePill, movePill, type PillSlot } from "./tab-motion.ts";
+import { animateSegmentPanel, animateTabPanel, leavePill, movePill, type PillSlot } from "./tab-motion.ts";
 
 /** Android draws a press as Material 3's state layer behind the icon; elsewhere the face dims and shrinks, as iOS does. */
 const MATERIAL = typeof navigator !== "undefined" && /Android/.test(navigator.userAgent);
@@ -116,28 +116,69 @@ function usePill<T extends string>(bar: string, values: readonly T[], current: T
 }
 
 /**
- * Hosts the content above a persistent bottom tab bar: plays a short compositor-only opacity settle whenever `activeKey`
- * changes after mount, keeping Home 3-tab and Space 4-tab switches cohesive without unmounting the bar (#3550).
+ * Hosts the content above a persistent bottom tab bar, as a platform tab bar does (#3704): each tab visited stays
+ * mounted, so coming back to it finds its scroll position and state where they were. Tabs not in view are stacked in the
+ * same cell, invisible and inert (never `display: none`, which drops a scroll position in WebKit). The tab coming into
+ * view plays a short compositor-only opacity settle; nothing slides (#3550).
  */
 export function TabPanel({
   activeKey,
+  keep = true,
+  order,
   className,
   children,
 }: {
   readonly activeKey: string;
+  /** False for a screen in view that is none of the bar's tabs (Sessions): it is dropped once left, never kept. */
+  readonly keep?: boolean;
+  /** The keys in their segmented control's order: a switch then comes in from the side of the segment picked. */
+  readonly order?: readonly string[];
   readonly className?: string;
+  /** The tab in view's content; the others keep the content they last showed while hidden. */
   readonly children: ReactNode;
 }) {
-  const panel = useRef<HTMLDivElement>(null);
+  const kept = useRef(new Map<string, ReactNode>());
+  const transient = useRef<string | null>(null);
+  if (transient.current !== null && transient.current !== activeKey) kept.current.delete(transient.current);
+  transient.current = keep ? null : activeKey;
+  kept.current.set(activeKey, children);
+  const panels = useRef(new Map<string, HTMLDivElement>());
   const previous = useRef(activeKey);
   useLayoutEffect(() => {
     if (previous.current === activeKey) return;
+    const from = order?.indexOf(previous.current) ?? -1;
+    const to = order?.indexOf(activeKey) ?? -1;
     previous.current = activeKey;
-    if (panel.current !== null) animateTabPanel(panel.current);
-  }, [activeKey]);
+    const panel = panels.current.get(activeKey);
+    if (panel === undefined) return;
+    if (from === -1 || to === -1) animateTabPanel(panel);
+    else animateSegmentPanel(panel, to > from ? 1 : -1);
+  }, [activeKey, order]);
   return (
-    <div ref={panel} data-slot="tab-panel" className={cn("flex min-h-0 flex-1 flex-col", className)}>
-      {children}
+    <div
+      data-slot="tab-panels"
+      className={cn("grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]", className)}
+    >
+      {[...kept.current].map(([key, node]) => {
+        const shown = key === activeKey;
+        return (
+          <div
+            key={key}
+            ref={(element) => {
+              if (element === null) panels.current.delete(key);
+              else panels.current.set(key, element);
+            }}
+            data-slot="tab-panel"
+            data-tab={key}
+            aria-hidden={shown ? undefined : true}
+            inert={!shown}
+            // Touch rows set visibility: visible on their actions, overriding a hidden parent alone.
+            className={cn("col-start-1 row-start-1 flex min-h-0 flex-col", !shown && "invisible [&_*]:invisible!")}
+          >
+            {node}
+          </div>
+        );
+      })}
     </div>
   );
 }

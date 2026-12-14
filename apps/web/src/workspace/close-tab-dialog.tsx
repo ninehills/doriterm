@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTerminalConfig } from "../ghostty/config-store.ts";
 import { single } from "../ghostty/config.ts";
 import { terminalInput } from "./focus-targets.ts";
-import type { LayoutTab } from "./layout-model.ts";
+import { borrowed, endedWith, type LayoutTab } from "./layout-model.ts";
 import { asksBeforeClosing } from "./model.ts";
 import { titleAndProgram, useShown } from "./use-shown.ts";
 import { routedPendingEnds } from "./pending-ends.ts";
@@ -57,7 +57,8 @@ function endsFailed(failed: number, cause: unknown): { readonly title: string; r
 /**
  * Closing a space's last tab closes the space, as herdr-app's `space.close` asks: "Close space?", naming its tabs and
  * terminals, and Close ends them. Closing a tab of several panes ends all of their programs, as in herdr-app and Ghostty. It asks once first only as
- * confirm-close-surface says (while one of them runs a program, by default). The tab leaves as Close is chosen, not a
+ * confirm-close-surface says (while one of them runs a program, by default). A pane borrowed from another machine is
+ * only let go: its terminal keeps running there, and the question says so. The tab leaves as Close is chosen, not a
  * round trip or a kill escalation later (#1271); an End that fails is reported in a toast, the one surface left once
  * the tab is gone.
  */
@@ -79,7 +80,14 @@ export function CloseTabDialog({
   const [opener] = useState(() => document.activeElement);
   const backTo = (): HTMLElement | true =>
     opener instanceof HTMLElement && opener !== document.body && opener.isConnected ? true : (terminalInput() ?? true);
-  const shown = new Set(tab.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])));
+  const shown = new Set(endedWith(tab));
+  const lent = tab.panes.filter((pane) => borrowed(tab, pane)).length;
+  const kept =
+    lent === 0
+      ? null
+      : lent === 1
+        ? tr("The terminal of another machine keeps running there.")
+        : tr("Terminals of another machine keep running there.");
   const live = useShown(
     terminals.filter((terminal) => shown.has(terminal.address) && terminal.state === "live"),
     titleAndProgram,
@@ -148,9 +156,11 @@ export function CloseTabDialog({
               tabs: countedTabs(1),
               terminals: countedTerminals(shown.size),
             })
-          : count === 1
-            ? tr("The running program will end.")
-            : tr("Its {count} sessions will end.", { count })
+          : (() => {
+              const ending =
+                count === 1 ? tr("The running program will end.") : tr("Its {count} sessions will end.", { count });
+              return kept === null ? ending : `${ending} ${kept}`;
+            })()
       }
       actions={
         <>

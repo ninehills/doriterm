@@ -1,7 +1,24 @@
 import type { DirectTransport } from "@doriface/protocol";
 import type { ByteLink, Unsubscribe } from "../link.ts";
+import { CloseCode } from "../wire/close-codes.ts";
 import { type DirectCandidate, rankCandidates } from "./endpoint-classifier.ts";
 import { type OpenDirectSocket, probeDirectCandidate, type ProbeResult } from "./path-prober.ts";
+
+const RESUME_REFUSED = 4413;
+
+function errorCloseCode(error: unknown): number | undefined {
+  if (!(error instanceof Error) || !("code" in error)) return undefined;
+  return typeof error.code === "number" ? error.code : undefined;
+}
+
+function isTerminalCloseCode(code: number | undefined): boolean {
+  return (
+    code === CloseCode.CryptoFailure ||
+    code === CloseCode.UnknownDevice ||
+    code === CloseCode.RelayAuthFailed ||
+    code === RESUME_REFUSED
+  );
+}
 
 export interface PathChangeEvent {
   readonly path: "relay" | "direct";
@@ -26,6 +43,7 @@ export interface MultipathSession {
   readonly detached: boolean;
   switchLink(newLink: ByteLink, timeoutMs: number): Promise<void>;
   resume(link: ByteLink, timeoutMs?: number): Promise<void>;
+  abandon?(reason: Error): void;
   onDetached(listener: (reason: Error) => void): Unsubscribe;
   onClose(listener: (error: Error | undefined) => void): Unsubscribe;
 }
@@ -96,7 +114,7 @@ export class MultipathController {
     this.#relayRttMs = options.initialRelayRttMs;
     this.#current = options.initialPath ?? { path: "relay", transport: "relay" };
     this.#candidates = rankCandidates(options.initialCandidates ?? []);
-    this.#unsubDetached = this.#session.onDetached(() => this.#handleDetached());
+    this.#unsubDetached = this.#session.onDetached((reason) => this.#handleDetached(reason));
     this.#unsubClose = this.#session.onClose(() => this.stop());
 
     if (!this.#session.closed && this.#current.path === "relay" && this.#candidates.length > 0) {
@@ -286,9 +304,15 @@ export class MultipathController {
     }
   }
 
-  #handleDetached(): void {
+  #handleDetached(reason: Error): void {
     if (this.#stopped || this.#session.closed) return;
     if (this.#current.path !== "direct") return;
+    if (isTerminalCloseCode(errorCloseCode(reason))) {
+      this.#clearProbeTimer();
+      this.#probeAbort?.abort();
+      this.#session.abandon?.(reason);
+      return;
+    }
     if (this.#recovering) return;
     this.#clearProbeTimer();
     this.#probeAbort?.abort();
@@ -316,7 +340,11 @@ export class MultipathController {
         ...(this.#relayRttMs === undefined ? {} : { rttMs: this.#relayRttMs }),
       });
     } catch (error) {
-      this.#onError?.(error instanceof Error ? error : new Error(String(error)));
+      const failure = error instanceof Error ? error : new Error(String(error));
+      this.#onError?.(failure);
+      if (isTerminalCloseCode(errorCloseCode(error))) {
+        this.#session.abandon?.(failure);
+      }
     } finally {
       this.#recovering = false;
       this.#recoverAbort = undefined;

@@ -84,6 +84,19 @@ export class HostUnreachableError extends Error {
 /** Pairs first when the target is a link or code (again, if this machine paired before), then opens an IK session. */
 export async function dial(target: ConnectTarget, options: DialOptions): Promise<Dialed> {
   const host = await resolveHost(target, options);
+  return dialKnown(host, options, options.stream);
+}
+
+/** A verified roster supplies the same pinned host key as an individual pairing. */
+export async function dialKnown(
+  host: KnownHost,
+  options: Pick<
+    DialOptions,
+    "stateDir" | "device" | "relayUrl" | "createSocket" | "traffic" | "multipathPolicy" | "direct" | "onPathChange"
+  >,
+  stream: "roster" | "mcp" | undefined,
+  signal?: AbortSignal,
+): Promise<Dialed> {
   const relayUrl = options.relayUrl ?? host.relayUrl;
   try {
     return await new SuitePins(options.stateDir).dial(
@@ -94,19 +107,23 @@ export async function dial(target: ConnectTarget, options: DialOptions): Promise
           hostId: host.hostId,
           ...socketOf(options),
           wakeClock: systemWakeClock,
+          signal,
           ...(options.traffic === undefined ? {} : { traffic: options.traffic }),
         });
+        const abort = () => link.close();
+        signal?.addEventListener("abort", abort, { once: true });
         try {
+          signal?.throwIfAborted();
           const held = new HeldLink(link);
           const session = { ...initiator(host, options.device), suite };
-          const secure = await secureLink(
-            held,
-            options.stream === undefined ? session : { ...session, stream: options.stream },
-          );
-          const multipath = attachConnectMultipath(secure, host, relayUrl, options);
+          const secure = await secureLink(held, stream === undefined ? session : { ...session, stream });
+          const multipath = stream === "roster" ? undefined : attachConnectMultipath(secure, host, relayUrl, options);
           return { secure, link, held, multipath };
         } catch (error) {
-          throw refusal(host.hostId, error, options.stream);
+          link.close();
+          throw refusal(host.hostId, error, stream === "mcp" ? stream : undefined);
+        } finally {
+          signal?.removeEventListener("abort", abort);
         }
       },
       (dialed) => dialed.secure,
@@ -147,7 +164,7 @@ function attachConnectMultipath(
   secure: SecureSession,
   host: KnownHost,
   relayUrl: string,
-  options: DialOptions,
+  options: Pick<DialOptions, "createSocket" | "traffic" | "multipathPolicy" | "direct" | "onPathChange">,
 ): MultipathController | undefined {
   if (options.direct === false || secure.lanUrls.length === 0) return undefined;
   secure.allowResume();
@@ -184,7 +201,7 @@ function attachConnectMultipath(
   return controller;
 }
 
-const socketOf = (options: DialOptions): { readonly createSocket?: CreateSocket } =>
+const socketOf = (options: Pick<DialOptions, "createSocket">): { readonly createSocket?: CreateSocket } =>
   options.createSocket === undefined ? {} : { createSocket: options.createSocket };
 
 const initiator = (host: KnownHost, device: KeyPair, pairing?: PairingSecret) =>

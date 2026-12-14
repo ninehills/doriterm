@@ -84,7 +84,7 @@ export function SpacesGroup({ onOpen, rail = false, query = "", filterable = fal
 function SpacesLoading({ rail }: { readonly rail: boolean }) {
   const t = useT();
   return (
-    <SidebarSection title={t("Spaces")} className={rail ? "[&>header]:sr-only" : "pt-2"}>
+    <SidebarSection title={t("Spaces")} className={rail ? "[&>header]:sr-only" : "[&>header]:items-center"}>
       <div
         role="status"
         aria-label={t("Loading machines and spaces")}
@@ -227,7 +227,8 @@ function SpacesLists({
             ),
           }
         : {})}
-      className={rail || phone ? "[&>header]:sr-only" : "pt-2"}
+      // A pane's title, unlike a group heading inside a list, sits centred on its buttons' line, under no section above.
+      className={rail || phone ? "[&>header]:sr-only" : "[&>header]:items-center"}
     >
       {/* While the link is down the connection notice says it once; the failed list would only repeat it (#545). */}
       {machines.listError === undefined || linkDown !== null ? null : (

@@ -1,14 +1,15 @@
 import type { HcConnection } from "@doriface/client";
-import { type ReactNode, useState } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 import { TABLET_DEFAULT_KEY_IDS } from "../keybar/catalog.ts";
 import { useKeyBarSettings } from "../keybar/store.ts";
 import { useHostPlatform } from "../terminal/host-os.ts";
 import type { TerminalPort } from "../terminal/terminal-port.ts";
 import { machineOf, type Session } from "./model.ts";
 import type { PaneSends } from "./pane-sends.ts";
-import { PackSheet } from "./pack-sheet.tsx";
 import { PhoneKeys } from "./phone-keys.tsx";
 import { useStickyKeys } from "./use-sticky-keys.ts";
+
+const PackSheet = lazy(() => import("./pack-sheet.tsx").then((module) => ({ default: module.PackSheet })));
 
 export interface TabletKeysProps {
   readonly connection: HcConnection;
@@ -36,6 +37,7 @@ export function TabletKeys({ connection, sends, terminal, active, terminals, onO
   const keyBar = useKeyBarSettings();
   const [pad, setPad] = useState(false);
   const [packs, setPacks] = useState(false);
+  const [packsMounted, setPacksMounted] = useState(false);
   const [card, setCard] = useState(false);
   return (
     <div inert={!active} aria-hidden={active ? undefined : true} className="shrink-0 inert:opacity-50">
@@ -52,21 +54,28 @@ export function TabletKeys({ connection, sends, terminal, active, terminals, onO
         onMenu={() => undefined}
         pad={pad}
         onPad={setPad}
-        onPacks={() => setPacks(true)}
+        onPacks={() => {
+          setPacksMounted(true);
+          setPacks(true);
+        }}
         card={card}
         onCard={setCard}
         deviceKeys={TABLET_DEFAULT_KEY_IDS}
         fixedSlots={false}
         {...(mic === undefined ? {} : { barMic: mic })}
       />
-      <PackSheet
-        open={active && packs}
-        onOpenChange={(open) => {
-          setPacks(open);
-          if (!open) requestAnimationFrame(() => port.current?.focus());
-        }}
-        settings={keyBar}
-      />
+      {packsMounted ? (
+        <Suspense fallback={null}>
+          <PackSheet
+            open={active && packs}
+            onOpenChange={(open) => {
+              setPacks(open);
+              if (!open) requestAnimationFrame(() => port.current?.focus());
+            }}
+            settings={keyBar}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

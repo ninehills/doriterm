@@ -641,4 +641,10 @@ export const ZH_CN_FLOWS: Readonly<Record<string, string>> = {
   "Read back {count}": "已回读 {count}",
   "Gap {count}": "存在缺口 {count}",
   "Lines added {count}": "补增行数 {count}",
+
+  // Mobile devices, viewer menu & terminal resize veil
+  "Add a device": "添加设备",
+  "Needs attention": "需要处理",
+  "Markdown view: {mode}": "Markdown 视图：{mode}",
+  "Resizing…": "正在调整大小…",
 };

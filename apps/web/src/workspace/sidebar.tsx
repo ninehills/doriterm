@@ -15,6 +15,7 @@ import { RovingLists } from "./roving-lists.tsx";
 import { SidebarEdge } from "./sidebar-edge.tsx";
 import { SidebarFilterField, useSidebarFilter } from "./sidebar-filter-field.tsx";
 import { RAIL_STEP } from "./sidebar-split.tsx";
+import { BRAND_BUTTON, BrandLogo } from "./titlebar-brand.tsx";
 import { useMachinesContext } from "./use-machines.ts";
 import { type LeaveMotion, useLeaveMotion } from "./leave-motion.ts";
 import { setSidebarMoving } from "./sidebar-moving.ts";
@@ -156,7 +157,7 @@ export function Sidebar({
           <div data-sidebar-brand className="flex min-w-0 flex-1 items-center gap-1">
             {/* herdr-app's titlebar: a 16 px app icon, then the name 11 px after it, 14 px semibold. */}
             <div className="flex min-w-0 flex-1 items-center gap-2.75">
-              <img src="/icon.svg" alt="" className="size-4 shrink-0" />
+              <BrandLogo />
               {showWordmark ? (
                 <span className="shrink-0 whitespace-nowrap text-base font-semibold text-sidebar-foreground">
                   Doriterm
@@ -168,6 +169,7 @@ export function Sidebar({
               {...(paletteKeys === undefined ? {} : { keys: paletteKeys })}
               icon={<Search />}
               onClick={onPalette}
+              className={BRAND_BUTTON}
             />
           </div>
         )}
@@ -196,7 +198,7 @@ export function Sidebar({
           icon={<MonitorSmartphone aria-hidden />}
           label={t("Devices")}
           {...(machines.machinesListed ? { count: reachableMachines(machines.entries) } : {})}
-          onClick={machines.openDevices}
+          {...(machines.openDevices === undefined ? { disabled: true } : { onClick: machines.openDevices })}
         />
         <SidebarFooterItem
           rail={rail}

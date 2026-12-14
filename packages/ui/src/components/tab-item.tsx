@@ -33,7 +33,8 @@ export interface TabActions {
   readonly pointerDown: (event: PointerEvent<HTMLElement>, id: string, local: number, pinned: boolean) => void;
   readonly touching: () => boolean;
   readonly button: (id: string, element: HTMLButtonElement | null) => void;
-  readonly finalFocus: (id: string) => HTMLElement | boolean;
+  /** Where focus goes as the tab's menu closes; `popup` is that menu's own popup, to tell it from another menu. */
+  readonly finalFocus: (id: string, popup: Element | null) => HTMLElement | boolean;
   readonly menuOpenChange: (id: string, open: boolean) => void;
   readonly handOn: () => void;
 }
@@ -74,7 +75,8 @@ export interface TabItemProps {
 }
 
 /**
- * A tab's title, cut at 170 px with an ellipsis; only a title cut short carries a tooltip with the whole of it (an agent's
+ * A tab's title, cut at 170 px with an ellipsis, so a tab with its close button is no wider than the selected tab was
+ * before every tab had one (herdr-app's cap, tab-strip-herdr.e2e.ts); only a title cut short carries a tooltip with the whole of it (an agent's
  * long name, #1541), so a title that fits has none (#478).
  */
 function TabLabel({ text }: { readonly text: string }) {
@@ -141,6 +143,7 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
   const t = useT();
   const { tab, index, local, active, leftmost, rightmost, closesRight, closesOthers, offers, actions } = props;
   const pinned = tab.pinned === true;
+  const menu = useRef<HTMLDivElement | null>(null);
   const item = (
     <div
       data-tab-id={tab.id}
@@ -163,10 +166,11 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
         // A placed tab (dragged, shifting, or settling into its slot) keeps its 120 ms move even under the pointer that
         // dropped it: the hover rule's 0 ms would make it snap (#3536 review).
         !props.placeClass && "hover:duration-0 active:duration-0",
-        // A pinned tab has no close button, so it keeps one padding selected or not: selecting it never resizes it.
-        active
-          ? cn("border-border bg-raised text-foreground", pinned ? "pr-2.5" : "pr-1")
-          : "border-transparent pr-2.5 text-muted-foreground hover:bg-hover",
+        // As Chrome's strip, every unpinned tab keeps its close button and a pinned one never has it, so each keeps one
+        // padding selected or not: selecting a tab never resizes it or moves the tabs after it.
+        // An unpinned tab is never narrower than a tab titled "1" (icon, one digit, close button).
+        pinned ? "pr-2.5" : "min-w-[70px] pr-1",
+        active ? "border-border bg-raised text-foreground" : "border-transparent text-muted-foreground hover:bg-hover",
         props.lifted && "border-border bg-raised shadow-overlay hover:bg-raised",
         props.placeClass,
       )}
@@ -181,7 +185,7 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
         onDoubleClick={() => actions.rename(tab.id)}
         {...(pinned ? { title: tab.title, "data-pinned": "" } : {})}
         // The hit area spans the whole tab and half the 3 px gap to the next, past the wrapper's 1 px border:
-        // no dead column beside its Close button or between two tabs. Close comes later, so it stays on top.
+        // no dead column beside its Close button or between two tabs. Close is drawn above it and the title (z-[2]).
         className="flex min-w-0 items-center gap-[7px] rounded-xs outline-none after:absolute after:inset-y-0 after:-inset-x-[2.5px] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
       >
         {pinned && tab.icon === undefined ? <Pin aria-hidden className="size-3.5 shrink-0" /> : tab.icon}
@@ -191,21 +195,32 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
           <StatusIndicator status={tab.status} className="size-3" />
         )}
       </button>
-      {active && !pinned ? (
+      {pinned ? null : (
         <IconButton
           label={t("Close {title}", { title: tab.title })}
           icon={<X />}
           data-tab-close
           loading={tab.closing === true}
           onClick={(event) => {
-            // Selecting a tab moves the strip (only the selected tab has this button), so the second click of a
-            // double-click on the tab can land here: that is a rename of the tab, never its close.
-            if (event.detail > 1) actions.rename(tab.id);
+            // A finger has no hover to show an inactive tab's Close first, so its tap there selects the tab. The root
+            // still names the last pointer when a finger's first tap lands, so this, not the class below, decides it.
+            const native = event.nativeEvent;
+            const finger = "pointerType" in native && native.pointerType === "touch";
+            if (!active && finger) actions.select(tab.id);
             else actions.close(tab.id);
           }}
-          className="size-5 [&_svg:not([data-slot=spinner])]:size-3"
+          className={cn(
+            // Its place is kept while hidden, so showing it never resizes the tab. A mouse shows it over the tab, the
+            // keyboard on focus. A finger has no hover, by the device (coarse:) or by the last pointer (data-pointer,
+            // a touchscreen laptop's finger), so there only the selected tab shows and takes it.
+            "relative z-[2] ml-auto size-5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-has-[[role=tab]:focus-visible]:opacity-100 [&_svg:not([data-slot=spinner])]:size-3",
+            active
+              ? "coarse:opacity-100 [:root[data-pointer=touch]_&]:opacity-100"
+              : "text-muted-foreground hover:text-foreground coarse:pointer-events-none [:root[data-pointer=touch]_&]:pointer-events-none",
+            tab.closing === true && "opacity-100",
+          )}
         />
-      ) : null}
+      )}
     </div>
   );
   if (!offers.move) return item;
@@ -215,7 +230,8 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
       // An item that opened a dialog (Rename tab…) has given it the keyboard, and the menu closes a moment
       // later: taking focus back to the tab would lose the name typed meanwhile. The question's first paint can
       // come after that close, so what the item chose decides, not who holds the keyboard as the menu goes.
-      finalFocus={() => actions.finalFocus(tab.id)}
+      finalFocus={() => actions.finalFocus(tab.id, menu.current)}
+      popupRef={menu}
       open={props.menuOpen}
       onOpenChange={(open) => actions.menuOpenChange(tab.id, open)}
     >

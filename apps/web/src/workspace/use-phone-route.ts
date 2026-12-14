@@ -1,3 +1,4 @@
+import { useWorkspaceRoute } from "../transitions/presentation.ts";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef } from "react";
 import { guideStore } from "../pair/first-run-guide.ts";
@@ -10,13 +11,11 @@ import {
   type PhoneRoute,
   type PhoneSection,
   phoneHref,
-  phoneOpenKey,
   phoneParent,
-  phoneRoute,
-  rememberOpenKey,
   spaceBackDepth,
 } from "./phone-route.ts";
-import type { SpaceTab } from "./space-tab-bar.tsx";
+import type { SpaceTab } from "./space-nav.tsx";
+import { lastSpaceTab, rememberSpaceTab, spaceTabRoute } from "./space-segment-memory.ts";
 import { type MachineIds, tabAddress, tabKey } from "./tab-keys.ts";
 
 /** The phone's navigation: what it shows, from the route, and the moves between its screens. */
@@ -43,7 +42,7 @@ export interface PhoneNavigation {
   readonly panel: PanelPlace | null;
   /** Opens a pane that shows no terminal over the space in view, one entry over it. */
   readonly showPanel: (tab: string, pane: string) => void;
-  /** The space bar's tabs (Terminals, Files, Changes, Devices) for the space in view. */
+  /** The space's views (Terminals, Files, Changes), switched in place under its nav bar. */
   readonly showSpaceTab: (tab: SpaceTab) => void;
   /** Opens Files at a folder of the space in view, one entry over the screen it is opened from. */
   readonly showFolder: (folder: string) => void;
@@ -80,9 +79,6 @@ export interface PhoneNavigation {
  */
 let landed: number | null = null;
 
-/** The history entry the Spaces tab pushed over the agents list: the only one the Agents tab may pop back from. */
-let spacesOverAgents: number | null = null;
-
 /**
  * Whether this page has decided where a cold start on the bare list goes (the remembered place, or nowhere), and the
  * address it sent the phone to: the place is kept again only once the route has reached it.
@@ -112,15 +108,7 @@ declare module "@tanstack/react-router" {
 export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation {
   const navigate = useNavigate();
   const router = useRouter();
-  const search = useRouterState({
-    select: (state) =>
-      state.location.search as {
-        readonly v?: unknown;
-        readonly s?: unknown;
-        readonly t?: unknown;
-        readonly sheet?: unknown;
-      },
-  });
+  const listed = useWorkspaceRoute();
   const path = useRouterState({ select: (state) => state.location.pathname });
   const index = useRouterState({ select: (state) => state.location.state[ENTRY_INDEX] });
   const under = useRouterState({ select: (state) => state.location.state.phoneUnder ?? null });
@@ -131,21 +119,13 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
   const lastIndex = useRef(index);
   const lastHref = useRef(href);
   const forward = useRef(false);
-  if (href !== lastHref.current) {
+  if (path === "/" && href !== lastHref.current) {
     forward.current = index > lastIndex.current;
     lastIndex.current = index;
     lastHref.current = href;
   }
-  const route = phoneRoute(search);
-  const listed = path === "/" ? route : PHONE_LIST;
-  // Settings and pairing are routes with no terminal or space in them: they say nothing about either, so the last ones
-  // the list had stay open under them (the workspace is kept mounted there, #607).
-  const lastKey = useRef<string | null>(null);
-  const lastSpace = useRef<string | null>(null);
-  lastKey.current = rememberOpenKey(path, route.terminal, lastKey.current);
-  lastSpace.current = rememberOpenKey(path, route.space, lastSpace.current);
-  const key = phoneOpenKey(path, route.terminal, lastKey.current);
-  const space = narrow ? phoneOpenKey(path, route.space, lastSpace.current) : null;
+  const key = listed.terminal;
+  const space = narrow ? listed.space : null;
   const open = key === null || !narrow ? null : (tabAddress(key, ids) ?? null);
   const go = useCallback(
     (next: PhoneRoute, replace: boolean) => {
@@ -231,8 +211,16 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     if (next !== null) show(next);
     else if (up) back();
   }, [back, sheetOn, show]);
+  // A space reopens on the view it was left on: the segment keeps its choice, as a platform segmented control does.
   const showSpace = useCallback(
-    (spaceKey: string) => go({ section: listed.section, space: spaceKey, terminal: null, sheet: false }, false),
+    (spaceKey: string) =>
+      go(
+        spaceTabRoute(
+          { section: listed.section, space: spaceKey, terminal: null, sheet: false },
+          lastSpaceTab(spaceKey),
+        ),
+        false,
+      ),
     [go, listed.section],
   );
   const showFolder = useCallback(
@@ -242,22 +230,17 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     },
     [go, listed.section, listed.space, listed.terminal],
   );
-  // Files and Changes are each one entry over the space, so Back from either is the space; one replaces the other, and
-  // Terminals is that Back. Devices leaves the space for the lists' own Devices.
+  // The space's views are siblings of one screen, as a platform tab bar's are: a switch replaces the entry in
+  // place and is never a step Back walks through, so Back (the app's or the system's) leaves the space from any of them
+  // for where the person came from (#3704).
   const showSpaceTab = useCallback(
     (tab: SpaceTab) => {
       if (listed.space === null || listed.terminal !== null) return;
-      const over = listed.changes === true || listed.folder !== undefined;
-      const inSpace = { section: listed.section, space: listed.space, terminal: null, sheet: false };
-      if (tab === "terminals") {
-        if (over) back();
-        return;
-      }
-      if (tab === "files" && listed.folder !== "/") go({ ...inSpace, folder: "/" }, over);
-      if (tab === "changes" && listed.changes !== true) go({ ...inSpace, changes: true }, over);
-      if (tab === "devices") go({ section: "devices", space: null, terminal: null, sheet: false }, false);
+      rememberSpaceTab(listed.space, tab);
+      const next = spaceTabRoute({ section: listed.section, space: listed.space, terminal: null, sheet: false }, tab);
+      if (phoneHref(next) !== phoneHref(listed)) go(next, true);
     },
-    [back, go, listed],
+    [go, listed],
   );
   const showPanel = useCallback(
     (tab: string, pane: string) => {
@@ -277,21 +260,10 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     (section: PhoneSection) => {
       const atRoot = listed.space === null && listed.terminal === null;
       if (section === listed.section && atRoot) return;
-      // Spaces is one entry over the agents, so the Agents tab goes back down to it rather than stacking another - but
-      // only from the very entry the Spaces tab pushed: one that replaced a space gone from under it (dropSpace) has no
-      // Agents list below it, so that one is replaced by the agents in place.
-      // After a reload `spacesOverAgents` is gone, but the entry's own record of what is under it is not (#1695).
-      const overAgents = spacesOverAgents === index || under === phoneHref(PHONE_LIST);
-      if (section === "agents" && listed.section !== "agents" && atRoot && overAgents) {
-        if (popHistory(-1)) spacesOverAgents = null;
-        return;
-      }
-      if (section === "agents") return go(PHONE_LIST, true);
-      // From the agents, Spaces or Devices is entered (one entry); from either of those the other replaces it in place.
-      if (listed.section === "agents") spacesOverAgents = index + 1;
-      return go({ section, space: null, terminal: null, sheet: false }, listed.section !== "agents");
+      // The lists' tabs are siblings too: a switch replaces the entry in place, never one Back walks through (#3704).
+      go(section === "agents" ? PHONE_LIST : { section, space: null, terminal: null, sheet: false }, atRoot);
     },
-    [go, index, listed, popHistory, under],
+    [go, listed],
   );
   const backFromSpace = useCallback(() => {
     const over = spaceBackDepth(listed);

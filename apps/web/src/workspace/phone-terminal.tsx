@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import { useT } from "@doriface/ui";
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, type RefObject, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ApprovalOverlay } from "../approval/approval-overlay.tsx";
 import { RegionBoundary } from "../crash/region-boundary.tsx";
 import { useKeyBarSettings } from "../keybar/store.ts";
@@ -15,7 +15,6 @@ import { VoiceDock } from "../voice/voice-dock.tsx";
 import { KeepScreenOffline } from "./machine-offline.tsx";
 import { machineOf, type Session, terminalTitle } from "./model.ts";
 import { useShown } from "./use-shown.ts";
-import { PackSheet } from "./pack-sheet.tsx";
 import { PhoneHeader } from "./phone-header.tsx";
 import { SplitButton } from "./phone-split-button.tsx";
 import { PaneSwitcher } from "./phone-pane-switcher.tsx";
@@ -31,6 +30,8 @@ import { useQuietKeyboard } from "./use-quiet-keyboard.ts";
 import { useStickyKeys } from "./use-sticky-keys.ts";
 import { useEdgeSwipeBack } from "./edge-swipe-back.ts";
 import { takeTyping } from "./pending-typing.ts";
+
+const PackSheet = lazy(() => import("./pack-sheet.tsx").then((module) => ({ default: module.PackSheet })));
 
 export interface PhoneTerminalProps {
   readonly connection: HcConnection;
@@ -120,6 +121,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
   // The keys bar as drawn, which grows while its field has a row of its own; the terminal keeps clear of all of it.
   const [barHeight, setBarHeight] = useState(0);
   const [packs, setPacks] = useState(false);
+  const [packsMounted, setPacksMounted] = useState(false);
   const keyBar = useKeyBarSettings();
   // A rename moves the address, a restarted program changes the pid: either way the view attaches afresh.
   const viewKey = `${terminal.address}#${terminal.pid ?? ""}`;
@@ -363,6 +365,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
             onBarHeight={setBarHeight}
             onPacks={() => {
               hold(true);
+              setPacksMounted(true);
               setPacks(true);
             }}
             browsing={browsing}
@@ -377,15 +380,17 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
             {...(mouseOnly ? { onKeys: setKeysShown } : { onBrowse: setBrowsing })}
           />
         )}
-        {offline || ended ? null : (
-          <PackSheet
-            open={packs}
-            onOpenChange={(open) => {
-              setPacks(open);
-              if (!open) requestAnimationFrame(() => port.current?.focus());
-            }}
-            settings={keyBar}
-          />
+        {offline || ended || !packsMounted ? null : (
+          <Suspense fallback={null}>
+            <PackSheet
+              open={packs}
+              onOpenChange={(open) => {
+                setPacks(open);
+                if (!open) requestAnimationFrame(() => port.current?.focus());
+              }}
+              settings={keyBar}
+            />
+          </Suspense>
         )}
       </div>
     </div>

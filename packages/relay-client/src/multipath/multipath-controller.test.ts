@@ -516,4 +516,70 @@ describe("MultipathController end-to-end with real SecuredLink and Bun.serve", (
     clientSession.close();
     server.close();
   });
+
+  test("abandons immediately without relay recovery when direct link closes with terminal refusal 4401", async () => {
+    const host = generateHostIdentity();
+    const device = generateX25519();
+
+    let serverSession: SecureSession | undefined;
+    const serverReady = Promise.withResolvers<SecureSession>();
+
+    const handleHandshake = (link: ServerWsByteLink, first: Uint8Array): void => {
+      const handshake = secureLink(link, {
+        role: "responder",
+        hostId: host.hostId,
+        staticKey: rawStaticKey(host.noise),
+        authorize: () => ({ accept: true }),
+      });
+      link.deliver(first);
+      void handshake.then((established) => {
+        established.allowResume();
+        serverSession = established;
+        serverReady.resolve(established);
+        return undefined;
+      });
+    };
+
+    const relay = startHostEndpoint(() => serverSession, handleHandshake);
+    const direct = startHostEndpoint(() => serverSession, handleHandshake);
+    servers.push(relay.server, direct.server);
+
+    const initialRelayLink = await openClientSocket(relay.url);
+    const clientSession = await secureLink(initialRelayLink, {
+      role: "initiator",
+      hostId: host.hostId,
+      staticKey: rawStaticKey(device),
+      remoteStatic: host.noise.publicKey,
+    });
+    clientSession.allowResume();
+    const server = await serverReady.promise;
+
+    const watcher = new PathWatcher();
+    const switchedToDirect = watcher.next((e) => e.path === "direct");
+    let relayRecoveryCalls = 0;
+    const controller = new MultipathController({
+      session: clientSession,
+      policy: FAST_POLICY,
+      openDirect: (url) => new WebSocket(url, DIRECT_SUBPROTOCOL),
+      openRelay: async () => {
+        relayRecoveryCalls += 1;
+        return openClientSocket(relay.url);
+      },
+      onPathChange: watcher.record,
+      initialCandidates: [{ url: direct.url, kind: "local" }],
+    });
+    controllers.push(controller);
+
+    await switchedToDirect;
+    const closed = Promise.withResolvers<Error | undefined>();
+    clientSession.onClose((error) => closed.resolve(error));
+
+    server.close(4401, "mcp disabled");
+    const closeError = await closed.promise;
+    expect(closeError).toBeDefined();
+    expect(clientSession.closed).toBe(true);
+    expect(relayRecoveryCalls).toBe(0);
+
+    controller.stop();
+  });
 });

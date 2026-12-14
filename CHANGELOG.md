@@ -2,6 +2,274 @@
 
 ## Unreleased
 
+## v0.1.63 - 2026-12-14
+
+### Reliability
+
+- Nothing changes for users: this release is v0.1.62 rebuilt with test-only fixes (#3724, #3380, #3379).
+
+## v0.1.62 - 2026-12-13
+
+### Phone
+
+- A space's New tab is the + in its header, where the lists keep theirs, instead of a large button over the tabs.
+
+## v0.1.61 - 2026-12-13
+
+### Workspace
+
+- New tab's menu stays open when it is opened right after choosing an item in a tab's menu, instead of closing as that
+  menu hands the keyboard back to its tab. (#3801)
+- New tab's menu stays open, and New tab keeps the keyboard, when a tab's menu finishes closing just after New tab was
+  focused or opened, instead of that menu taking the keyboard back to its tab. (#3805)
+
+### Machine mesh
+
+- MCP connects to each machine through the relay. If one machine goes offline, calls to the others keep working. (#3774)
+- Address a terminal as `machine/t7` in MCP. Running `mcp join` again refreshes the machine list without restarting the client. (#3775)
+
+### Phone
+
+- The bottom tab bar (Agents, Spaces, Devices) stays on screen inside a space, so the count of agents that need you is
+  one tap away from anywhere. A space switches between Terminals, Files and Changes with a segmented control under its
+  title, and Devices is no longer a tab of the space.
+- Devices looks like the other tabs: a large title with + (Pair a phone, Add machine) and Settings, the list first with
+  machines grouped by what they need from you, and the map one tap away. Switching between List and Map slides with the
+  selection, and the machine rows have more room and clearer type.
+- Every screen inside a space uses one header: Back names where it goes, the title names the folder or file, and a
+  Markdown file's Source, Split and Preview views sit in a menu instead of cut-off tabs.
+
+### Reliability
+
+- When usage analytics is enabled in multiple browser tabs, sending a batch in one tab no longer drops a usage record another tab just queued. (#3731)
+
+## v0.1.60 - 2026-12-13
+
+### Workspace
+
+- Dialogs and the command palette open from the control you used. Drawers slide back to their own edge. (#3792)
+
+### Joining a mesh
+
+- Run `doriface-host mcp join <paired-hostId>` to enroll an MCP client in the paired machine's mesh. (#3773)
+
+## v0.1.59 - 2026-12-13
+
+### Settings
+
+- Settings keeps the screen you were viewing behind it as it opens and closes. On desktop the dialog opens from the control you used. (#3791)
+
+## v0.1.58 - 2026-12-13
+
+### Terminal
+
+- Continuing to type after a period no longer repeats the last Korean syllable, as in `반가워요.요가` for `반가워요.가`. (#3789)
+
+### CI
+
+- The terminal search test waits for the last line of output before searching scrollback. (#3782)
+- The phone keyboard tests wait for the Switch session menu to stop moving before tapping a session. (#3784)
+
+## v0.1.57 - 2026-12-13
+
+### Terminal
+
+- The "Waiting for input" card no longer jumps the terminal to the top of its history, and the rows an agent draws under
+  its cursor (an input box's border, a status line) stay visible above the card. (#3696)
+
+### Workspace
+
+- An agent on another machine can be dragged from the sidebar onto a pane, so one tab shows terminals of several
+  machines side by side. Closing such a pane leaves its terminal running on its own machine. (#3695)
+
+## v0.1.56 - 2026-12-13
+
+### CI
+
+- The web approval tests now select the agent from the Agents list so they no longer click the terminal tab’s
+  Close button by mistake. (#3770)
+
+## v0.1.55 - 2026-12-13
+
+### Terminal
+
+- On macOS, idle terminals release spare canvas memory after output stops. (#3745)
+- When a terminal's box changes size, such as the window being resized or a divider let go, its text is drawn at the new
+  size in that same frame, instead of one frame later at the old one. (#3746)
+- A program's redraw after a pinch, or after another device resizes a terminal you are watching, appears at once instead
+  of over several frames. (#3746)
+
+## v0.1.54 - 2026-12-13
+
+### Workspace
+
+- With git set to detect copies (`diff.renames=copies`), the Files tree no longer marks an unchanged file as changed
+  because its name ends a copied file's source name (`api.ts` from `v1_api.ts`). (#3738)
+
+## v0.1.53 - 2026-12-13
+
+### Workspace
+
+- From a terminal in a folder inside a repository, the Changes view shows each changed file's diff instead of an empty one
+  or "no such file in this repository", and a new file's line count is no longer 0. (#3737)
+
+### Settings
+
+- Relay usage shows a count just under a million of a unit as 1.0 of the next (999,950 bytes reads 1.0 MB, not
+  1000 kB), in Settings and in `doriface-host relay usage`. (#3739)
+
+### Website
+
+- You can open Doriterm from the homepage header on a phone, pause the demos, and read the command examples without scrolling sideways. (#3751)
+
+## v0.1.52 - 2026-12-12
+
+### Terminal
+
+- Making a pane taller while it reconnects no longer leaves the bottom of the terminal blank or skips lines. (#3756)
+- When you scroll up in a terminal and switch tabs, you keep your place even if more output arrives. (#3759)
+
+### Machine mesh
+
+- In the desktop app, after another machine joins, the sidebar's + starts a new space on this computer again. A
+  joined machine that answered first while this computer's host was starting no longer stays in view in its place.
+  (#3633)
+
+## v0.1.51 - 2026-12-12
+
+### Terminal
+
+- A terminal drawn with WebGL uses less CPU while text it has not shown before appears, such as output streaming in or a
+  scroll through new lines. (#3736)
+- A terminal that is printing output no longer goes blank for a moment after its pane or the window is resized. (#3710)
+- A terminal printing a lot of output while another pane has the focus no longer goes blank for a moment when its
+  history reaches the scrollback limit. (#3710)
+- The line just under a pane's header no longer disappears for a moment after the pane or the window is resized. (#3710)
+
+### Workspace
+
+- While you drag the line between panes or the sidebar's edge, a terminal on another machine keeps its size until you let
+  go, as before, and now shows "Resizing…" over it when the wait lasts more than a moment. (#3744) (#3747)
+- Dragging a pane divider or the sidebar edge stays smooth with several terminals open, and the terminals take their
+  new size sooner once the drag ends. (#3710)
+- The panes no longer wobble back and forth while the sidebar is dragged or slides in and out. (#3710)
+
+### Phone
+
+- Three-dot buttons from Agents and Spaces no longer appear over the map or list in Devices. (#3754)
+
+### Devices
+
+- The Devices button opens its tab on the first click right after the app starts, instead of doing nothing until this
+  machine's layout has loaded. (Fixes #3354) (#3721)
+
+## v0.1.50 - 2026-12-12
+
+### Terminal
+
+- A pane following output no longer gains blank space below its last painted row when it grows during a redraw.
+  (Fixes #3618) (#3722)
+- After splitting a terminal whose tab is still being saved, pane shortcuts act on the pane that has the keyboard,
+  without waiting for the save to finish. (Fixes #2743) (#3727)
+- Page Up and line-up shortcuts scroll from the rows on screen even when new terminal output is waiting to be drawn.
+  (#3733)
+
+### Desktop
+
+- When this computer loses its mesh connection, Try again waits for the replacement host to report that it is still
+  offline. Clicking it can no longer interrupt a host that is still starting. (#3720)
+- Try again remains available if this computer's first mesh join is interrupted and its replacement host cannot
+  reconnect. (#3725)
+
+## v0.1.49 - 2026-12-11
+
+### Workspace
+
+- After an update, a skill update that went fine on your machines no longer shows a popup per machine; only copies
+  an update could not reach are announced, as one notice for every machine, once. (#3709)
+- Switching tabs and opening or closing Settings no longer make the whole window lay out again an extra time. (#3697)
+- The window no longer redraws itself every 10 seconds when the list of machines has not changed. (#3697)
+
+### Terminal
+
+- After you stop typing, the terminal stops redrawing once no typed character is still waiting for its echo, instead of
+  redrawing at the display's rate for 11 seconds. (#3697)
+- A terminal at the end of its output keeps following it when the keyboard comes back from the command palette, the
+  sidebar or its filter: only your own scroll, with the wheel, a touch, the scrollbar or the scroll keys, takes it off
+  the end, and one you scrolled up keeps its line through a new font size. (Fixes #3618) (#3698)
+- The Jump to bottom button stays solid when hovered or pressed, in light and dark, instead of going see-through over
+  the terminal's text. (Fixes #3711) (#3712)
+
+### Settings
+
+- Settings no longer ticks a clock every second for pairing dialogs that are closed. (#3697)
+
+### Phone
+
+- The Waiting for input keys no longer show while a terminal is still opening or reconnecting; they come back once its
+  session and screen are. (#3702)
+- Opening Settings slides it in over the screen you were on, which moves aside and dims, instead of over an empty page. (#3708)
+- Devices in a space's bottom bar is now a tab of the space: the screen and the bar stay put instead of jumping to another screen. (#3706)
+- Switching tabs keeps each tab where you left it (its scroll and state), and Back goes to where you came from instead of stepping through tabs or landing on Agents. (#3706)
+- The Devices tab of the lists no longer shows a Back to Agents or a Close button. (#3706)
+
+### Devices
+
+- The list of machines and paired devices uses the same grouped rows as Settings, and each state shows as a dot with its name. (#3708)
+
+## v0.1.48 - 2026-12-10
+
+### Terminal
+
+- Terminals that print many different colors use less memory, and the memory they used goes to new terminals once
+  they are closed. (#3621)
+- The desktop app's helper processes use less memory with several terminals open. Terminals drawn with WebGL share a
+  drawing surface only as large as the terminals on screen need, which shrinks when nothing draws; each font's glyph
+  atlas grows with the glyphs drawn and is freed once no terminal uses that font while another terminal is open; and a
+  terminal drawn with WebGL keeps no second canvas of its cell colors. (#3645)
+- A terminal left in a background tab, or in a pane hidden by a zoom, gives back the memory of its drawing surfaces a
+  few seconds after it leaves the screen and draws them back when it is shown again; switching back and forth between
+  tabs keeps them, so a quick switch costs nothing extra. (#3649)
+- A terminal drawn with WebGL no longer paints its text rows a second time beneath the WebGL frame. (#3649)
+- After the link comes back, lines that scrolled past while it was down appear once. Before, output that landed during
+  the reconnect could make the last lines read back appear twice. (#3655)
+
+### Workspace
+
+- A scroll area's hidden scrollbar, as in the sidebar's lists, no longer makes the window hold an extra layer as large
+  as the window in GPU memory. (#3645)
+- Swiping sideways on a trackpad over the tab strip scrolls it with your fingers instead of switching tabs and making
+  the strip jump; a mouse wheel's notch still selects the next or previous tab. (#3672)
+- The sidebar's Spaces and Agents lists fade the edge that hides more content instead of cutting a group heading at
+  the pane's divider (seen at iPad landscape 1180x820). (#3684)
+- On a touch screen the sidebar's Spaces and Agents header icons sit on their title's line again and keep a 44 px tap
+  target (at iPad landscape 1180x820 they sat 13 px above the title). (#3677)
+
+### Settings
+
+- The first-run privacy dialog now starts with usage analytics and crash reports both off, and a headless host prints
+  the one command that turns usage analytics on. (#3651)
+- Usage analytics and crash reports can now be turned on from the first-run dialog. Nothing is sent until you choose,
+  both switches start off, and `DO_NOT_TRACK=1` or `DORITERM_DISABLE_TELEMETRY=1` still turn them off. (#3652)
+- With usage analytics on, Doriterm now also reports where first run stops, why a connection never opened, how an
+  agent's question was answered (the kind only, never the text) and one row of counts per day; a host reports its own
+  day. Nothing is counted before you turn it on, and turning it off deletes the day's counts. (#3656)
+
+### Connection and offline wording
+
+- With usage data on, a session's "connected" event also says which key exchange it used (X25519 or the hybrid
+  post-quantum one), so we can see when every device has moved to the hybrid exchange. (#3648)
+
+### Website
+
+- The Browser section's heading now says what its scene shows: an agent opening a page in a browser pane beside its
+  terminal and driving it. The other sections' copy was rewritten to read plainer. (#3662)
+
+### Documentation
+
+- The telemetry notice lists the events the next release can send with usage analytics on, such as first-run steps and
+  daily counts, and says what those numbers can and cannot tell us. Nothing new is sent yet. (#3653)
+
 ## v0.1.47 - 2026-12-09
 
 ### Terminal

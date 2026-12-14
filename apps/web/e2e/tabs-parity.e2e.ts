@@ -333,7 +333,7 @@ test("5: a tab moved in the strip keeps its place in the document, and another d
   await other.context().close();
 });
 
-test("6 (B, D): only the active tab has a close button; a middle-click closes nothing; a space's last tab asks Close space? and closes the space", async ({
+test("6 (B, D): every tab has its close button, so selecting one resizes no tab; a middle-click closes nothing; a space's last tab asks Close space? and closes the space", async ({
   page,
 }) => {
   const { shells } = twoSpaces();
@@ -341,7 +341,20 @@ test("6 (B, D): only the active tab has a close button; a middle-click closes no
   await spaceRow(page, "beta").click();
   await tabBar(page).filter({ hasText: "b-one" }).click();
   await expect(tabItem(page, "b-one").getByRole("button", { name: /^Close / })).toHaveCount(1);
-  await expect(tabItem(page, "b-two").getByRole("button", { name: /^Close / })).toHaveCount(0);
+  await expect(tabItem(page, "b-two").getByRole("button", { name: /^Close / })).toHaveCount(1);
+  const widths = async (): Promise<number[]> =>
+    Promise.all(["b-one", "b-two"].map(async (name) => (await tabItem(page, name).boundingBox())?.width ?? -1));
+  const before = await widths();
+  await tabBar(page).filter({ hasText: "b-two" }).click();
+  await expect(tabBar(page).filter({ hasText: "b-two" })).toHaveAttribute("aria-selected", "true");
+  expect(await widths()).toEqual(before);
+  await tabBar(page).filter({ hasText: "b-one" }).click();
+  // A close button shows only over its tab, in a place kept for it.
+  const twoClose = tabItem(page, "b-two").locator("[data-tab-close]");
+  await expect(twoClose).toHaveCSS("opacity", "0");
+  await tabItem(page, "b-two").hover();
+  await expect(twoClose).toHaveCSS("opacity", "1");
+  expect(await widths()).toEqual(before);
 
   await tabItem(page, "b-two").click({ button: "middle" });
   await expect(tabBar(page)).toHaveText([/b-one/, /b-two/]);
@@ -380,8 +393,10 @@ test("6 (B, D): only the active tab has a close button; a middle-click closes no
   // herdr-app's remove_space: the space that takes its place, else the last, is shown.
   await expect(tabBar(page)).toHaveText([/a-one/, /a-two/]);
 
-  await page.getByRole("button", { name: "Close a-one" }).click();
+  // A click on Close that the pointer counts as a double-click's second (the tab clicked just before) still closes.
+  await page.getByRole("button", { name: "Close a-one" }).dispatchEvent("click", { detail: 2 });
   await expect(tabBar(page)).toHaveText([/a-two/], { timeout: 15_000 });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Close a-two" }).click();
   await page.getByRole("dialog", { name: "Close space?" }).getByRole("button", { name: "Close" }).click();
   await expect(tabBar(page)).toHaveCount(0, { timeout: 15_000 });

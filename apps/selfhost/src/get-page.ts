@@ -88,8 +88,6 @@ const DESKTOP_GROUPS: readonly DesktopGroup[] = [
     items: [
       { key: "mac-arm64.dmg", label: "Apple Silicon (.dmg)" },
       { key: "mac-arm64.zip", label: "Apple Silicon (.zip)" },
-      { key: "mac-x64.dmg", label: "Intel (.dmg)" },
-      { key: "mac-x64.zip", label: "Intel (.zip)" },
     ],
   },
   {

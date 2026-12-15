@@ -76,6 +76,24 @@ function isCountedRequest(request: Request): boolean {
   return !/\bdoriterm-install-qa\b/u.test(ua);
 }
 
+interface ReleaseTarget {
+  readonly version: string;
+  readonly file: string;
+  readonly route: RouteName;
+  readonly channel: string;
+}
+
+function githubRedirect(location: string): Response {
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: location,
+      "Cache-Control": "no-store",
+      "X-Doriterm-Source": "github-fallback",
+    },
+  });
+}
+
 function countryOf(request: Request): string {
   const header = request.headers.get("CF-IPCountry")?.trim().toUpperCase() ?? "";
   return /^[A-Z]{2}$/u.test(header) ? header : "XX";
@@ -295,10 +313,16 @@ export function createDistributionService(options: DistributionServiceOptions): 
     return compareVersions(beta.version, stable.version) >= 0 ? beta : stable;
   }
 
-  function serveReleaseFile(
-    request: Request,
-    target: { readonly version: string; readonly file: string; readonly route: RouteName; readonly channel: string },
-  ): Response {
+  function redirectDesktopAsset(request: Request, target: ReleaseTarget): Response | null {
+    const { version, file, route, channel } = target;
+    if (route === "host-update" || isDesktopFeed(file)) return null;
+    const asset = classify(version, file);
+    if (asset?.kind !== "desktop") return null;
+    if (asset.counted) recordCount({ request, kind: asset.kind, route, channel, version, platform: asset.platform });
+    return githubRedirect(githubAssetUrl(version, file));
+  }
+
+  function serveReleaseFile(request: Request, target: ReleaseTarget): Response {
     if (!isVersion(target.version) || !isReleaseFile(target.file) || target.file.endsWith(".gz")) {
       return textResponse(404, "unknown release file");
     }
@@ -307,7 +331,7 @@ export function createDistributionService(options: DistributionServiceOptions): 
     }
     const fullPath = resolveKeyPath(objectKey(target.version, target.file));
     if (fullPath === null || !existsSync(fullPath)) {
-      return textResponse(404, "release file not found");
+      return redirectDesktopAsset(request, target) ?? textResponse(404, "release file not found");
     }
     const cacheControl = target.file.endsWith(".sig") ? FEED_TTL : IMMUTABLE;
     const response = serveDiskFile(request, fullPath, target.file, { cacheControl, attachment: true });
@@ -378,32 +402,20 @@ export function createDistributionService(options: DistributionServiceOptions): 
     return textResponse(404, `no installer published for ${channel}`, extraHeaders);
   }
 
-  function serveDl(channel: Channel, key: string): Response {
+  function serveDl(request: Request, channel: Channel, key: string): Response {
     if (dlFile(key, "0.0.0") === null) return textResponse(404, "unknown download");
     const resolved = resolveChannel(channel);
     if (resolved === null) {
       if (readPointer(channel) !== null) return textResponse(503, `every ${channel} version is yanked`);
-      const location = githubLatestUrl(isVersionFree(key) ? dlFile(key, "0.0.0") : null);
-      return new Response(null, {
-        status: 302,
-        headers: {
-          Location: location,
-          "Cache-Control": "no-store",
-          "X-Doriterm-Source": "github-fallback",
-        },
-      });
+      return githubRedirect(githubLatestUrl(isVersionFree(key) ? dlFile(key, "0.0.0") : null));
     }
     const file = dlFile(key, resolved.version) ?? key;
     const hasLocal = keyExists(completeKey(resolved.version)) && keyExists(objectKey(resolved.version, file));
     if (!hasLocal) {
-      return new Response(null, {
-        status: 302,
-        headers: {
-          Location: githubAssetUrl(resolved.version, file),
-          "Cache-Control": "no-store",
-          "X-Doriterm-Source": "github-fallback",
-        },
-      });
+      return (
+        redirectDesktopAsset(request, { version: resolved.version, file, route: "dl", channel }) ??
+        githubRedirect(githubAssetUrl(resolved.version, file))
+      );
     }
     return new Response(null, {
       status: 302,
@@ -623,7 +635,7 @@ export function createDistributionService(options: DistributionServiceOptions): 
       if (install !== null) return serveInstaller(request, install[1] === "beta" ? "beta" : "stable");
 
       const dl = DL_PATH.exec(pathname);
-      if (dl?.[2] !== undefined) return serveDl(dl[1] === "beta" ? "beta" : "stable", dl[2]);
+      if (dl?.[2] !== undefined) return serveDl(request, dl[1] === "beta" ? "beta" : "stable", dl[2]);
 
       const release = RELEASE_PATH.exec(pathname);
       if (release?.[1] !== undefined && release[2] !== undefined) {

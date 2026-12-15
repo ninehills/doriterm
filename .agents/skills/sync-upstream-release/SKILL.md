@@ -221,17 +221,18 @@ git push origin main "v${VERSION}"
 gh workflow run build-desktop.yml --ref main -f version="${VERSION}"
 ```
 
-### 3.2 拉回 Desktop 产物并生成自托管签名发布包
+### 3.2 下载桌面更新清单并生成自托管签名发布包
 
-等待 `Build Desktop` workflow（`assemble` job）完成后下载 `desktop-release-assets` 并执行自托管全量打包签名：
+等待 `Build Desktop` 的 `assemble` 任务将安装包和更新清单发布到 GitHub Releases。仅下载 `latest*.yml`（共约 2 KB），省去约 1.3 GB 的桌面产物同步，缩短发版时间并减少服务器带宽占用。
+
+自托管网关仅保留桌面更新清单、`doriface-host`、`hc` 归档、`install.sh` 及相关清单、校验和与签名文件。通过 `/dl/*`、`/v/*`、`/desktop/*` 请求未镜像的桌面安装包（`.dmg`、`.zip`、`.AppImage`、`.deb`、`.exe`）和差分更新文件（`.blockmap`）时，网关返回 HTTP 302，跳转到对应版本的 GitHub Releases 文件。已镜像的历史文件仍由网关直接提供。
 
 ```bash
 VERSION="1.0.49"
 HC_VER="0.1.22" # 与 packages/protocol/src/hc-version.ts 中 HC_VERSION_RECOMMENDED 保持一致
-RUN_ID="$(gh run list --workflow build-desktop.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
 
 rm -rf "/tmp/dori-desktop-v${VERSION}"
-gh run download "${RUN_ID}" -n desktop-release-assets -D "/tmp/dori-desktop-v${VERSION}"
+gh release download "v${VERSION}" -R ninehills/doriterm -p "latest*.yml" -D "/tmp/dori-desktop-v${VERSION}"
 
 PATH="$HOME/.bun/bin:$PATH" bun apps/selfhost/scripts/build-release.ts \
   --version "${VERSION}" \

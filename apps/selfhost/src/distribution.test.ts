@@ -273,7 +273,8 @@ describe("selfhost distribution and download stats", () => {
     expect(stats.byKind["host"]).toBe(2); // full GET + bytes=0-8 GET
     expect(stats.byKind["checksums"]).toBe(1);
     expect(stats.checks).toBe(2); // host manifest + desktop feed
-    expect(stats.downloads).toBe(4);
+    expect(stats.byKind["desktop"]).toBe(2);
+    expect(stats.downloads).toBe(6);
   });
 
   test("serves browser-readable install & download page at GET /get and /get/", async () => {
@@ -304,8 +305,8 @@ describe("selfhost distribution and download stats", () => {
       expect(html).toContain('href="/dl/host-mac-arm64"');
       expect(html).toContain('href="/dl/mac-arm64.dmg"');
       expect(html).toContain('href="/dl/mac-arm64.zip"');
-      expect(html).toContain('href="/dl/mac-x64.dmg"');
-      expect(html).toContain('href="/dl/mac-x64.zip"');
+      expect(html).not.toContain('href="/dl/mac-x64.dmg"');
+      expect(html).not.toContain('href="/dl/mac-x64.zip"');
       expect(html).toContain('href="/dl/linux-x64.AppImage"');
       expect(html).toContain('href="/dl/linux-x64.deb"');
       expect(html).toContain('href="/dl/linux-arm64.AppImage"');

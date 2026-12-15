@@ -3,6 +3,7 @@ import { JoinRefused } from "@doriface/mesh/join";
 import { type Context, type Hono, type Next } from "hono";
 import { checkBearer } from "./auth.ts";
 import { AmbiguousDeviceError, type DeviceSurface, UnknownDeviceError } from "./device-surface.ts";
+import { LOOMR_PREFIX, type LoomrHandler, serveOwnerRequest } from "./loomr/http.ts";
 import type { McpSurface } from "./mcp-surface.ts";
 import type { RevokeReply } from "./mesh/command-replies.ts";
 import { LocalOnlyError } from "./mesh/local-only.ts";
@@ -76,6 +77,7 @@ export function machineInviteOf(
 
 export interface OwnerRoutes {
   readonly token: string;
+  readonly loomr?: LoomrHandler | undefined;
   readonly pair?: PairRoute | undefined;
   readonly meshJoin?: MeshJoinRoute | undefined;
   readonly meshRevoke?: MeshRevokeRoute | undefined;
@@ -116,8 +118,20 @@ function parseTelemetryUpdate(body: unknown): HostTelemetryUpdate | { readonly e
  */
 export function mountOwnerRoutes(
   app: Hono,
-  { token, pair, meshJoin, meshRevoke, devices, mcpSurface, telemetrySurface }: OwnerRoutes,
+  { token, loomr, pair, meshJoin, meshRevoke, devices, mcpSurface, telemetrySurface }: OwnerRoutes,
 ): void {
+  if (loomr !== undefined) {
+    const serveLoomr = async (c: Context) => {
+      const response = await serveOwnerRequest(c.req.raw, token, loomr);
+      if (response.headers.get("content-type") === "text/event-stream") {
+        const server: Pick<Bun.Server<unknown>, "timeout"> | undefined = c.env;
+        server?.timeout(c.req.raw, 0);
+      }
+      return response;
+    };
+    app.all(LOOMR_PREFIX, serveLoomr);
+    app.all(`${LOOMR_PREFIX}/*`, serveLoomr);
+  }
   if ([pair, meshJoin, meshRevoke, devices, mcpSurface, telemetrySurface].every((route) => route === undefined)) return;
   const pairGate = async (c: Context, next: Next) => {
     if (!checkBearer(c.req.header("authorization"), token)) return c.text("missing or wrong doriface token", 401);

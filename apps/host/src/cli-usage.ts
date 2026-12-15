@@ -1,7 +1,10 @@
 import { DEFAULT_RELAY_URL } from "@doriface/crypto";
+import { LOOMR_RPC_USAGE } from "./loomr/rpc.ts";
 
 /** `doriface-host --help`: the serve options and every subcommand's one-line form. */
 export const USAGE = `usage: doriface-host [options]
+       doriface-host loomr <...args>   (run a Loomr CLI command, see loomr --help)
+       ${LOOMR_RPC_USAGE}   (read a JSON request from stdin and write a JSON response)
        doriface-host pair [options]
        doriface-host devices list|revoke <id>
        doriface-host mcp on|off|status [--state-dir <dir>]

@@ -2,6 +2,8 @@
 import { PRIVATE_STATE_REFUSED_EXIT_CODE } from "./state/private-state-refused.ts";
 import { PrivateStateRefused } from "./state/private-state-refused.ts";
 import { parseArgs } from "node:util";
+import { main as loomrMain } from "../../../vendor/loomr/cli/feed.js";
+import { LOOMR_RPC_USAGE, loomrRpc } from "./loomr/rpc.ts";
 import { assertValidToken, generateToken } from "./auth.ts";
 import {
   advertiseUrlsFromEnv,
@@ -69,6 +71,12 @@ async function main(args: readonly string[]): Promise<void> {
   }
   // The commands that answer an exit code and leave nothing running.
   const coded: Readonly<Record<string, (args: readonly string[]) => Promise<number>>> = {
+    loomr: (given) => {
+      const file = process.env["LOOMR_FILE"];
+      if (!file || process.env["FEED_FILE"]) return loomrMain(given);
+      return loomrMain(given, { env: { ...process.env, FEED_FILE: file } });
+    },
+    "loomr-rpc": loomrRpc,
     devices: (given) => devicesCommand(given, out),
     mcp: (given) => mcpCommand(given, out),
     mesh: (given) => meshCommand(given, out),
@@ -281,6 +289,7 @@ main(Bun.argv.slice(2)).catch((error: unknown) => {
     process.exit(PRIVATE_STATE_REFUSED_EXIT_CODE);
   }
   const usages: Readonly<Record<string, string>> = {
+    "loomr-rpc": LOOMR_RPC_USAGE,
     pair: PAIR_USAGE,
     devices: DEVICES_USAGE,
     mcp: MCP_USAGE,

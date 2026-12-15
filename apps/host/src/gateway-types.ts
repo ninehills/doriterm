@@ -9,7 +9,7 @@ import type { LiveSessions } from "./e2ee/sessions.ts";
 import type { SpeculativeHello } from "./e2ee/speculative-hello.ts";
 import type { Link } from "./link.ts";
 import type { McpSurface } from "./mcp-surface.ts";
-import type { MeshJoinRoute, MeshRevokeRoute, PairRoute } from "./owner-routes.ts";
+import type { MeshJoinRoute, MeshRevokeRoute, OwnerRoutes, PairRoute } from "./owner-routes.ts";
 import type { PushLink } from "./push/push-stream.ts";
 import type { RunTokens } from "./resume/run-tokens.ts";
 import type { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
@@ -23,6 +23,7 @@ export interface OpenPipeOptions {
 
 export interface GatewayOptions {
   readonly token: string;
+  readonly loomr?: OwnerRoutes["loomr"];
   readonly hostVersion: string;
   readonly hcVersion: string;
   readonly openPipe: (options?: OpenPipeOptions) => ChildLink;

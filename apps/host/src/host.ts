@@ -16,7 +16,8 @@ import { retireLock } from "./host-lock.ts";
 import { type Host, HOST_VERSION, type HostOptions } from "./host-types.ts";
 import { listenError, StartupError } from "./startup-error.ts";
 import { type StartedPart, stopStarted } from "./stop-started.ts";
-import { assertListenAllowed, formatHost, type ListenAddress } from "./listen.ts";
+import { assertListenAllowed, formatHost, isLoopbackHost, type ListenAddress } from "./listen.ts";
+import { startLoomr } from "./loomr/service.ts";
 import { type GossipEndpoint, sameEndpoints } from "./mesh/endpoints-gossip.ts";
 import { HostUplink } from "./relay/host-uplink.ts";
 import { openRelayPasses } from "./relay/relay-passes.ts";
@@ -174,7 +175,10 @@ async function serve(
   const skill = (await import("./commands/skill.ts")).BUNDLED_SKILL.files;
   const meshJoined = writers.startIfInMesh;
   const surfaces = ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLines, skill, meshJoined, telemetry });
+  const loomr = await startLoomr(options);
+  started("loomr", loomr.stop);
   const gateway = createGateway({
+    loomr: isLoopbackHost(hostname) ? loomr.handle : undefined,
     e2ee,
     speculative,
     push: push?.serve,
@@ -345,7 +349,7 @@ async function serve(
         .then(() => watches.stop())
         .then(() => writers.stopOthers())
         .then(() => pushStopped)
-        .then(() => Promise.all([server.stop(true), lanServer?.stop(true)]))
+        .then(() => Promise.all([server.stop(true), lanServer?.stop(true), loomr.stop()]))
         .then(() => retireLock(stateDir, options.log));
       return stopping;
     },

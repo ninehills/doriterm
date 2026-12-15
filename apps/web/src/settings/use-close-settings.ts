@@ -11,7 +11,7 @@ const LAYERS =
   '[role="dialog"]:not([data-settings-dialog], [data-settings-sheet]), [role="alertdialog"], [role="menu"], [role="listbox"], [data-captures-keys]';
 const TEXT_INPUTS: ReadonlySet<string> = new Set(["text", "search", "url", "email", "number", "password", "tel"]);
 
-const layerOpen = (): boolean => document.querySelector(LAYERS) !== null;
+const layerOpen = (): boolean => document.querySelector(`:is(${LAYERS}):not([hidden] *)`) !== null;
 
 /**
  * Whether a focused text field takes this Escape instead of Settings: a search with text clears itself (the browser's

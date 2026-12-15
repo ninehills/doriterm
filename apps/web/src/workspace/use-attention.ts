@@ -13,9 +13,13 @@ export function useAttention(
   terminals: readonly Session[],
   layout: Pick<Layout, "active" | "zoomed" | "seen" | "remember">,
   open: string | null,
+  visible: boolean,
 ): readonly Session[] {
   const { active, zoomed, seen, remember } = layout;
-  const inView = useMemo(() => (open === null ? panesInView(active, zoomed) : [open]), [open, active, zoomed]);
+  const inView = useMemo(() => {
+    if (!visible) return [];
+    return open === null ? panesInView(active, zoomed) : [open];
+  }, [visible, open, active, zoomed]);
   const watched = useMemo(() => marksInView(terminals, inView), [terminals, inView]);
   useEffect(() => remember(watched), [remember, watched]);
   return useMemo(() => withAttention(terminals, { ...seen, ...watched }), [terminals, seen, watched]);

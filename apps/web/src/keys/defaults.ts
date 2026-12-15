@@ -56,6 +56,8 @@ const MAC: readonly [string, string][] = [
   ["super+shift+r", "tab.rename"],
   ["shift+f2", "space.rename"],
   ["super+shift+p", "app.palette"],
+  ["super+k", "app.open_palette"],
+  ["super+alt+shift+l", "app.toggle_mode"],
   ["super+,", "app.settings"],
   ["super+/", "app.help"],
   ["super+shift+/", "app.help"],
@@ -69,7 +71,7 @@ const MAC: readonly [string, string][] = [
   // Ctrl+V stays the browser's paste, which already sends an image as a file (herdr-app-parity.ts).
   ["ctrl+v", "terminal.paste_image"],
   ["super+a", "terminal.select_all"],
-  ["super+k", "terminal.clear"],
+  ["super+shift+k", "terminal.clear"],
   ["super+f", "terminal.search"],
   ["super+home", "terminal.scroll:top"],
   ["super+end", "terminal.scroll:bottom"],
@@ -145,6 +147,7 @@ const OTHER: readonly [string, string][] = [
   ["ctrl+shift+r", "tab.rename"],
   ["shift+f2", "space.rename"],
   ["ctrl+shift+p", "app.palette"],
+  ["ctrl+alt+shift+l", "app.toggle_mode"],
   ["ctrl+,", "app.settings"],
   // herdr-app's Ctrl+? (Ctrl+Shift+/). Some terminals send DEL for it, which Backspace already sends, so no program
   // loses a key it needs.

@@ -23,7 +23,7 @@ export interface Appearance {
 }
 
 export const DEFAULT_APPEARANCE: Appearance = {
-  mode: "dark",
+  mode: "light",
   dark: "nord",
   light: "nord-light",
   terminal: "dark",
@@ -82,10 +82,12 @@ export function parseAppearance(stored: unknown): Appearance {
   return pinned.theme.light ? { ...base, mode: "light", light: legacy } : { ...base, mode: "dark", dark: legacy };
 }
 
-/** The theme id on screen: the pinned kind's pick, or the system's when the mode is "system". */
+export function isDark(appearance: Appearance, systemDark: boolean): boolean {
+  return appearance.mode === "dark" || (appearance.mode === "system" && systemDark);
+}
+
 export function activeThemeId(appearance: Appearance, systemDark: boolean): string {
-  const dark = appearance.mode === "dark" || (appearance.mode === "system" && systemDark);
-  return dark ? appearance.dark : appearance.light;
+  return isDark(appearance, systemDark) ? appearance.dark : appearance.light;
 }
 
 /** The theme id the terminals draw with: the dark pick when they stay dark, else the app's. */

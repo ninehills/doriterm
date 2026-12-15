@@ -1,6 +1,7 @@
 import { Button, useT } from "@doriface/ui";
 import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
+import { PhoneModeBar } from "../loomr/loomr-mode-switch.tsx";
 
 /**
  * A pushed phone screen's nav bar, one grammar everywhere under a space (audit F4): Back labelled with the screen it
@@ -21,8 +22,9 @@ export function PhoneNavBar(props: {
       data-titlebar
       data-phone-top
       data-slot="phone-nav-bar"
-      className="grid min-h-[calc(3rem+var(--safe-top))] shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)] items-center gap-1 border-b border-border bg-sidebar pt-(--safe-top) pr-1 pl-[var(--titlebar-inset-start,0.25rem)]"
+      className="grid min-h-[calc(3rem+var(--safe-top))] shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)] items-center gap-1 border-b border-border bg-sidebar pt-(--safe-top) pr-2.5 pl-[var(--titlebar-inset-start,0.25rem)]"
     >
+      <PhoneModeBar />
       <Button
         variant="ghost"
         aria-label={props.backTo === "" ? t("Back") : t("Back to {name}", { name: props.backTo })}

@@ -13,6 +13,7 @@ import { readoutText, usePinchReadout } from "../terminal/pinch-readout.ts";
 import { PhoneTerminalLine } from "./phone-terminal-line.tsx";
 import { RouteChip } from "./route-chip.tsx";
 import { agentKind, agentShort } from "./agent-kind.ts";
+import { PhoneModeBar } from "../loomr/loomr-mode-switch.tsx";
 
 /** What the route chip takes beside the title: its own width and the row's gap. */
 const ROUTE_CHIP_ROOM_PX = 48;
@@ -92,8 +93,9 @@ export function PhoneHeader({
     <header
       data-titlebar
       data-phone-top
-      className="group/header flex min-h-[calc(3.75rem+var(--safe-top))] shrink-0 items-center gap-1 border-b border-border bg-chrome pt-[calc(var(--safe-top)+0.25rem)] pr-1.5 pb-2 pl-[var(--titlebar-inset-start,0.375rem)]"
+      className="group/header flex shrink-0 flex-wrap items-center gap-1 border-b border-border bg-chrome pt-(--safe-top) pr-2.5 pb-2 pl-[var(--titlebar-inset-start,0.375rem)]"
     >
+      <PhoneModeBar />
       <Button
         variant="ghost"
         aria-label={

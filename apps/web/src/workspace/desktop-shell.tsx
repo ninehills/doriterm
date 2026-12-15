@@ -61,6 +61,7 @@ import type { TerminalEnd } from "../terminal/terminal-end.ts";
 import { SpaceDragProvider } from "./space-drop.tsx";
 import { TerminalDragProvider } from "./terminal-drag.tsx";
 import { WorkspaceTabBar } from "./workspace-tab-bar.tsx";
+import { ModeControls } from "../loomr/loomr-mode-switch.tsx";
 
 /** The tab whose button has keyboard focus, which Move tab left/right moves instead of the active one. */
 const focusedTab = (): string | null =>
@@ -561,6 +562,7 @@ export function DesktopShell(props: DesktopShellProps) {
                   {split}
                   {sessionControls === null ? null : divider}
                   {sessionControls}
+                  <ModeControls />
                 </>
               }
             />

@@ -3,6 +3,7 @@ import { IconButton, useT } from "@doriface/ui";
 import { Search } from "lucide-react";
 import type { ReactNode } from "react";
 import { PhoneFilesScreen } from "../files/phone-files-screen.tsx";
+import { PhoneModeBar } from "../loomr/loomr-mode-switch.tsx";
 import { fileName } from "../viewer/viewer-kind.ts";
 import type { ListedSpace, Session } from "./model.ts";
 import { TabPanel } from "./phone-bottom-bar.tsx";
@@ -135,6 +136,11 @@ function SpaceScreenNav(props: {
       onBack={props.onBack}
       title={space.name}
       subtitle={line}
+      modeBar={
+        <div className="pr-2.5 pl-[var(--titlebar-inset-start,1rem)]">
+          <PhoneModeBar />
+        </div>
+      }
       actions={
         <>
           {props.tab === "files" ? (

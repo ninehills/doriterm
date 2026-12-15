@@ -72,6 +72,8 @@ export const ACTIONS: readonly ActionDef[] = [
   // No default chord (#194): any free one would collide with a terminal program; it is bound in Settings > Keybindings.
   app("voice.dictate", "Dictate"),
   app("app.palette", "Command palette", "toggle_command_palette"),
+  app("app.open_palette", "Open command palette"),
+  app("app.toggle_mode", "Switch between Terminal and Loomr"),
   app("app.settings", "Open settings", "open_config"),
   app("app.help", "Keyboard shortcuts"),
   // No default chord: herdr-app has no Devices hub, and every free chord is a terminal program's (#3091).

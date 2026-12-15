@@ -26,6 +26,7 @@ export interface SpaceNavProps {
   readonly subtitle: string;
   /** The nav bar's trailing controls (+ and ⋯). */
   readonly actions?: ReactNode;
+  readonly modeBar?: ReactNode;
   readonly tab: SpaceTab;
   readonly onTab: (tab: SpaceTab) => void;
   /** Whether the space's Changes can be shown (its machine keeps an inspector); without it the segment has two choices. */
@@ -71,7 +72,8 @@ export function SpaceNav(props: SpaceNavProps) {
       data-slot="space-nav"
       className="flex shrink-0 flex-col gap-1 border-b border-border bg-sidebar pt-(--safe-top) pb-3"
     >
-      <div className="flex min-h-13 items-center gap-1 pt-2 pr-4 pl-[var(--titlebar-inset-start,0.25rem)]">
+      {props.modeBar}
+      <div className="flex min-h-11 items-center gap-1 pr-4 pl-[var(--titlebar-inset-start,0.25rem)]">
         <Button
           variant="ghost"
           aria-label={t("Back to {name}", { name: back })}

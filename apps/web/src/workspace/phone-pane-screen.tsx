@@ -12,6 +12,7 @@ import { holdTyping } from "./pending-typing.ts";
 import type { Layout } from "./use-layout.ts";
 import { PushedScreen } from "./pushed-screen.tsx";
 import { PhoneNavBar } from "./phone-nav-bar.tsx";
+import { PhoneModeBar } from "../loomr/loomr-mode-switch.tsx";
 
 const PhoneDevicesScreen = lazy(() =>
   import("../devices/phone-devices-screen.tsx").then((module) => ({ default: module.PhoneDevicesScreen })),
@@ -44,7 +45,12 @@ export function PhonePaneFrame(props: {
       className={props.embedded ? "flex min-h-0 flex-1 flex-col bg-card" : "flex min-h-0 flex-1 flex-col"}
     >
       {props.backTo === null ? (
-        <header className="flex min-h-(--control) shrink-0 items-center gap-1 border-b border-border px-2 pt-[max(0.5rem,var(--safe-top))] pb-1">
+        <header
+          data-titlebar
+          data-phone-top
+          className="flex min-h-(--control) shrink-0 flex-wrap items-center gap-1 border-b border-border px-2.5 pt-(--safe-top) pb-1"
+        >
+          <PhoneModeBar />
           <span aria-hidden className="w-2" />
           {props.icon}
           <h1 title={props.title} className="min-w-0 flex-1 truncate text-base font-semibold text-foreground">

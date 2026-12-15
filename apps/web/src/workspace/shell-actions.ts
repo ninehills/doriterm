@@ -2,6 +2,8 @@ import { t } from "@doriface/ui";
 
 export type Shell = "desktop" | "phone";
 
+export const WORKSPACE_ACTIONS: readonly ShellAction[] = [{ id: "app.toggle_mode" }];
+
 /** An app action the palette lists; `unavailable` says why it cannot run right now. */
 export interface ShellAction {
   readonly id: string;

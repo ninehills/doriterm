@@ -26,7 +26,7 @@ interface Still {
  */
 const overlayOpen = (): boolean =>
   document.querySelector(
-    '[role="dialog"], [role="menu"], [role="listbox"], [data-slot="popover"], [data-pane-dragging]',
+    ':is([role="dialog"], [role="menu"], [role="listbox"], [data-slot="popover"], [data-pane-dragging]):not([hidden] *)',
   ) !== null;
 
 /**

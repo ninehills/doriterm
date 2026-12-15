@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { PhoneModeBar } from "../loomr/loomr-mode-switch.tsx";
 
 /**
  * The header every root tab of the phone shares (Agents, Spaces, Devices): the section's large title on the leading
@@ -9,10 +10,13 @@ export function PhoneRootHeader({ title, children }: { readonly title: string; r
     <header
       data-titlebar
       data-phone-top
-      className="flex h-[calc(3.75rem+var(--safe-top))] shrink-0 items-center gap-2 bg-sidebar pt-(--safe-top) pr-4 pl-[var(--titlebar-inset-start,1rem)]"
+      className="shrink-0 bg-sidebar pt-(--safe-top) pr-2.5 pl-[var(--titlebar-inset-start,1rem)]"
     >
-      <h1 className="flex-1 text-2xl font-bold tracking-tight text-foreground">{title}</h1>
-      {children}
+      <PhoneModeBar />
+      <div className="flex h-14 items-center gap-2 pr-1.5">
+        <h1 className="min-w-0 flex-1 truncate text-2xl font-bold tracking-tight text-foreground">{title}</h1>
+        {children}
+      </div>
     </header>
   );
 }

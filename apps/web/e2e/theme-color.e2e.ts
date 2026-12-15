@@ -47,26 +47,21 @@ test("the browser chrome colour follows the scheme both ways and a live switch i
   await expect.poll(async () => (await colours(page)).meta).toBe(day);
 });
 
-test("the manifest's title-bar and splash colours come from the dark default (#1403, #3121)", async ({ request }) => {
+test("the manifest's title-bar and splash colours come from the light default", async ({ request }) => {
   const manifest: unknown = await (await request.get("/manifest.webmanifest")).json();
   const field = (name: string): unknown =>
     typeof manifest === "object" && manifest !== null ? Reflect.get(manifest, name) : null;
-  // Nord's chrome and background: a fresh install opens dark, so its splash and title bar are Nord before React.
-  const nord = resolveTheme(BUILTIN_PALETTES.nord).roles;
+  const nord = resolveTheme(BUILTIN_PALETTES["nord-light"]).roles;
   expect({ theme: field("theme_color"), background: field("background_color") }).toEqual({
     theme: nord.chrome,
     background: nord.background,
   });
 });
 
-test("a first launch paints the dark Nord chrome before any script runs (#1403, #3121)", async ({
-  browser,
-  baseURL,
-}) => {
-  // A light device: the default must still be dark, and the static meta is what a fresh install shows first.
+test("a first launch paints Nord Light chrome before any script runs", async ({ browser, baseURL }) => {
   const context = await browser.newContext({
     javaScriptEnabled: false,
-    colorScheme: "light",
+    colorScheme: "dark",
     ...(baseURL === undefined ? {} : { baseURL }),
   });
   try {
@@ -77,7 +72,7 @@ test("a first launch paints the dark Nord chrome before any script runs (#1403, 
       .evaluateAll((tags) =>
         tags.map((tag) => ({ content: tag.getAttribute("content"), media: tag.getAttribute("media") })),
       );
-    const nord = resolveTheme(BUILTIN_PALETTES.nord).roles;
+    const nord = resolveTheme(BUILTIN_PALETTES["nord-light"]).roles;
     expect(metas).toEqual([{ content: nord.chrome, media: null }]);
   } finally {
     await context.close();

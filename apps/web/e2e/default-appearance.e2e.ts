@@ -1,14 +1,11 @@
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 
-// A light device: the default must still be dark, so the device's own preference cannot be what makes it dark.
-test.use({ serviceWorkers: "block", colorScheme: "light" });
+test.use({ serviceWorkers: "block", colorScheme: "dark" });
 
 for (const viewport of [{ name: "desktop", width: 1280, height: 720 }] as const) {
-  test(`a first visit on a light ${viewport.name} opens in the dark Night theme with a monospace terminal`, async ({
-    page,
-  }) => {
+  test(`a first visit on a dark ${viewport.name} opens in Nord Light with a monospace terminal`, async ({ page }) => {
     await page.goto("/");
-    await expect.poll(() => page.evaluate(() => document.documentElement.style.colorScheme)).toBe("dark");
+    await expect.poll(() => page.evaluate(() => document.documentElement.style.colorScheme)).toBe("light");
     await openNewTerminal(page);
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     const terminal = page.locator('[data-focused="true"] [data-terminal]');

@@ -12,6 +12,7 @@ import { usePaneTails } from "./use-pane-tails.ts";
 import { QuietBusy } from "../terminal/quiet-busy.tsx";
 import { TerminalsLoadError } from "./terminals-load-error.tsx";
 import { ConnectionLine } from "./reconnect-status.tsx";
+import { PhoneModeBar } from "../loomr/loomr-mode-switch.tsx";
 import { useSpaceClosing } from "./space-close-context.ts";
 import { PushedScreen } from "./pushed-screen.tsx";
 import { useNow } from "./use-now.ts";
@@ -184,8 +185,9 @@ function SpaceFrame(props: {
       <header
         data-titlebar
         data-phone-top
-        className="flex min-h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-2 border-b border-border bg-sidebar pt-(--safe-top) pr-4 pl-[var(--titlebar-inset-start,0.375rem)]"
+        className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-sidebar pt-(--safe-top) pr-2.5 pl-[var(--titlebar-inset-start,0.375rem)]"
       >
+        <PhoneModeBar />
         <Button
           variant="ghost"
           aria-label={t(FROM_BACK[props.from])}

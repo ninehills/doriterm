@@ -32,7 +32,7 @@ describe("parseAppearance", () => {
     [{ theme: "system" }, { mode: "system", dark: "nord", light: "nord-light" }],
     [{ theme: "graphite" }, { mode: "dark", dark: "graphite", light: "nord-light" }],
     [{ theme: "paper" }, { mode: "light", dark: "nord", light: "paper" }],
-    [{ theme: "gone" }, { mode: "dark", dark: "nord", light: "nord-light" }],
+    [{ theme: "gone" }, { mode: "light", dark: "nord", light: "nord-light" }],
   ] as const)("the one-theme form %j becomes a mode and a pick", (stored, expected) => {
     expect(parseAppearance({ ...stored, custom: [] })).toEqual({
       ...expected,
@@ -77,11 +77,10 @@ describe("parseAppearance", () => {
     expect(parseAppearance("night")).toEqual(DEFAULT_APPEARANCE);
   });
 
-  test("a fresh profile opens in Nord, even on a light device (#1403, #3121)", () => {
-    expect(DEFAULT_APPEARANCE.mode).toBe("dark");
-    // The default is a setting value, not a rule: a light device does not move it, and Light stays one pick away.
-    expect(activeThemeId(DEFAULT_APPEARANCE, false)).toBe("nord");
-    expect(activeThemeId({ ...DEFAULT_APPEARANCE, mode: "light" }, true)).toBe("nord-light");
+  test("a fresh profile opens in Nord Light, even on a dark device", () => {
+    expect(DEFAULT_APPEARANCE.mode).toBe("light");
+    expect(activeThemeId(DEFAULT_APPEARANCE, true)).toBe("nord-light");
+    expect(activeThemeId({ ...DEFAULT_APPEARANCE, mode: "dark" }, false)).toBe("nord");
   });
 
   test("nothing stored gives Nord picks with the terminal kept dark (#3121)", () => {

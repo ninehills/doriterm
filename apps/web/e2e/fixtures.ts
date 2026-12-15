@@ -98,8 +98,7 @@ export const test = base.extend<
 export { expect } from "@playwright/test";
 
 /**
- * Makes the appearance follow the device, as a person who picked System has it; the default is dark. It writes only
- * when nothing is stored, so a pick made later in the test survives a reload.
+ * Makes the appearance follow the device when nothing is stored, so a pick made later in the test survives a reload.
  */
 export async function followSystemAppearance(page: Page): Promise<void> {
   await page.addInitScript(() => {

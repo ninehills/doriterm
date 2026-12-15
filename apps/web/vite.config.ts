@@ -7,8 +7,7 @@ import { VitePWA, type ManifestOptions } from "vite-plugin-pwa";
 import { BUILTIN_PALETTES, resolveTheme } from "../../packages/ui/src/theme/index.ts";
 import { CODE_CHUNKS, isCodeChunk } from "./src/pwa/code-chunks.ts";
 
-/** The theme a fresh install opens in (DEFAULT_APPEARANCE: dark mode, the Nord pick, #3121). */
-const launchTheme = resolveTheme(BUILTIN_PALETTES.nord);
+const launchTheme = resolveTheme(BUILTIN_PALETTES["nord-light"]);
 
 /**
  * The version this build is (#1556): DORIFACE_BUILD_VERSION when a build is given one (release.yml's desktop job sets
@@ -35,8 +34,6 @@ const manifest: Partial<ManifestOptions> & { readonly version: string } = {
   display: "standalone",
   start_url: "/",
   scope: "/",
-  // The dark default (DEFAULT_APPEARANCE in src/appearance/stored.ts), matching the Night meta a first launch starts
-  // with; a person who picks Light keeps it once the app loads (#1403).
   background_color: launchTheme.roles.background,
   theme_color: launchTheme.roles.chrome,
   icons: [
@@ -50,10 +47,6 @@ const manifest: Partial<ManifestOptions> & { readonly version: string } = {
   version: buildVersion,
 };
 
-/**
- * The browser's title/status bar colour at first launch. A fresh install opens in the dark Nord theme, so the meta the
- * page starts with is Nord's too; applyAppearance() re-points it to whatever theme is in view once the app runs (#1403).
- */
 const themeColor = {
   name: "doriface-theme-color",
   transformIndexHtml: () => [
@@ -122,7 +115,12 @@ export default defineConfig({
     sourcemap: process.env["DORITERM_SENTRY_SOURCEMAPS"] === "1" ? "hidden" : false,
     rolldownOptions: {
       output: {
-        chunkFileNames: (chunk) => (isCodeChunk(chunk) ? `${CODE_CHUNKS}/[name]-[hash].js` : "assets/[name]-[hash].js"),
+        chunkFileNames: (chunk) => {
+          const id = chunk.facadeModuleId;
+          if (id?.includes("/vendor/loomr/web/dist/embed.") || id?.endsWith("/loomr/loomr-shell.tsx"))
+            return `${CODE_CHUNKS}/loomr/[name]-[hash].js`;
+          return isCodeChunk(chunk) ? `${CODE_CHUNKS}/[name]-[hash].js` : "assets/[name]-[hash].js";
+        },
       },
     },
   },

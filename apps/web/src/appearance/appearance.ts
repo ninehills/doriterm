@@ -1,7 +1,14 @@
 import { applyMotionTokens, REDUCED_MOTION_QUERY, STYLE_TOKENS, themeVariables } from "@doriface/ui";
 import { useSyncExternalStore } from "react";
 import { themeChoices } from "./choices.ts";
-import { activePaletteKey, activeThemeId, parseAppearance, terminalThemeId, type Appearance } from "./stored.ts";
+import {
+  activePaletteKey,
+  activeThemeId,
+  isDark,
+  parseAppearance,
+  terminalThemeId,
+  type Appearance,
+} from "./stored.ts";
 import { guardedLocalStorage } from "../storage/guarded.ts";
 import { effectiveMotion, motionVariables } from "./motion-style.ts";
 
@@ -46,7 +53,9 @@ export function applyAppearance(
   applyMotionTokens(STYLE_TOKENS[motion]);
   root.style.removeProperty("color-scheme");
   const choices = themeChoices(appearance.custom);
-  const choice = choices.get(activeThemeId(appearance, dark));
+  const id = activeThemeId(appearance, dark);
+  root.dataset["theme"] = id;
+  const choice = choices.get(id);
   if (choice === undefined) return;
   for (const [name, value] of Object.entries(themeVariables(choice.theme))) root.style.setProperty(`--${name}`, value);
   root.style.setProperty("color-scheme", choice.theme.light ? "light" : "dark");
@@ -78,6 +87,23 @@ class AppearanceStore {
 }
 
 export const appearanceStore = new AppearanceStore();
+
+export const darkAppearance = (): boolean => isDark(appearanceStore.value, systemDark());
+
+export function toggleAppearance(): void {
+  appearanceStore.update({ mode: darkAppearance() ? "light" : "dark" });
+}
+
+export function subscribeAppearance(listener: (dark: boolean) => void): () => void {
+  const media = matchMedia(DARK_QUERY);
+  const sync = () => listener(darkAppearance());
+  const unsubscribe = appearanceStore.subscribe(sync);
+  media.addEventListener("change", sync);
+  return () => {
+    unsubscribe();
+    media.removeEventListener("change", sync);
+  };
+}
 
 /**
  * Applies the stored appearance now and again whenever the system switches between light and dark or turns Reduce

@@ -7,6 +7,7 @@
 @import "./code/code-theme.css";
 @import "./devices/devices-map.css";
 @source "../../../packages/ui/src";
+@source not "../../../vendor";
 
 :root {
   --term-font-family: var(--font-term);

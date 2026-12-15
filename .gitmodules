@@ -1,0 +1,3 @@
+[submodule "vendor/loomr"]
+	path = vendor/loomr
+	url = https://github.com/ninehills/loomr.git

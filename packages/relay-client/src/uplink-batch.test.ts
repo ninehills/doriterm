@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { LinkClosedError } from "./link.ts";
 import type { SessionLink } from "./session-link.ts";
 import { ed25519Signer, generateSigningKey } from "./signer.ts";
+import { systemWakeClock } from "./wake-watch.ts";
 import { Uplink, type UplinkOptions } from "./uplink.ts";
 import {
   CloseCode,
@@ -8,6 +10,8 @@ import {
   decodeMux,
   encodeBatch,
   encodeData,
+  encodeClose,
+  PONG,
   encodeOpen,
   MUX_HEADER_BYTES,
   muxHeader,
@@ -49,11 +53,13 @@ class ScriptedSocket extends EventTarget {
 interface Started {
   readonly uplink: Uplink;
   readonly socket: ScriptedSocket;
+  readonly redial: Promise<ScriptedSocket>;
   readonly sessions: SessionLink[];
 }
 
 async function start(options: Partial<UplinkOptions>): Promise<Started> {
   const sockets: ScriptedSocket[] = [];
+  const redial = Promise.withResolvers<ScriptedSocket>();
   const sessions: SessionLink[] = [];
   const answered = Promise.withResolvers<void>();
   const uplink = await Uplink.start({
@@ -63,6 +69,7 @@ async function start(options: Partial<UplinkOptions>): Promise<Started> {
     createSocket: (url) => {
       const socket = new ScriptedSocket(url);
       sockets.push(socket);
+      if (sockets.length === 2) redial.resolve(socket);
       return socket as unknown as WebSocket;
     },
     pingIntervalMs: 3_600_000,
@@ -77,7 +84,7 @@ async function start(options: Partial<UplinkOptions>): Promise<Started> {
   if (socket === undefined) throw new Error("the uplink dialed no socket");
   socket.relay(new Uint8Array(32));
   await answered.promise;
-  return { uplink, socket, sessions };
+  return { uplink, socket, sessions, redial: redial.promise };
 }
 
 async function sendOnFive({ socket, sessions }: Started): Promise<void> {
@@ -173,4 +180,124 @@ describe("uplink BATCH (contract v1.13)", () => {
     expect(started.socket.messages()).toEqual([encodeData(1, new Uint8Array([1]))]);
     expect(started.socket.closed?.code).toBe(CloseCode.Normal);
   });
+
+  // A batch holds a frame after its send() promised to carry it; a socket that stops being
+  // able to deliver before the flush must fail the send instead of losing it silently.
+  test("a socket entering CLOSING before the batch flush rejects the send instead of resolving", async () => {
+    const started = await start({ batch: true }); // windowMs 0: the flush is the push's microtask
+    started.socket.relay(encodeOpen(1));
+    const sent = started.sessions[0]?.send(new Uint8Array([1]));
+    started.socket.readyState = 2; // CLOSING: the flush will not reach the relay
+    await expect(sent).rejects.toBeInstanceOf(LinkClosedError);
+    expect(started.socket.messages()).toEqual([]);
+    started.uplink.stop();
+  });
+
+  test("a socket that closes before the batch flush rejects the queued send", async () => {
+    const started = await start({ batch: true });
+    started.socket.relay(encodeOpen(1));
+    const sent = started.sessions[0]?.send(new Uint8Array([1]));
+    started.socket.readyState = 3;
+    started.socket.dispatchEvent(new CloseEvent("close", { code: 1000, reason: "" }));
+    await expect(sent).rejects.toBeInstanceOf(LinkClosedError);
+    expect(started.socket.messages()).toEqual([]);
+    started.uplink.stop();
+  });
+
+  test("with batch off, a send resolves once the socket takes the frame and refuses once it cannot", async () => {
+    const started = await start({});
+    started.socket.relay(encodeOpen(1));
+    await started.sessions[0]?.send(new Uint8Array([1]));
+    expect(started.socket.messages()).toEqual([encodeData(1, new Uint8Array([1]))]);
+    started.socket.readyState = 3;
+    await expect(started.sessions[0]?.send(new Uint8Array([2]))).rejects.toBeInstanceOf(LinkClosedError);
+    started.uplink.stop();
+  });
+
+  test("stopping with a deferred batch window still sends the queued frame and resolves its send", async () => {
+    const started = await start({ batch: true, batchWindowMs: 10 });
+    started.socket.relay(encodeOpen(1));
+    const sent = started.sessions[0]?.send(new Uint8Array([1]));
+    started.uplink.stop();
+    await sent;
+    expect(started.socket.messages()).toEqual([encodeData(1, new Uint8Array([1]))]);
+    expect(started.socket.closed?.code).toBe(CloseCode.Normal);
+  });
+});
+
+// A stalled acceptor gets the client's first DATA but never answers. A real relay ends the pending
+// session after 10 s and keeps replying to uplink pings. Replay that sequence on a monotonic clock.
+async function stalledAcceptor() {
+  let now = 0;
+  const started = await start({ batch: true, wakeClock: { ...systemWakeClock, mono: () => now } });
+  const { socket } = started;
+  const timeout = (id: number, data = true, delay = 10_000, on = socket) => {
+    on.relay(encodeOpen(id));
+    if (data) on.relay(encodeData(id, new Uint8Array([1])));
+    now += delay;
+    on.dispatchEvent(new MessageEvent("message", { data: PONG }));
+    on.relay(encodeBatch([encodeClose(id, CloseCode.IdleTimeout)]));
+  };
+  return { ...started, timeout };
+}
+
+test("a responsive relay cannot keep a silent host connected through a minute of unanswered sessions (#4095)", async () => {
+  const { uplink, socket, timeout, redial } = await stalledAcceptor();
+  try {
+    for (let id = 1; id <= 6; id++) timeout(id);
+    expect(socket.closed).toBeUndefined();
+    timeout(7);
+    expect(socket.closed?.code).toBe(CloseCode.IdleTimeout);
+    const next = await redial;
+    expect(next.url).toBe(socket.url);
+    expect(next.closed).toBeUndefined();
+  } finally {
+    uplink.stop();
+  }
+});
+
+test("a host as silent on its next connection waits twice as long before it redials again (#4095)", async () => {
+  const { uplink, timeout, redial } = await stalledAcceptor();
+  try {
+    for (let id = 1; id <= 7; id++) timeout(id);
+    const next = await redial;
+    next.relay(new Uint8Array(32));
+    for (let id = 1; id <= 12; id++) timeout(id, true, 10_000, next);
+    expect(next.closed).toBeUndefined();
+    timeout(13, true, 10_000, next);
+    expect(next.closed?.code).toBe(CloseCode.IdleTimeout);
+  } finally {
+    uplink.stop();
+  }
+});
+
+test("empty opens, early closes and isolated timeouts do not prove a host is silent", async () => {
+  const { uplink, socket, timeout } = await stalledAcceptor();
+  try {
+    for (let id = 1; id <= 9; id++) timeout(id, false);
+    for (let id = 10; id <= 26; id++) timeout(id, true, 5000);
+    timeout(27);
+    timeout(28, true, 70_000);
+    expect(socket.closed).toBeUndefined();
+  } finally {
+    uplink.stop();
+  }
+});
+
+test("answering resets a run of timeouts and an active session survives new ones", async () => {
+  const { uplink, socket, sessions, timeout } = await stalledAcceptor();
+  try {
+    for (let id = 1; id <= 6; id++) timeout(id);
+    socket.relay(encodeOpen(7));
+    await sessions.at(-1)?.send(new Uint8Array([1]));
+    socket.relay(encodeClose(7, CloseCode.Normal));
+    for (let id = 8; id <= 12; id++) timeout(id);
+    expect(socket.closed).toBeUndefined();
+    socket.relay(encodeOpen(13));
+    await sessions.at(-1)?.send(new Uint8Array([1]));
+    for (let id = 14; id <= 22; id++) timeout(id);
+    expect(socket.closed).toBeUndefined();
+  } finally {
+    uplink.stop();
+  }
 });

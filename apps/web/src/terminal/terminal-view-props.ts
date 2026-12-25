@@ -42,8 +42,11 @@ export interface TerminalViewProps {
   readonly browsing?: boolean;
   /** The view's port for keys pressed outside it (the phone's keys bar); null once it unmounts. */
   readonly onPort?: (port: TerminalPort | null) => void;
-  /** Every time the stream ends, with why; see TerminalEnd. */
-  readonly onEnd?: (address: string, end: TerminalEnd) => void;
+  /**
+   * Every time the stream ends, with why (see TerminalEnd) and whether the program had started: the person typed into
+   * this view, so it was up and taking input (#3844).
+   */
+  readonly onEnd?: (address: string, end: TerminalEnd, started: boolean) => void;
   /** The action of a view whose program had ended before it attached, which reports it `finished` (default Close tab). */
   readonly closeLabel?: string;
   /** Once the view shows that its program had ended before it attached: there is no terminal left to type into. */

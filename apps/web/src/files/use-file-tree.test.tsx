@@ -1,24 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { HcConnection } from "@doriface/client";
-import { act } from "react";
+import { act, createRef, startTransition, Suspense, use, useImperativeHandle } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { type FileTree, useFileTree } from "./use-file-tree.ts";
-
-interface Deferred<T> {
-  readonly promise: Promise<T>;
-  readonly resolve: (value: T) => void;
-  readonly reject: (error: unknown) => void;
-}
-
-function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 type ExecReply = { readonly code: number; readonly stdout: string; readonly stderr: string };
 
@@ -30,12 +14,12 @@ function fakeConnection() {
     readonly on: string | null;
     readonly path: string;
     readonly kind: "dir" | "marks";
-    readonly done: Deferred<ExecReply>;
+    readonly done: PromiseWithResolvers<ExecReply>;
   }[] = [];
 
   const connection = {
     call(_method: string, params: { readonly argv: readonly string[]; readonly on?: string }) {
-      const done = deferred<ExecReply>();
+      const done = Promise.withResolvers<ExecReply>();
       const script = params.argv[2] ?? "";
       const path = params.argv[4] ?? "";
       const kind = script.includes("rev-parse") ? ("marks" as const) : ("dir" as const);
@@ -181,4 +165,73 @@ describe("useFileTree lifecycle seam (#3421)", () => {
     });
     expect(latest).toBe(snapshotBeforeUnmount);
   });
+});
+
+test("refresh while a switch suspends reads only the folders open in the visible tree", async () => {
+  const { connection, pending } = fakeConnection();
+  const block = Promise.withResolvers<void>();
+  const visible = createRef<FileTree>();
+
+  function Tree({ next }: { readonly next: boolean }) {
+    const tree = useFileTree(connection, next ? "/second" : "/first", null, next ? ["hidden"] : ["open"]);
+    useImperativeHandle(visible, () => tree, [tree]);
+    if (next) use(block.promise);
+    return null;
+  }
+
+  await act(() =>
+    root.render(
+      <Suspense fallback={null}>
+        <Tree next={false} />
+      </Suspense>,
+    ),
+  );
+  await act(() =>
+    startTransition(() =>
+      root.render(
+        <Suspense fallback={null}>
+          <Tree next />
+        </Suspense>,
+      ),
+    ),
+  );
+  const before = pending.length;
+  visible.current?.refresh();
+  const folders = pending
+    .slice(before)
+    .filter((call) => call.kind === "dir")
+    .map((call) => call.path);
+  expect(folders).toEqual(["/first", "/first/open"]);
+});
+
+test("a refresh that answers after a later one changes neither the folder nor the marks", async () => {
+  const { connection, pending } = fakeConnection();
+  const shown = createRef<FileTree>();
+
+  function Tree() {
+    const tree = useFileTree(connection, "/work", null);
+    useImperativeHandle(shown, () => tree, [tree]);
+    return null;
+  }
+  const answer = (from: number, name: string, code = 0) =>
+    act(async () => {
+      for (const { kind, done } of pending.slice(from, from + 2)) {
+        const stdout = kind === "dir" ? `f\t${name}\0` : `/work\0 M ${name}\0`;
+        done.resolve({ code, stdout: encode(stdout), stderr: "" });
+      }
+    });
+
+  await act(async () => root.render(<Tree />));
+  await answer(0, "first.txt");
+  // The window is focused twice while the machine is slow to answer.
+  shown.current?.refresh();
+  shown.current?.refresh();
+  expect(pending).toHaveLength(6);
+  await answer(4, "newest.txt");
+  const newest = shown.current;
+  expect(newest?.state.folders.get("")).toMatchObject({ phase: "read", entries: [{ name: "newest.txt" }] });
+  await answer(2, "older.txt", 1);
+  expect(shown.current?.state.folders.get("")).toEqual(newest?.state.folders.get(""));
+  expect(shown.current?.marks).toEqual(newest?.marks ?? null);
+  expect(shown.current?.marks?.top).toBe("/work");
 });

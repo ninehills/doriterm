@@ -3,6 +3,28 @@
 @import "./terminal-fonts.css";
 
 @layer base {
+  /* Interpolate 60% of the way from round (1) to squircle (2). Leave discs,
+     pills and pseudo-element dots on their native circular arcs. */
+  :root {
+    --control-corner: superellipse(1.6);
+  }
+
+  /* A non-circular clip around a terminal forces Chromium to composite the
+     entire scrolling surface. Smooth the controls, not the panes they operate on. */
+  :where(
+    button,
+    input,
+    select,
+    textarea,
+    [role="button"],
+    [role="group"],
+    [role="menuitem"],
+    [role="radio"],
+    [data-slot="segment-highlight"]
+  ):not(.rounded-full) {
+    corner-shape: var(--control-corner);
+  }
+
   *,
   ::before,
   ::after {
@@ -29,6 +51,45 @@
     font-size: var(--type-base);
     line-height: 1.5;
     min-height: 100dvh;
+  }
+
+  /*
+   * Selection is opt-in (#3962). App chrome (buttons, tabs, titles, labels, rows, cards) never selects or highlights on
+   * a click, a drag or a long press, as in a native app; only content a person reads or copies does: fields, code and
+   * preformatted text wherever they appear, and any element marked `data-selectable` (the terminal, viewers, diffs,
+   * fingerprints, codes and commands to copy), with all it holds. `data-selectable="all"` selects a short token (a
+   * pairing code, a command) whole with one click. These rules are the only place selection is set: components mark
+   * content with the attribute, never with a select-* utility (selection.test.ts). `user-select` is not inherited, but
+   * `auto` under `none` resolves to `none`, so the root rule reaches every element that does not opt in. The terminal's
+   * own rules, generated per theme, still turn native selection off inside its rows under a coarse pointer, where it
+   * builds the selection itself (render-css.ts).
+   */
+  html {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  [data-selectable],
+  :is(pre, code):not([role="img"]),
+  input,
+  textarea,
+  [contenteditable]:not([contenteditable="false"]) {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+
+  [data-selectable="all"] {
+    -webkit-user-select: all;
+    user-select: all;
+  }
+
+  /* A control inside content (a code block's Copy button, a viewer's toolbar) is still chrome. */
+  :is(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], summary):not([data-selectable]) {
+    -webkit-user-select: none;
+    user-select: none;
   }
 
   ::selection {

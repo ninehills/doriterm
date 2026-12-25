@@ -4,7 +4,7 @@ import type { AgentPlaces } from "./agent-places.ts";
 import { isAgentSession } from "./agent-kind.ts";
 import { agentTree, foldRows, withShape } from "./agent-tree.ts";
 import { agentStatus } from "./attention.ts";
-import type { MachineEntry } from "./machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 import { type Session, toAgent } from "./model.ts";
 
 /** herdr-app's pin label: a pinned terminal carries it, so the pin lives in hc and follows the terminal everywhere. */
@@ -41,6 +41,8 @@ const STATUS_GROUPS = [
   { key: "done", title: "Done", tone: "text-status-done-text" },
   { key: "working", title: "Working", tone: "text-status-working-text" },
   { key: "idle", title: "Idle" },
+  // An agent that has sent no status report: neither at work nor waiting can be said for it (#3539).
+  { key: "unknown", title: "Unknown" },
   { key: "offline", title: "Offline" },
 ] as const;
 
@@ -225,15 +227,18 @@ export function assignColors(
 export interface MachineGroup {
   readonly machine: MachineEntry;
   readonly spaces: readonly Space[];
-  /** The header's count: the tabs of the spaces the group lists, so it is the sum of the counts on the rows under it. */
-  readonly tabs: number;
+  /**
+   * The header's count: the tabs of the spaces the group lists, so it is the sum of the counts on the rows under it;
+   * undefined until the machine's layout is read, so an unread machine never shows 0 (#3256).
+   */
+  readonly tabs: number | undefined;
 }
 
 /** The tabs of these spaces together: what a machine's header counts for the spaces listed under it (#2122). */
 export const tabsIn = (spaces: readonly Space[]): number => spaces.reduce((sum, space) => sum + space.tabs, 0);
 
 /**
- * Spaces under their machine, in the machines' own order (this one first, then as the person ordered them), once more
+ * Spaces under their machine, in the machines' own order (as the person ordered them, by name before that), once more
  * than one machine is known; with one machine there is nothing to group and this returns undefined. A machine counts
  * its spaces' tabs, never its terminals: a terminal in no tab yet and a split tab's other panes are in no row
  * under it, and an offline machine's rows still count the tabs last read from it.
@@ -241,11 +246,12 @@ export const tabsIn = (spaces: readonly Space[]): number => spaces.reduce((sum, 
 export function machineGroups(
   machines: readonly MachineEntry[],
   spaces: readonly Space[],
+  layoutRead: (machine: string | null) => boolean = () => true,
 ): readonly MachineGroup[] | undefined {
   if (machines.length < 2) return undefined;
   return machines.map((machine) => {
     const own = spaces.filter((space) => (space.machine ?? undefined) === (machine.local ? undefined : machine.name));
-    return { machine, spaces: own, tabs: tabsIn(own) };
+    return { machine, spaces: own, tabs: layoutRead(machine.local ? null : machine.name) ? tabsIn(own) : undefined };
   });
 }
 

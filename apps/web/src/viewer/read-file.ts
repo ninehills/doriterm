@@ -1,5 +1,12 @@
 import type { HcConnection } from "@doriface/client";
-import { FILE_REFUSALS, fileBytesArgv, parseFileBytes } from "@doriface/protocol";
+import {
+  containedBytesArgv,
+  FILE_REFUSALS,
+  fileBytesArgv,
+  OUTSIDE_ROOT_EXIT,
+  parseFileBytes,
+  type ReadRoot,
+} from "@doriface/protocol";
 import { t } from "@doriface/ui";
 import { formatSize } from "./viewer-kind.ts";
 
@@ -43,13 +50,28 @@ export async function isFile(connection: HcConnection, path: string, on: string 
 }
 
 /** A file's bytes on its machine (`on`; this core when null), or why it was not read. */
-export async function readFile(connection: FileConnection, path: string, on: string | null): Promise<FileRead> {
+export function readFile(connection: FileConnection, path: string, on: string | null): Promise<FileRead> {
+  return readBytes(connection, fileBytesArgv(path, 0, VIEW_LIMIT + 1), on);
+}
+
+/** A file's bytes as `readFile` reads them, refused when its physical path is outside `root` on its machine. */
+export function readContainedFile(
+  connection: FileConnection,
+  path: string,
+  on: string | null,
+  root: ReadRoot,
+): Promise<FileRead> {
+  return readBytes(connection, containedBytesArgv(root, path, 0, VIEW_LIMIT + 1), on);
+}
+
+async function readBytes(connection: FileConnection, argv: readonly string[], on: string | null): Promise<FileRead> {
   const reply = await connection.call("machine.exec", {
-    argv: [...fileBytesArgv(path, 0, VIEW_LIMIT + 1)],
+    argv: [...argv],
     ...(on === null ? {} : { on }),
     timeout: 60,
   });
   const code = reply.code ?? null;
+  if (code === OUTSIDE_ROOT_EXIT) return { kind: "refused", reason: "outside" };
   if (code !== 0) {
     const said = new TextDecoder().decode(decode(reply.stderr)).trim();
     const refusal = code === null ? undefined : FILE_REFUSALS[code];

@@ -1,9 +1,8 @@
 import type { HcConnection } from "@doriface/client";
-import { Button, Notice, SegmentedControl, Spinner, t, useT } from "@doriface/ui";
+import { Button, Notice, SegmentedControl, Spinner, useT } from "@doriface/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { hostLabel, WEB_ORIGINS } from "../config/origin.ts";
-import { useJoinOffer } from "./join-command.ts";
-import type { MachineEntry } from "./machines.ts";
+import { joinShown, type JoinOffer, type JoinSystem, useJoinOffer } from "./join-command.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 
 const STEPS = [
   { where: "On the machine to add, start a pairing. It prints a link and a code.", command: "doriface-host pair" },
@@ -18,16 +17,16 @@ const STEPS = [
 ] as const;
 
 const codeClass =
-  "block rounded-md border border-border bg-surface px-2.5 py-2 font-mono text-sm break-all whitespace-pre-wrap text-foreground select-all";
+  "block rounded-md border border-border bg-surface px-2.5 py-2 font-mono text-sm break-all whitespace-pre-wrap text-foreground";
 
 /** The first entry of `items` whose key was not there when watching started: the machine or member that just came. */
 function useArrival<T>(items: readonly T[] | undefined, key: (item: T) => string, watching: boolean): T | undefined {
   const known = useRef<ReadonlySet<string> | null>(null);
   const [arrived, setArrived] = useState<T | undefined>(undefined);
+  if (!watching && arrived !== undefined) setArrived(undefined);
   useEffect(() => {
     if (!watching) {
       known.current = null;
-      setArrived(undefined);
       return;
     }
     if (items === undefined) return;
@@ -40,31 +39,10 @@ function useArrival<T>(items: readonly T[] | undefined, key: (item: T) => string
 
 const coreOf = (machine: MachineEntry): string => machine.core;
 
-/** The system of the computer to add: the install line runs on macOS and Linux; Windows joins in the app (#3416). */
-export type JoinSystem = "unix" | "windows";
-
 const SYSTEMS = [
   { value: "unix", label: "macOS or Linux" },
   { value: "windows", label: "Windows" },
 ] as const;
-
-/** What the computer to add is handed: the install line, or on Windows the invite its Doriterm app opens. */
-export function joinShown(system: JoinSystem, offer: { readonly command: string; readonly link: string }) {
-  return system === "windows"
-    ? {
-        label: t("Join invite"),
-        text: offer.link,
-        where: t(
-          "On the Windows PC, install Doriterm from {host}, then open this invite there (or paste it into Connect a device) and choose Join this computer:",
-          { host: hostLabel(WEB_ORIGINS.getOrigin) },
-        ),
-      }
-    : {
-        label: t("Join command"),
-        text: offer.command,
-        where: t("On the machine to add, run this. It joins without asking:"),
-      };
-}
 
 /**
  * Shows the one-line command that installs doriface-host on another machine and joins this host's mesh, watches for
@@ -96,11 +74,7 @@ export function JoinCommandBlock({
   const shown = offer.phase === "ready" ? joinShown(system, offer) : null;
   return (
     <div className="flex flex-col gap-4">
-      {offer.phase === "asking" ? (
-        <p className="flex items-center gap-2 text-prose text-muted-foreground">
-          <Spinner /> {tr("Asking this host for a join command…")}
-        </p>
-      ) : shown !== null ? (
+      {shown !== null ? (
         <div className="flex flex-col gap-2">
           <SegmentedControl
             label={tr("The computer to add runs")}
@@ -112,7 +86,7 @@ export function JoinCommandBlock({
             }}
           />
           <p className="text-prose text-foreground">{shown.where}</p>
-          <code aria-label={shown.label} className={codeClass} title={shown.text}>
+          <code data-selectable="all" aria-label={shown.label} className={codeClass} title={shown.text}>
             <span className="line-clamp-2">{shown.text}</span>
           </code>
           <div className="flex items-center gap-3">
@@ -125,23 +99,9 @@ export function JoinCommandBlock({
             <Spinner /> {tr("Waiting for the machine to join…")}
           </p>
         </div>
-      ) : offer.phase === "joined" ? (
-        added === undefined ? (
-          <Notice title={tr("{name} joined this host's mesh", { name: offer.name })}>
-            {tr("Its terminals show here once its host connects.")}
-          </Notice>
-        ) : (
-          <Notice title={tr("Added {name}", { name: added.name })}>{tr("Its terminals show here.")}</Notice>
-        )
-      ) : offer.phase === "expired" ? (
-        <Notice tone="warning" title={tr("The command expired")}>
-          {tr("Close this dialog and open it again for a new one.")}
-        </Notice>
-      ) : offer.phase === "failed" ? (
-        <Notice tone="warning" title={tr("No join command")}>
-          {offer.reason}
-        </Notice>
-      ) : null}
+      ) : (
+        <JoinStatus offer={offer} added={added} />
+      )}
       <details className="text-sm">
         <summary className="cursor-pointer text-muted-foreground">{tr("Advanced: pair and add by hand")}</summary>
         <ol className="mt-3 flex flex-col gap-4">
@@ -153,11 +113,47 @@ export function JoinCommandBlock({
                 </span>
                 {tr(step.where)}
               </p>
-              <code className={codeClass}>{step.command}</code>
+              <code data-selectable="all" className={codeClass}>
+                {step.command}
+              </code>
             </li>
           ))}
         </ol>
       </details>
     </div>
   );
+}
+
+function JoinStatus({ offer, added }: { readonly offer: JoinOffer; readonly added: MachineEntry | undefined }) {
+  const tr = useT();
+  switch (offer.phase) {
+    case "asking":
+      return (
+        <p className="flex items-center gap-2 text-prose text-muted-foreground">
+          <Spinner /> {tr("Asking this host for a join command…")}
+        </p>
+      );
+    case "joined":
+      return added === undefined ? (
+        <Notice title={tr("{name} joined this host's mesh", { name: offer.name })}>
+          {tr("Its terminals show here once its host connects.")}
+        </Notice>
+      ) : (
+        <Notice title={tr("Added {name}", { name: added.name })}>{tr("Its terminals show here.")}</Notice>
+      );
+    case "expired":
+      return (
+        <Notice tone="warning" title={tr("The command expired")}>
+          {tr("Close this dialog and open it again for a new one.")}
+        </Notice>
+      );
+    case "failed":
+      return (
+        <Notice tone="warning" title={tr("No join command")}>
+          {offer.reason}
+        </Notice>
+      );
+    case "ready":
+      return null;
+  }
 }

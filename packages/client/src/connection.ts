@@ -26,6 +26,9 @@ import type { ByteLink } from "./link.ts";
 import type { Unsubscribe } from "./listeners.ts";
 import { EventFeed } from "./event-feed.ts";
 import { RttEstimator, type RttEstimate } from "./rtt.ts";
+import { PUT_PIECE_METHODS, type PutPieceMethod, type PutPieceMethods } from "./put-pieces.ts";
+import { attachParamsFor, type ResumeParams } from "./resume-position.ts";
+import { negotiatedSizeControl, sizeControlParamsFor, type SizeControlParams } from "./size-control.ts";
 import { TerminalStream } from "./terminal-stream.ts";
 import { isStreamChannel, Wire } from "./wire.ts";
 
@@ -70,8 +73,21 @@ export interface RawFrames {
   send(channel: number, kind: number, payload?: Uint8Array): void;
 }
 
+/** The least taken for a round trip: on a local line the measured one is near nothing. */
+const LEAST_ROUND_TRIP_MS = 100;
+/** The round trip taken for a connection that has measured none yet. */
+const UNKNOWN_ROUND_TRIP_MS = 1_000;
+
 /** How long a connection waits for the core's hello reply unless its caller gives a deadline of its own. */
 export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000;
+
+/** The vendored schema's calls, and those a newer core lists as a feature. */
+type Method = HcMethod | PutPieceMethod;
+type ResultOf<M extends Method> = M extends HcMethod
+  ? HcResult<M>
+  : M extends PutPieceMethod
+    ? PutPieceMethods[M]
+    : never;
 
 /**
  * How long a call hc answers at once may go unanswered before it fails with HcTimeoutError: well past an End's
@@ -80,7 +96,7 @@ export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000;
 export const DEFAULT_CALL_TIMEOUT_MS = 20_000;
 
 /** Calls that wait by design (for a program, a quiet terminal or a machine's dial), so no default deadline cuts them short. */
-export const WAITING_METHODS: ReadonlySet<HcMethod> = new Set<HcMethod>([
+export const WAITING_METHODS: ReadonlySet<Method> = new Set<Method>([
   "terminal.wait",
   "terminal.run",
   "terminal.send",
@@ -92,6 +108,7 @@ export const WAITING_METHODS: ReadonlySet<HcMethod> = new Set<HcMethod>([
   "machine.connect",
   "server.stop",
   "server.restart",
+  ...PUT_PIECE_METHODS,
 ]);
 const DEFAULT_HEARTBEAT_TIMEOUT_MS = 45_000;
 
@@ -100,7 +117,7 @@ const DEFAULT_HEARTBEAT_TIMEOUT_MS = 45_000;
  * ends, the child only loses its owner and runs on until someone closes it (#2990). hc ends a child with its parent
  * unless its run says `outlive_parent`, so every `terminal.run` says it, whoever asked for the run.
  */
-const outgoing = (method: HcMethod, params: object): object =>
+const outgoing = (method: Method, params: object): object =>
   method === "terminal.run" ? { ...params, outlive_parent: true } : params;
 
 /** One framed herdr-core connection over a ByteLink. */
@@ -151,18 +168,23 @@ export class HcConnection {
    * A call by method name for passthrough tooling (the host's MCP server): the method comes from a generated table, the
    * params are given as they are (a run's with `outlive_parent`, as {@link call} sends it), and the result is checked only for being a JSON object, as {@link call} checks it.
    */
-  callByName(method: HcMethod, params: object, options: CallOptions = {}): Promise<HcResult<HcMethod>> {
+  callByName<M extends Method>(method: M, params: object, options: CallOptions = {}): Promise<ResultOf<M>> {
     return this.#request(method, outgoing(method, params), options, (result) => result);
   }
 
   /** Attaches as a viewer. Kind 6 is used only when both the core and this attach path offer it. */
-  attach(params: TerminalAttachParams, options: AttachOptions = {}): Promise<TerminalStream> {
-    return this.#request("terminal.attach", params, options, (result) => {
+  attach(
+    params: TerminalAttachParams & ResumeParams & SizeControlParams,
+    options: AttachOptions = {},
+  ): Promise<TerminalStream> {
+    const sent = sizeControlParamsFor(this.features, attachParamsFor(this.features, params));
+    return this.#request("terminal.attach", sent, options, (result) => {
       if (!isStreamChannel(result.channel) || !isTerminal(result.terminal)) {
         throw new HcProtocolError("terminal.attach replied without a stream channel and terminal");
       }
       const automaticInput = this.features.has("automatic_input") && result.automatic_input === true;
-      const stream = new TerminalStream(this.#wire, result, automaticInput, options.autoCredit ?? true);
+      const sizeControl = sent.size_control === true && negotiatedSizeControl(this.features, result);
+      const stream = new TerminalStream(this.#wire, result, automaticInput, options.autoCredit ?? true, sizeControl);
       this.#wire.register(result.channel, stream);
       return stream;
     });
@@ -189,11 +211,11 @@ export class HcConnection {
   }
 
   /** `adopt` runs synchronously on the reply, before any later frame is dispatched. */
-  #request<M extends HcMethod, T>(
+  #request<M extends Method, T>(
     method: M,
     params: object,
     options: CallOptions,
-    adopt: (result: HcResult<M>) => T,
+    adopt: (result: ResultOf<M>) => T,
   ): Promise<T> {
     if (this.#wire.isClosed) return Promise.reject(new HcConnectionClosedError("connection is closed"));
     const signal = options.signal;
@@ -211,7 +233,9 @@ export class HcConnection {
       () => this.#answered(method, sentAt),
     );
     try {
-      this.#wire.sendRpc(encodeRequest(id, method, params));
+      const request = encodeRequest(id, method, params);
+      this.#wire.sendRpc(request);
+      this.#wire.calls.sent(id, request.length);
     } catch (error) {
       if (this.#wire.isClosed) return promise;
       this.#wire.calls.forget(id);
@@ -238,7 +262,7 @@ export class HcConnection {
   }
 
   /** A call the core answered: a round trip, unless the call waits by design and its time is the program's work. */
-  #answered(method: HcMethod, sentAt: number): void {
+  #answered(method: Method, sentAt: number): void {
     if (!WAITING_METHODS.has(method)) this.#rtt.sample(sentAt);
   }
 
@@ -252,6 +276,36 @@ export class HcConnection {
    */
   get rtt(): RttEstimate | undefined {
     return this.#rtt.estimate;
+  }
+
+  /**
+   * When (`performance.now()`) the core's side last showed that it is there: a frame, or the relay's credit for what was
+   * sent. On a link that gives no credit it is now for as long as a large request has no answer: that upload may be all
+   * that keeps the line quiet, and the feed's heartbeat still finds a dead one.
+   */
+  get heardAt(): number {
+    return this.#wire.heardAt;
+  }
+
+  /** The owner says that the session under this connection now goes on over a new socket. */
+  carriedOn(): void {
+    this.#rtt.carriedOn();
+  }
+
+  /**
+   * Whether what was sent at `at` (`performance.now()`) has surely reached the core's side, on a closed connection too.
+   * A sign of it less than a round trip later may have been on its way already, and a large request holds back what is
+   * sent behind it. The core beats every 15 s, so on a line that is up nothing stays in doubt for longer.
+   */
+  arrived(at: number): boolean {
+    const rtt = this.#rtt.estimate;
+    const roundTripMs = rtt === undefined ? UNKNOWN_ROUND_TRIP_MS : rtt.srtt + 4 * rtt.rttvar;
+    return !this.uploading && this.heardAt > at + Math.max(LEAST_ROUND_TRIP_MS, roundTripMs);
+  }
+
+  /** Whether a large request may still be on its way (PendingCalls.uploading). Credit comes in 64 KiB steps, so on a slow uplink its signs are far apart. */
+  get uploading(): boolean {
+    return this.#wire.calls.uploading;
   }
 
   onNotification(listener: (notification: JsonRpcNotification) => void): Unsubscribe {
@@ -274,6 +328,6 @@ export class HcConnection {
 }
 
 /** Every hc result is a JSON object; fields are not checked because cores of other versions differ. */
-function isResultOf<M extends HcMethod>(_method: M, value: unknown): value is HcResult<M> {
+function isResultOf<M extends Method>(_method: M, value: unknown): value is ResultOf<M> {
   return isJsonObject(value);
 }

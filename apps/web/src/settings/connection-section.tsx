@@ -93,7 +93,11 @@ export function ConnectionSection() {
       id="setting-relay"
       title={tr("Relay")}
       description={tr("Works from anywhere and only forwards encrypted traffic.")}
-      control={<span className="font-mono text-prose text-muted-foreground">{relayHost(draft.relayUrl)}</span>}
+      control={
+        <span data-selectable className="font-mono text-prose text-muted-foreground">
+          {relayHost(draft.relayUrl)}
+        </span>
+      }
     />
   );
 

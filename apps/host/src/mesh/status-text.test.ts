@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { LOG_WARN_RECORDS, MAX_OPEN_RECORDS, MAX_RECORDS } from "@doriface/mesh";
+import { LOG_WARN_RECORDS, MAX_OPEN_RECORDS, MAX_STORED_RECORDS } from "@doriface/mesh";
 import type { MeshStatus } from "@doriface/protocol";
 import { formatMeshStatus } from "./status-text.ts";
 
@@ -40,9 +40,9 @@ describe("mesh status text: a filling log", () => {
   });
 
   test("a log at the hard cap says nothing fits any more", () => {
-    const full = { ...withRecords(MAX_RECORDS), sync: "stuck" as const };
-    const text = formatMeshStatus({ ...full, stuck: [{ kind: "log_full", records: MAX_RECORDS }] });
-    expect(text).toContain(`STUCK: mesh log full (${MAX_RECORDS}): no record fits any more, removals included`);
+    const full = { ...withRecords(MAX_STORED_RECORDS), sync: "stuck" as const };
+    const text = formatMeshStatus({ ...full, stuck: [{ kind: "log_full", records: MAX_STORED_RECORDS }] });
+    expect(text).toContain(`STUCK: mesh log full (${MAX_STORED_RECORDS}): no record fits any more, removals included`);
     expect(text).not.toContain("only removals");
   });
 

@@ -3,10 +3,11 @@ import type { TerminalHandle, WTerm } from "@wterm/react";
 import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { bridgeMethod } from "../desktop/bridge.ts";
 import { runAction } from "../keys/dispatcher.ts";
+import { useLines } from "../roster/line-wait.ts";
 import { resolveKeymap } from "../keys/keymap.ts";
 import { useOverrides } from "../keys/keymap-store.ts";
 import { currentPlatform } from "../keys/trigger.ts";
-import { copiedText } from "./copied-text.ts";
+import { copySelectionText } from "./copy-pulse.ts";
 import type { Point } from "./long-press.ts";
 import { readClipboard } from "./paste-files.ts";
 import { SelectionMenu } from "./selection-menu.tsx";
@@ -30,6 +31,8 @@ async function menuClipboard(scope: object = globalThis): Promise<Clipboard> {
 }
 
 interface TerminalMenusProps {
+  /** The machine the terminal runs on (null: this core), where its New tab and its splits start. */
+  readonly machine: string | null;
   readonly wt: WTerm | null;
   readonly handle: RefObject<TerminalHandle | null>;
   readonly trimCopy: boolean;
@@ -38,9 +41,10 @@ interface TerminalMenusProps {
 }
 
 /** A held touch's Copy and Paste menu, and the right-click menu every terminal has (#3445). */
-export function TerminalMenus({ wt, handle, trimCopy, pasteFiles, browsing }: TerminalMenusProps) {
+export function TerminalMenus({ machine, wt, handle, trimCopy, pasteFiles, browsing }: TerminalMenusProps) {
   const t = useT();
   const toasts = useToastManager();
+  const waiting = useLines().of(machine);
   const overrides = useOverrides();
   /** Where a held touch lifted, while its menu of Copy and Paste is open. */
   const [selectAt, setSelectAt] = useState<Point | null>(null);
@@ -66,7 +70,7 @@ export function TerminalMenus({ wt, handle, trimCopy, pasteFiles, browsing }: Te
   const run = (action: string, selection: string): void => {
     acted.current = true;
     if (action === "terminal.copy") {
-      void navigator.clipboard?.writeText(copiedText(selection, trimCopy)).catch(() => undefined);
+      copySelectionText(handle.current?.instance?.element, selection, trimCopy);
       giveBack();
       return;
     }
@@ -106,13 +110,14 @@ export function TerminalMenus({ wt, handle, trimCopy, pasteFiles, browsing }: Te
           if (!acted.current) giveBack();
         }}
       >
-        {entries.map((entry, index) =>
+        {entries.map((entry) =>
           entry.kind === "separator" ? (
-            <MenuSeparator key={`separator-${index}`} />
+            <MenuSeparator key={`separator-${entry.before}`} />
           ) : (
             <MenuItem
               key={entry.action}
               disabled={!entry.enabled}
+              waiting={entry.starts ? waiting : null}
               {...(entry.keys === undefined ? {} : { keys: entry.keys })}
               onClick={() => run(entry.action, menu?.selection ?? "")}
             >

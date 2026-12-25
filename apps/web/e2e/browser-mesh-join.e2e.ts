@@ -50,12 +50,14 @@ for (const phone of [false, true]) {
       expect(await savedMembership(page)).toBeNull();
       await host.answerJoin(pending.nonce, pending.code, true);
       await expect(page).toHaveURL(/\/settings#machines$/);
-      await expect(page.getByRole("list", { name: "Machines", exact: true })).toContainText("studio");
-      await expect(page.getByRole("list", { name: "Machines", exact: true })).toContainText("Online");
+      const machines = page.getByRole("list", { name: "Machines", exact: true });
+      await expect(machines).toContainText("studio");
+      await expect(machines).toContainText("Online");
       await expect(page.getByText("This machine", { exact: true })).toHaveCount(0);
       await expect(page.getByText("Last session on studio: just now", { exact: true })).toBeVisible({
         timeout: 25_000,
       });
+      await expect(machines).toContainText(/\d+ ms round trip/);
       await page.screenshot({ path: info.outputPath("joined-machines.png"), fullPage: true });
       await page.goto("/");
       await expect(page.getByText("existing", { exact: true }).first()).toBeVisible({ timeout: 20_000 });
@@ -63,6 +65,16 @@ for (const phone of [false, true]) {
       await page.reload();
       await expect(page.getByText("existing", { exact: true }).first()).toBeVisible({ timeout: 20_000 });
       await expect(page.getByText("this machine", { exact: true })).toHaveCount(0);
+      await page.evaluate(() => localStorage.setItem("doriface.appearance", JSON.stringify({ mode: "light" })));
+      await page.goto("/settings#machines");
+      await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
+      await expect(machines).toContainText("Online · Relay", { timeout: 20_000 });
+      await expect(machines).toContainText(/\d+ ms round trip/);
+      await page.screenshot({ path: info.outputPath("joined-machines-light.png"), fullPage: true });
+      await host.stop();
+      await expect(machines).not.toContainText("round trip");
+      await expect(machines).toContainText("studio");
+      await page.screenshot({ path: info.outputPath("offline-machines.png"), fullPage: true });
     } finally {
       await context.close();
       await host.stop();
@@ -122,6 +134,60 @@ test("a home-screen join resumes the same code after its page closes for approva
     await expect(resumed.getByRole("list", { name: "Machines", exact: true })).toContainText("Online");
   } finally {
     await app.close();
+    await host.stop();
+  }
+});
+
+test.describe("a desktop browser whose machine stops", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("the Machines row reads Reconnecting while the status bar does, not Online (#2421)", async ({ page }) => {
+    const host = await startFakeRelayHost({ terminal: true, machine: true });
+    try {
+      await routeOnlyRelay(page, host);
+      await page.goto((await host.meshOffer()).link);
+      await page.getByRole("button", { name: "Join", exact: true }).click();
+      const pending = await host.pendingJoin();
+      await expect(page.getByLabel("Join code")).toHaveText(pending.code);
+      await page.getByRole("button", { name: "The codes match", exact: true }).click();
+      await host.answerJoin(pending.nonce, pending.code, true);
+      await expect(page).toHaveURL(/\/settings#machines$/);
+      const machines = page.getByRole("list", { name: "Machines", exact: true });
+      await expect(machines).toContainText("Online · Relay", { timeout: 20_000 });
+
+      await host.stop();
+      // At this size Settings is a dialog over the workspace: the status bar under it is still drawn, but hidden from
+      // the accessibility tree while the dialog is open, so it is found by the workspace's mark instead of by role.
+      const bar = page.locator('[data-workspace] [role="status"]').filter({ hasText: "Reconnecting…" });
+      await expect(bar).toBeVisible({ timeout: 15_000 });
+      await expect(machines).toContainText("Reconnecting · Relay");
+      await expect(machines).not.toContainText("Online");
+    } finally {
+      await host.stop();
+    }
+  });
+});
+
+test("an invite closed with 4401 after the join reaches the host stays on a recoverable page (#4052)", async ({
+  page,
+}) => {
+  const host = await startFakeRelayHost();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.name));
+  try {
+    await routeOnlyRelay(page, host);
+    await page.goto((await host.meshOffer()).link);
+    await page.getByRole("button", { name: "Join", exact: true }).click();
+    const pending = await host.pendingJoin();
+    await expect(page.getByLabel("Join code")).toHaveText(pending.code);
+    await page.getByRole("button", { name: "The codes match", exact: true }).click();
+    await host.answerJoin(pending.nonce, pending.code, false);
+    await expect(page.getByText("Not joined", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Join again" })).toBeVisible();
+    await expect(page.getByText("Doriterm stopped drawing")).toHaveCount(0);
+    expect(await savedMembership(page)).toBeNull();
+    expect(errors).toEqual([]);
+  } finally {
     await host.stop();
   }
 });

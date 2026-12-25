@@ -12,7 +12,7 @@ const SEGMENT_BUTTON = cn(
 const CURRENT_SEGMENT =
   "inline-flex h-7 shrink-0 items-center px-1.5 text-xs font-medium text-foreground whitespace-nowrap coarse:min-h-11";
 
-const SEPARATOR = "flex shrink-0 items-center px-0.5 text-muted-foreground/70 select-none";
+const SEPARATOR = "flex shrink-0 items-center px-0.5 text-muted-foreground/70";
 
 const sameFold = (a: FoldedBreadcrumbs, b: FoldedBreadcrumbs): boolean =>
   a.root?.path === b.root?.path &&

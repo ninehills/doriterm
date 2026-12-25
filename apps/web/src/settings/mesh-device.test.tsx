@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
+import type { HcConnection } from "@doriface/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { openMemberConnection } from "./member.test-support.ts";
 import type { MemberEntry } from "../connection/mesh-connections.ts";
+import { MemberConnections } from "./members-section.tsx";
 import { MeshDevice, MeshMachineList } from "./mesh-device.tsx";
 
 const entries: readonly MemberEntry[] = [
@@ -16,11 +19,18 @@ const entries: readonly MemberEntry[] = [
 
 test("This device names the browser itself, without a host row", () => {
   const html = renderToStaticMarkup(
-    <MeshDevice name="Pixel 9" mesh="My mesh" fingerprint="ABCD" installed={false} online={1} onLeave={() => {}} />,
+    <MeshDevice
+      name="Pixel 9"
+      mesh="My mesh"
+      fingerprint="ABCD"
+      installed={false}
+      entries={entries}
+      onLeave={() => {}}
+    />,
   );
   expect(html).toContain("Pixel 9");
   expect(html).toContain("Member of My mesh");
-  expect(html).toContain("1 machines online");
+  expect(html).toContain("0 machines online");
   expect(html).not.toContain("This machine");
   expect(html).not.toContain("Host");
 });
@@ -77,4 +87,54 @@ test("in several meshes every machine names its mesh; in one, the device row say
     />,
   );
   expect(one).not.toContain("Mesh mesh-a");
+});
+
+const openMember = (hostName: string, resuming: boolean, connection: HcConnection): MemberEntry => ({
+  target: { hostId: hostName.toLowerCase(), hostName, hostKey: "", directUrl: "" },
+  state: { phase: "open", connection, path: "relay", resuming },
+});
+
+const rowOf = (entry: MemberEntry): string =>
+  renderToStaticMarkup(<MeshMachineList entries={[entry]} ownComputer={undefined} retry={() => {}} />);
+
+test("a member whose session is being carried on reads Reconnecting, as the status bar does, not Online (#2421)", async () => {
+  const connection = await openMemberConnection();
+  try {
+    const carriedOn = rowOf(openMember("Gamma", true, connection));
+    expect(carriedOn).toContain("Reconnecting · Relay");
+    expect(carriedOn).not.toContain("Online");
+    expect(rowOf(openMember("Delta", false, connection))).toContain("Online · Relay");
+  } finally {
+    connection.close();
+  }
+});
+
+const connections = (entry: MemberEntry) =>
+  renderToStaticMarkup(<MemberConnections members={[entry]} selectedHostId="studio" />);
+
+test("Machines and Connections show the reconnect reason only after the first failed dial", async () => {
+  const connection = await openMemberConnection();
+  try {
+    const member = openMember("Studio", true, connection);
+    const failed: MemberEntry = {
+      ...member,
+      state: {
+        phase: "open",
+        path: "relay",
+        connection,
+        resuming: true,
+        resumeFailure: Object.assign(new Error("private detail"), { code: 4404 }),
+      },
+    };
+    for (const render of [rowOf, connections]) {
+      const reason = "Check that its computer is awake and doriface-host is running.";
+      expect(render(member)).not.toContain(reason);
+      const message = render(failed);
+      expect(message).toContain("Reconnecting");
+      expect(message).toContain(reason);
+      expect(message).not.toContain("private detail");
+    }
+  } finally {
+    connection.close();
+  }
 });

@@ -44,8 +44,11 @@ test.describe("an iPad in landscape, 1194x834", () => {
     await page.goto("/");
     const terminal = await openNewTerminal(page);
     await terminal.getByRole("textbox").focus();
-    await page.keyboard.type(`cd '${folder}'`);
+    // The screen is cleared after the cd: the tap below lands at a fixed point, and a long path there (a long $TMPDIR
+    // wraps it over three rows) is a link whose tap opens its menu, which then covers the PDF.
+    await page.keyboard.type(`cd '${folder}'; printf '\\033[H\\033[2J'`);
     await page.keyboard.press("Enter");
+    await expect(terminal).not.toContainText("tablet-focus-");
     // Hardware typing auto-hides the touch keybar; re-show via the status bar toggle to test PDF focus disarming it.
     await page.getByRole("button", { name: "Show key bar", exact: true }).click();
     await page.getByRole("button", { name: "Show inspector", exact: true }).click();
@@ -93,8 +96,16 @@ test.describe("an iPad in landscape, 1194x834", () => {
       await expect(bar.getByRole("button", { name: "Control Z", exact: true })).toBeVisible();
       await expect(bar.getByRole("button", { name: "Control L", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Hide key bar", exact: true })).toBeVisible();
-      await bar.getByRole("button", { name: "Control C", exact: true }).tap();
-      await expect(page.locator("[data-terminal] .term-row").filter({ hasText: /\^C/ }).first()).toBeVisible({
+      // Keys the program keeps running through: a Ctrl+C ends this `sh -c` loop, and a program the person ended goes with
+      // its tab at once (#3844), so the echo would never be seen.
+      await bar.getByRole("button", { name: "Tilde", exact: true }).tap();
+      await bar.getByRole("button", { name: "Slash", exact: true }).tap();
+      await expect(
+        page
+          .locator("[data-terminal] .term-row")
+          .filter({ hasText: /\$ ~\/\s*$/ })
+          .first(),
+      ).toBeVisible({
         timeout: 10_000,
       });
     } finally {

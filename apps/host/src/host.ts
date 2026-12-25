@@ -1,4 +1,4 @@
-import { homedir } from "node:os";
+import { homedir, hostname as machineName } from "node:os";
 import { fingerprintOf } from "@doriface/crypto";
 import { controlIsLive } from "./control.ts";
 import { directEndpointsFor, lanUrlsFor } from "./lan-urls.ts";
@@ -11,13 +11,15 @@ import { SpeculativeHello } from "./e2ee/speculative-hello.ts";
 import { HcPipe, readHcVersion } from "./hc-pipe.ts";
 import { openHostControl } from "./host-control.ts";
 import { e2eeDeps } from "./host-e2ee.ts";
-import { coreWriters } from "./host-writers.ts";
+import { coreWriters, stopWriter } from "./host-writers.ts";
 import { retireLock } from "./host-lock.ts";
 import { type Host, HOST_VERSION, type HostOptions } from "./host-types.ts";
 import { listenError, StartupError } from "./startup-error.ts";
 import { type StartedPart, stopStarted } from "./stop-started.ts";
 import { assertListenAllowed, formatHost, type ListenAddress } from "./listen.ts";
+import { isManualFile } from "./mcp/lines.ts";
 import { type GossipEndpoint, sameEndpoints } from "./mesh/endpoints-gossip.ts";
+import { ownHostNames } from "./request-guard.ts";
 import { HostUplink } from "./relay/host-uplink.ts";
 import { openRelayPasses } from "./relay/relay-passes.ts";
 import { RelaySessionWire } from "./relay/session-wire.ts";
@@ -54,8 +56,9 @@ export async function startHost(options: HostOptions): Promise<Host> {
     const host = await serve(options, hcVersion, (name, stop, kill) =>
       parts.push(kill === undefined ? { name, stop } : { name, stop, kill }),
     );
-    // In the background, so a slow download never holds up the host; terminals keep running through the core restart.
-    keepHostCoreCurrent(options, hcVersion);
+    // A local-only host must never contact the release mirror. Other hosts follow
+    // the signed latest core in the background while terminals keep running.
+    if (options.localOnly !== true) keepHostCoreCurrent(options, hcVersion);
     return host;
   } catch (error) {
     await stopStarted(parts, options.log);
@@ -105,23 +108,23 @@ async function serve(
           onTransportChange: () => notifyTransportChange?.(),
         });
   if (e2ee !== undefined) started("mesh sync", () => e2ee.sync.stop());
-  if (e2ee !== undefined && stateDir !== undefined)
-    started(
-      "revocation watch",
-      watchRevocations(
-        stateDir,
-        () => {
-          e2ee.sessions.closeRevoked();
-          // A failed write must not end the watch: the next change to the authorization file tries again.
-          try {
-            e2ee.restore.prune();
-          } catch (error) {
-            options.log(`restore: cannot prune holder state: ${String(error)}`);
-          }
-        },
-        options.log,
-      ),
+  let stopRevocations: (() => void) | undefined;
+  if (e2ee !== undefined && stateDir !== undefined) {
+    stopRevocations = watchRevocations(
+      stateDir,
+      () => {
+        e2ee.sessions.closeRevoked();
+        // A failed write must not end the watch: the next change to the authorization file tries again.
+        try {
+          e2ee.restore.prune();
+        } catch (error) {
+          options.log(`restore: cannot prune holder state: ${String(error)}`);
+        }
+      },
+      options.log,
     );
+    started("revocation watch", stopRevocations);
+  }
   const push = await hostPushOf(options, e2ee);
   if (push !== undefined) {
     started(
@@ -137,7 +140,7 @@ async function serve(
     env: options.env,
     handshakeTimeoutMs: options.hcHandshakeTimeoutMs,
   };
-  const watches = coreWatches(core, { ...options, dayUsage: hostTelemetry?.events.usage }, started);
+  const watches = coreWatches(core, { ...options, hcVersion, dayUsage: hostTelemetry?.events.usage }, started);
   // One expression for the status: the publisher and the control channel must answer from the same function (review #761).
   // It carries this host's relay uplink, which decides whether the other members reach it at all (#2378).
   const meshOnly = options.meshStatus ?? e2ee?.meshStatus;
@@ -161,19 +164,24 @@ async function serve(
     started,
   });
   notifyTransportChange = () => writers.meshStatusChanged();
+  // Set from the first moment of a stop. A relay client can still come, or finish its handshake, until the uplink ends;
+  // an hc connect started for it could bring the core back.
+  let stopping: Promise<void> | undefined;
   // An early hello is answered only once a client has been admitted and the host's own services run (#1271): before
   // that, an `hc connect` could start the session's core, and nothing a replayed message 1 reaches may start anything.
   const speculative = new SpeculativeHello({
     spawn: () =>
-      !writers.started()
+      !writers.started() || stopping !== undefined
         ? undefined
         : new HcPipe({ hc: options.hc, session: options.session, env: options.env, log: options.log }),
   });
   started("speculative hello", () => speculative.stop());
   // The skill reaches MCP sessions as their manual; it is loaded here, as the skill command loads it, not at import.
-  const skill = (await import("./commands/skill.ts")).BUNDLED_SKILL.files;
+  // Only its Markdown is the manual: the SDK's sources under scripts/ are for agents that have the skill installed.
+  const skill = (await import("./commands/skill.ts")).BUNDLED_SKILL.files.filter(isManualFile);
   const meshJoined = writers.startIfInMesh;
   const surfaces = ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLines, skill, meshJoined, telemetry });
+  const lan = options.directListen ?? options.lanListen;
   const gateway = createGateway({
     e2ee,
     speculative,
@@ -182,12 +190,14 @@ async function serve(
     token: options.token,
     hostVersion: HOST_VERSION,
     hcVersion,
+    hostNames: ownHostNames([options.listen.hostname, ...(lan === undefined ? [] : [lan.hostname])], machineName()),
     log: options.log,
     directIdleMs: options.directIdleMs,
     resumeGraceMs: options.resumeGraceMs,
     runTokens: watches.runTokens,
     home: options.env?.["HOME"] ?? homedir(),
     openPipe: (pipeOptions) => {
+      if (stopping !== undefined) return undefined;
       watches.ensure();
       writers.start();
       return new HcPipe({
@@ -195,6 +205,7 @@ async function serve(
         session: options.session,
         env: options.env,
         log: options.log,
+        idleWindow: pipeOptions?.idleWindow,
         maxOutputBytes: pipeOptions?.maxOutputBytes,
       });
     },
@@ -237,7 +248,6 @@ async function serve(
     throw listenError(error, `${formatHost(hostname)}:${port}`);
   }
   started("main listener", () => server.stop(true));
-  const lan = options.directListen ?? options.lanListen;
   let lanServer: ReturnType<typeof Bun.serve> | undefined;
   try {
     lanServer =
@@ -288,6 +298,8 @@ async function serve(
     writers,
     telemetry,
     usage,
+    surfaces.audit,
+    { pair: surfaces.pair, devices: surfaces.devices, mcp: surfaces.mcpSurface },
   );
   e2ee?.slots.start();
   writers.startIfInMesh();
@@ -302,7 +314,6 @@ async function serve(
   });
   const boundPort = server.port ?? port;
   const base = `ws://${formatHost(hostname)}:${boundPort}`;
-  let stopping: Promise<void> | undefined;
   return {
     url: `${base}/v1/hc`,
     port: boundPort,
@@ -331,11 +342,17 @@ async function serve(
       refreshLanUrls(true);
     },
     stop() {
-      // First: a state change from now on must start nothing (a writer's hc connect would bring the core back).
+      // First: no client gets in from now on. One that reconnects as its socket closes would start an hc connect, which
+      // can bring the core back. Sockets already open stay until the gateway closes them.
+      void server.stop();
+      void lanServer?.stop();
+      // A state change from now on must start nothing either.
       clearInterval(endpointWatch);
       stopWatch?.();
+      stopRevocations?.();
       stopTelemetry?.();
-      const pushStopped = push?.stop();
+      usage?.stop();
+      const pushStopped = stopWriter(push);
       e2ee?.slots.stop();
       control?.stop();
       stopping ??= Promise.resolve(writers.stopMeshDoc())

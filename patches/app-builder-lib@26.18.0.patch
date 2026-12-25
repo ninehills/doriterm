@@ -1,0 +1,72 @@
+diff --git a/out/targets/appimage/appImageUtil.js b/out/targets/appimage/appImageUtil.js
+index 401e5f83b8c6a549b7cb54e13e473090a9426c83..ddc093395fa4c442fcd0737c4d3c4fb6c855678e 100644
+--- a/out/targets/appimage/appImageUtil.js
++++ b/out/targets/appimage/appImageUtil.js
+@@ -210,18 +210,55 @@ for arg in "\${args[@]}" ; do
+   fi
+ done
+ NO_SANDBOX=()
+-# Use 'unshare -Ur true' as a heuristic to detect whether user namespaces are available.
+-# Notes:
+-#   - When running as root, this check will always succeed even if the sandbox configuration
+-#     actually relies on unprivileged user namespaces. In practice, Chrome/Electron usually
+-#     disables or adjusts the sandbox separately when running as root, so this probe is mostly
+-#     a no-op in that scenario.
+-#   - On minimal systems (e.g. Alpine or stripped-down containers) 'unshare' may not exist.
+-#     In that case the shell will return exit code 127 ("command not found"), which will cause
+-#     us to add '--no-sandbox'. This is an intentional fail-safe: we prefer the app to start
+-#     without sandboxing rather than crash on startup.
+-if [ $HAVE_NO_SANDBOX -eq 0 ] && ! unshare -Ur true 2>/dev/null ; then
+-  NO_SANDBOX=(--no-sandbox)
++# Chromium's OS sandbox stays on wherever the machine can run it: through unprivileged user namespaces, or through the
++# setuid helper next to the app when it is root-owned, mode 4755, on a mount that honours setuid. It is turned off only
++# when neither exists, with one line on stderr. A probe that cannot tell stops the launch instead of running unsandboxed.
++# The probes are the commands unshare, stat and findmnt, found through PATH.
++sandbox_refuse() {
++  trap - EXIT
++  echo "${config.ExecutableName}: \$1; not starting without Chromium's OS sandbox (start it with --no-sandbox to run without it)." >&2
++  exit 1
++}
++# 0: unprivileged user namespaces work; 1: the kernel refuses them; 2: the probe could not tell (SANDBOX_PROBE_ERROR).
++sandbox_userns() {
++  local out status=0
++  out="\$(LC_ALL=C unshare -Ur true 2>&1)" || status=\$?
++  if [ "\$status" -eq 0 ] ; then return 0 ; fi
++  case "\$out" in
++    *"Operation not permitted"*|*"Permission denied"*|*"No space left on device"*|*"Invalid argument"*) return 1 ;;
++  esac
++  if [ "\$status" -eq 127 ] ; then
++    if [ "\$(cat /proc/sys/user/max_user_namespaces 2>/dev/null)" = 0 ] ; then return 1 ; fi
++    if [ "\$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null)" = 0 ] ; then return 1 ; fi
++  fi
++  SANDBOX_PROBE_ERROR="could not tell whether user namespaces work (unshare -Ur true exited \$status: \${out:-no output})"
++  return 2
++}
++# 0: the setuid helper is usable; 1: it is missing or not root-owned 4755 on a setuid mount; 2: the probe could not tell.
++sandbox_setuid() {
++  local helper="\$APPDIR/chrome-sandbox" owner options
++  if [ ! -e "\$helper" ] ; then return 1 ; fi
++  owner="\$(stat -L -c '%u %a' "\$helper" 2>&1)" || { SANDBOX_PROBE_ERROR="could not read the setuid helper (\$owner)" ; return 2 ; }
++  if [ "\$owner" != "0 4755" ] ; then return 1 ; fi
++  options="\$(findmnt -n -o OPTIONS --target "\$helper" 2>&1)" || { SANDBOX_PROBE_ERROR="could not read the setuid helper's mount (\$options)" ; return 2 ; }
++  case ",\$options," in
++    *,nosuid,*) return 1 ;;
++  esac
++  return 0
++}
++if [ \$HAVE_NO_SANDBOX -eq 0 ] ; then
++  userns=0
++  sandbox_userns || userns=\$?
++  if [ \$userns -eq 2 ] ; then sandbox_refuse "\$SANDBOX_PROBE_ERROR" ; fi
++  if [ \$userns -eq 1 ] ; then
++    setuid=0
++    sandbox_setuid || setuid=\$?
++    if [ \$setuid -eq 2 ] ; then sandbox_refuse "\$SANDBOX_PROBE_ERROR" ; fi
++    if [ \$setuid -eq 1 ] ; then
++      NO_SANDBOX=(--no-sandbox)
++      echo "${config.ExecutableName}: this machine allows neither unprivileged user namespaces nor the setuid sandbox, so Chromium's OS sandbox is off." >&2
++    fi
++  fi
+ fi
+ 
+ atexit()

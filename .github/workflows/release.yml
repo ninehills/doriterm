@@ -10,9 +10,14 @@ name: Release
 # certificate and notarized with an App Store Connect API key, from the repository secrets CSC_LINK (base64 .p12),
 # CSC_KEY_PASSWORD, APPLE_API_KEY (.p8 contents), APPLE_API_KEY_ID and APPLE_API_ISSUER; each sign-mac job fails at its
 # first step when one is missing. Windows builds are not signed: there is no Windows code-signing certificate yet.
-# Keys never reach a build (#3832): builds run on Blacksmith, InstaBox and (macOS x64, Windows arm64) GitHub's runners
-# with no signing, publish or Sentry key; every key is used in a job of its own on a GitHub-hosted runner that takes the
-# build's output by sha256 and does only the key's work (sign-mac-*, sentry, sign, and release-mirror.yml's mirror).
+# Keys never reach a build (#3832): builds run on Blacksmith, InstaBox and (Windows arm64) GitHub's runners with no
+# signing, publish or Sentry key; every key is used in a job of its own on a GitHub-hosted runner that takes the build's
+# output by sha256 and does only the key's work (sign-mac-*, sentry, sign, and release-mirror.yml's mirror).
+# Every job starts as soon as its own inputs exist (#3846): one Apple silicon build hands both Macs' inputs to their sign
+# jobs, each smoke tests its platform's artifact the moment that build (or that Mac's signing) is done, and attach-bench
+# checks that the draft's SHA256SUMS.txt lists exactly the bytes the smokes tested.
+# desktop-mac and smoke-mac, which hold no key, run on InstaBox. When InstaBox starts no Mac, the repository variable
+# DORITERM_RELEASE_MAC_RUNNERS=blacksmith moves both to Blacksmith for a tag as well; a dispatch can pick per run.
 on:
   push:
     tags: ["v*.*.*"]
@@ -22,6 +27,11 @@ on:
         description: Version to build into a draft release, such as 0.2.0 or 0.2.0-rc.1 (apps/desktop/package.json's version, optionally with a prerelease suffix)
         required: true
         type: string
+      mac_runners:
+        description: Where the macOS build and smoke run; "variable" follows DORITERM_RELEASE_MAC_RUNNERS, InstaBox when unset
+        type: choice
+        options: [variable, instabox, blacksmith]
+        default: variable
 
 concurrency:
   group: release-${{ inputs.version || github.ref_name }}
@@ -36,7 +46,7 @@ defaults:
     shell: bash
 
 env:
-  BUN_VERSION: 1.4.5
+  BUN_VERSION: 1.5.0
   NODE_VERSION: 24
 
 jobs:
@@ -44,6 +54,10 @@ jobs:
     name: Version
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
+    # actions: read lets release-gate.ts read the runs of the tagged commit.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.resolve.outputs.version }}
       tag: ${{ steps.resolve.outputs.tag }}
@@ -53,6 +67,12 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      # A tag publishes, so its own commit must be green, not the one before it. A dispatch only builds a draft.
+      - name: CI and From zero passed on this commit
+        if: github.event_name == 'push'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bun .github/scripts/release-gate.ts "$GITHUB_SHA"
       - name: Resolve the version from apps/desktop/package.json
         id: resolve
         env:
@@ -94,10 +114,10 @@ jobs:
 
   # Builds hold no signing, publish or Sentry key (#3832): they build, inject Sentry's debug ids offline and hand the
   # source maps to the sentry job, then package. Windows and Linux ship what they package (there is no Windows signing
-  # certificate yet); each Mac hands its unsigned inputs to its own sign-mac job. Blacksmith runners (sisyphuslabs org)
-  # and InstaBox for macOS arm64, except macOS x64 and Windows arm64: neither has an Intel Mac and Blacksmith has no
-  # Windows on ARM, so those two stay on GitHub's runners. The Macs are jobs of their own, with these same steps, so each
-  # architecture's signing starts the moment its build is done rather than after every platform's.
+  # certificate yet); the Mac hands each architecture's unsigned inputs to that architecture's sign-mac job. Blacksmith
+  # runners (sisyphuslabs org) and InstaBox for macOS, except Windows arm64: Blacksmith has no Windows on ARM, so it stays
+  # on GitHub's runner. The Mac is a job of its own, with these same steps, so signing starts the moment it is done
+  # rather than after every platform's.
   desktop:
     name: Desktop ${{ matrix.name }}
     needs: version
@@ -127,6 +147,8 @@ jobs:
             }
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      # The hosts build:host compiles (build-host.ts targets): this runner's own.
+      HOSTS: ${{ matrix.os }}-${{ matrix.arch }}
       # Nothing here signs: no certificate reaches a build job.
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps: &desktop-build
@@ -136,15 +158,29 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ github.workspace }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-${{ github.workspace }}-
       - run: bun install --frozen-lockfile
+      # The dictation addon is compiled by the Mac's own clang (build-speech.ts), so both kinds of runner use Xcode 27.
+      - name: Xcode 27, recorded
+        if: matrix.os == 'mac'
+        run: |
+          if ! xcodebuild -version | grep -q '^Xcode 27\.'; then
+            xcode=$(find /Applications -maxdepth 1 -name 'Xcode_27*.app' | sort -V | tail -1)
+            if [ -z "$xcode" ]; then
+              echo "::error title=Xcode::this runner has no Xcode 27: $(xcodebuild -version | tr '\n' ' ')"
+              exit 1
+            fi
+            export DEVELOPER_DIR="$xcode/Contents/Developer"
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
+          echo "Built with macOS $(sw_vers -productVersion), $(xcodebuild -version | tr '\n' ' ')SDK $(xcrun --sdk macosx --show-sdk-version)" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Build the web client, the app and the host
         working-directory: apps/desktop
         env:
@@ -158,7 +194,8 @@ jobs:
         run: |
           bun run build:web
           bun run build
-          bun run build:host "${{ matrix.os }}-${{ matrix.arch }}"
+          # shellcheck disable=SC2086 # one target name per word
+          bun run build:host $HOSTS
       # Offline: sentry-cli injects the debug ids without a token. The scripts and their maps go to the sentry job, which
       # skips upload while Sentry is disabled; the maps are stripped here, before anything is packaged.
       - name: Hand the source maps to the sentry job and strip them from the app
@@ -186,27 +223,63 @@ jobs:
             exit 1
           fi
           echo "$reported"
+      # herdr-core has no build for Windows on ARM, so that installer carries Doriterm's own (#4744).
+      - name: Fetch the pinned herdr-core for Windows on ARM
+        if: matrix.os == 'win' && matrix.arch == 'arm64'
+        working-directory: apps/desktop
+        run: bun scripts/fetch-shipped-core.ts
       - name: Package (electron-builder ${{ matrix.targets }})
         if: matrix.os != 'mac'
         working-directory: apps/desktop
         run: |
           bun x electron-builder --${{ matrix.os }} ${{ matrix.targets }} --${{ matrix.arch }} --publish never \
             "-c.extraMetadata.version=$VERSION"
-      # What electron-builder packages on the signing Mac: the web client, the app, this architecture's host and the
-      # dictation addon, as built here. The sign-mac job refuses a tar whose sha256 is not this job's output.
-      - name: Hand the unsigned inputs to the sign-mac job
+      # The installers are made from this unpacked directory: a wrong fuse wire stops the release before anything is uploaded.
+      - name: The packaged binary carries the release fuse wire
+        if: matrix.os != 'mac'
+        working-directory: apps/desktop
+        run: |
+          bin=$(find dist/release -maxdepth 2 \( -path '*-unpacked/Doriterm' -o -path '*-unpacked/Doriterm.exe' \) -print -quit)
+          test -n "$bin"
+          bun scripts/check-fuses.ts --profile release "$bin"
+      # The setup.exe carries the pinned NSIS stub and plugins (electron-builder.json nsis.customNsisBinary/Resources), never
+      # electron-builder's legacy NSIS 3.04 toolset with its 7-Zip 19.00 nsis7z.dll. 7z is the full 7-Zip the image ships.
+      - name: The installer carries the pinned NSIS toolset
+        if: matrix.os == 'win'
+        working-directory: apps/desktop
+        run: bun scripts/check-nsis-installer.ts dist/release/*-setup.exe
+      # Read from the finished installer: an addon that was built but not packaged stops the release too (#749).
+      - name: The installer carries the dictation addon
+        if: matrix.os == 'win'
+        working-directory: apps/desktop
+        run: bun scripts/check-installer-speech.ts dist/release/*-setup.exe
+      # What electron-builder packages on the signing Mac, per architecture: the web client, the app, that architecture's
+      # host and the dictation addon, as built here. Only the host differs: the bundles are JavaScript, the addon is built
+      # universal (build-speech.ts) and bun build --compile cross-compiles the x64 host from the one x64 runtime Bun ships
+      # (#3846). Each sign-mac job refuses a tar whose sha256 is not this job's output for its architecture.
+      - name: Hand the unsigned inputs to the sign-mac jobs
         id: unsigned
         if: matrix.os == 'mac'
         run: |
-          mkdir -p "$RUNNER_TEMP/unsigned"
-          tar -cf "$RUNNER_TEMP/unsigned/inputs.tar" apps/web/dist apps/desktop/dist/app \
-            "apps/desktop/dist/host/mac-${{ matrix.arch }}" apps/desktop/dist/native
-          echo "sha256=$(shasum -a 256 "$RUNNER_TEMP/unsigned/inputs.tar" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          for host in $HOSTS; do
+            arch=${host#mac-}
+            mkdir -p "$RUNNER_TEMP/unsigned/$arch"
+            tar -cf "$RUNNER_TEMP/unsigned/$arch/inputs.tar" apps/web/dist apps/desktop/dist/app \
+              "apps/desktop/dist/host/$host" apps/desktop/dist/native
+            echo "sha256_$arch=$(shasum -a 256 "$RUNNER_TEMP/unsigned/$arch/inputs.tar" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          done
       - if: matrix.os == 'mac'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: unsigned-mac-${{ matrix.arch }}
-          path: ${{ runner.temp }}/unsigned/inputs.tar
+          name: unsigned-mac-arm64
+          path: ${{ runner.temp }}/unsigned/arm64/inputs.tar
+          if-no-files-found: error
+          retention-days: 1
+      - if: matrix.os == 'mac'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-mac-x64
+          path: ${{ runner.temp }}/unsigned/x64/inputs.tar
           if-no-files-found: error
           retention-days: 1
       # The installer's .blockmap lets electron-updater download only the blocks that changed since the installed version.
@@ -271,7 +344,7 @@ jobs:
             echo "| Field | Value |"
             echo "| --- | --- |"
             echo "| Job status | ${{ job.status }} |"
-            echo "| Runner | ${{ matrix.runner }} (${{ runner.os }} ${{ runner.arch }}) |"
+            echo "| Runner | ${{ runner.name }} (${{ runner.os }} ${{ runner.arch }}) |"
             echo "| Version | $VERSION |"
             echo "| Targets | ${{ matrix.targets }} |"
             echo
@@ -281,41 +354,36 @@ jobs:
               [ -f "$file" ] || continue
               echo "- \`${file#"$RUNNER_TEMP"/out/}\` ($(wc -c < "$file" | tr -d ' ') bytes)"
             done
-            # A Mac hands its unsigned inputs to its sign-mac job instead.
-            if [ -f "$RUNNER_TEMP/unsigned/inputs.tar" ]; then
-              echo "- \`unsigned-mac-${{ matrix.arch }}\` ($(wc -c < "$RUNNER_TEMP/unsigned/inputs.tar" | tr -d ' ') bytes)"
-            fi
+            # The Mac hands each architecture's unsigned inputs to its sign-mac job instead.
+            for tar in "$RUNNER_TEMP"/unsigned/*/inputs.tar; do
+              [ -f "$tar" ] || continue
+              arch=$(basename "$(dirname "$tar")")
+              echo "- \`unsigned-mac-$arch\` ($(wc -c < "$tar" | tr -d ' ') bytes)"
+            done
           } >> "$GITHUB_STEP_SUMMARY"
 
-  desktop-mac-arm64:
+  # Both Macs' inputs from one Apple silicon build (#3846): the x64 build on GitHub's Intel runner took 3:03 where this
+  # job takes about 40 s, and Sign macOS x64 waited for it on the release's critical path. The arm64 host reports its
+  # version here; Sign macOS x64 asks the x64 host under Rosetta 2.
+  desktop-mac:
     name: Desktop ${{ matrix.name }}
     needs: version
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    # Not in the matrix: were the variable changed there, running one failed job again would build the Mac app anew, and
+    # the release with it (#5267).
+    runs-on: ${{ (inputs.mac_runners == 'blacksmith' || (inputs.mac_runners != 'instabox' && vars.DORITERM_RELEASE_MAC_RUNNERS == 'blacksmith')) && 'blacksmith-6vcpu-macos-26' || 'instabox-macos' }}
+    # About 40 s on a warm cache (v0.1.64, v0.1.65); a cold one installs from the network.
+    timeout-minutes: 20
     outputs:
-      sha256: ${{ steps.unsigned.outputs.sha256 }}
+      sha256-arm64: ${{ steps.unsigned.outputs.sha256_arm64 }}
+      sha256-x64: ${{ steps.unsigned.outputs.sha256_x64 }}
     strategy:
       matrix:
         include:
-          - { name: macOS arm64, runner: instabox-macos, os: mac, arch: arm64, targets: dmg zip, files: dmg zip }
+          - { name: macOS (arm64 and x64), os: mac, arch: arm64, targets: dmg zip, files: dmg zip }
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      CSC_IDENTITY_AUTO_DISCOVERY: "false"
-    steps: *desktop-build
-
-  desktop-mac-x64:
-    name: Desktop ${{ matrix.name }}
-    needs: version
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    outputs:
-      sha256: ${{ steps.unsigned.outputs.sha256 }}
-    strategy:
-      matrix:
-        include:
-          - { name: macOS x64, runner: macos-15-intel, os: mac, arch: x64, targets: dmg zip, files: dmg zip }
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
+      # Both Macs' hosts: arm64 natively, x64 cross-compiled (build-host.ts passes --target=bun-darwin-x64).
+      HOSTS: mac-arm64 mac-x64
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps: *desktop-build
 
@@ -330,7 +398,7 @@ jobs:
   # InstaBox: a Linux signer (rcodesign) cannot build the dmg, which must be made from the stapled app on macOS (#3832).
   sign-mac-arm64:
     name: Sign macOS ${{ matrix.arch }}
-    needs: [version, desktop-mac-arm64]
+    needs: [version, desktop-mac]
     runs-on: macos-15
     # Notarizing the app and then the dmg can take Apple a while.
     timeout-minutes: 120
@@ -341,7 +409,7 @@ jobs:
         arch: [arm64]
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      HANDED: ${{ needs.desktop-mac-arm64.outputs.sha256 }}
+      HANDED: ${{ needs.desktop-mac.outputs.sha256-arm64 }}
     steps: &sign-mac
       - name: The macOS signing secrets are set
         env:
@@ -365,7 +433,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       - run: bun install --frozen-lockfile --ignore-scripts --filter @doriface/desktop
@@ -399,8 +467,14 @@ jobs:
           HOST: ${{ runner.temp }}/out/doriface-host-mac-${{ matrix.arch }}
         run: |
           bash .github/scripts/macos-sign-binary.sh "$HOST" apps/desktop/build/entitlements.host.mac.plist
-          # The hardened runtime kills a bun binary at its first start when its entitlements do not let it JIT.
-          "$HOST" --version
+          # The hardened runtime kills a bun binary at its first start when its entitlements do not let it JIT. The x64
+          # host was cross-compiled on Apple silicon, so this is the first time it runs (#1039, #3846).
+          reported=$("$HOST" --version)
+          if [ "$reported" != "doriface-host $VERSION" ]; then
+            echo "::error title=Host version::the host built for $VERSION reports \"$reported\""
+            exit 1
+          fi
+          echo "$reported"
       - name: Package, sign and notarize (electron-builder dmg zip), the standalone host notarized beside it
         working-directory: apps/desktop
         env:
@@ -444,6 +518,9 @@ jobs:
           spctl -a -vv -t open --context context:primary-signature "${dmgs[0]}" 2>&1 | tee "$RUNNER_TEMP/spctl-dmg.txt"
           grep -q "source=Notarized Developer ID" "$RUNNER_TEMP/spctl-dmg.txt"
           bash "$GITHUB_WORKSPACE/.github/scripts/macos-stapler.sh" validate "${dmgs[0]}"
+      - name: The signed app carries the release fuse wire
+        working-directory: apps/desktop
+        run: bun scripts/check-fuses.ts --profile release "$(ls -d dist/release/mac*/Doriterm.app)"
       - name: The standalone host is signed and notarized
         run: bash .github/scripts/macos-assess-binary.sh "$RUNNER_TEMP/out/doriface-host-mac-${{ matrix.arch }}"
       # The zip's .blockmap lets electron-updater download only the blocks that changed since the installed version. The
@@ -505,10 +582,10 @@ jobs:
 
   sign-mac-x64:
     name: Sign macOS ${{ matrix.arch }}
-    needs: [version, desktop-mac-x64]
+    needs: [version, desktop-mac]
     # Apple silicon, like the arm64 job: the Intel runner took 10:05 to package, sign and notarize where Apple silicon
-    # took 6:22 (run 49257882284), and this job is the release's critical path. The x64 host's --version check runs it
-    # under Rosetta 2, with the same hardened runtime and entitlements.
+    # took 6:22 (run 49257882284). The x64 host's --version check runs it under Rosetta 2, with the same hardened runtime
+    # and entitlements, and is where the cross-compiled x64 host first reports its version (#3846).
     runs-on: macos-15
     timeout-minutes: 120
     permissions:
@@ -518,7 +595,7 @@ jobs:
         arch: [x64]
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      HANDED: ${{ needs.desktop-mac-x64.outputs.sha256 }}
+      HANDED: ${{ needs.desktop-mac.outputs.sha256-x64 }}
     steps: *sign-mac
 
   # The one job that holds SENTRY_AUTH_TOKEN in a release (#3832): it uploads the scripts and source maps every build
@@ -526,7 +603,7 @@ jobs:
   # wait for it, so a release whose maps did not reach Sentry stays a draft, as when each build uploaded its own.
   sentry:
     name: Sentry source maps
-    needs: [version, desktop, desktop-mac-arm64, desktop-mac-x64, web]
+    needs: [version, desktop, desktop-mac, web]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -578,7 +655,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -638,13 +715,18 @@ jobs:
     with:
       label: ${{ needs.version.outputs.version }}
 
+  # On GitHub's runner, next to the artifact store (#3846): on a Blacksmith runner the 2.1 GB of artifacts came down at
+  # about 10 MB/s (3:00-3:25 of this job in v0.1.64 and v0.1.65), where a GitHub-hosted runner reads them in seconds. It
+  # holds no key beyond the run's own token, and builds nothing.
   release:
     name: Draft release
     needs: [version, desktop, sign-mac-arm64, sign-mac-x64, web]
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
+    outputs:
+      id: ${{ steps.draft.outputs.id }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -677,9 +759,14 @@ jobs:
       - name: Release notes
         run: bun .github/scripts/release-notes.ts "$VERSION" assets > "$RUNNER_TEMP/notes.md"
       - name: Create or refresh the draft release
+        id: draft
         run: |
           pre=()
           [ "$PRERELEASE" = true ] && pre=(--prerelease)
+          # Never pass --target "$GITHUB_SHA": GitHub's release endpoint diffs an explicit target_commitish against the
+          # default branch and rejects GITHUB_TOKEN with 403 whenever a workflow PR merged to dev while this release was
+          # building (#4650, #4653, cli/cli#9514). On tag pushes $TAG already points at $GITHUB_SHA; on workflow_dispatch
+          # the release stays an unpublished draft.
           draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)
           case "$draft" in
             false)
@@ -691,13 +778,15 @@ jobs:
               gh release view "$TAG" --json assets --jq '.assets[].name' | while read -r name; do
                 gh release delete-asset "$TAG" "$name" --yes
               done
-              gh release edit "$TAG" --title "Doriterm $TAG" --notes-file "$RUNNER_TEMP/notes.md" --target "$GITHUB_SHA" "${pre[@]}"
+              gh release edit "$TAG" --title "Doriterm $TAG" --notes-file "$RUNNER_TEMP/notes.md" "${pre[@]}"
               ;;
             *)
-              gh release create "$TAG" --draft --title "Doriterm $TAG" --notes-file "$RUNNER_TEMP/notes.md" --target "$GITHUB_SHA" "${pre[@]}"
+              gh release create "$TAG" --draft --title "Doriterm $TAG" --notes-file "$RUNNER_TEMP/notes.md" "${pre[@]}"
               ;;
           esac
           gh release upload "$TAG" assets/*
+          # Sign finds the draft by this: the list its tag is looked up in can lack a draft for a while (#4513).
+          gh release view "$TAG" --json databaseId --jq '"id=\(.databaseId)"' >> "$GITHUB_OUTPUT"
       - name: Every asset is attached at its size
         run: |
           (cd assets && for file in *; do echo "$file $(wc -c < "$file" | tr -d ' ')"; done) | sort > "$RUNNER_TEMP/local.txt"
@@ -720,21 +809,23 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # The smokes test the artifact that becomes the release asset, as soon as its build (or, for the Mac, its signing) is
+  # done, rather than after the draft (#3846): download-artifact checks the artifact's digest, and attach-bench checks
+  # that the draft's SHA256SUMS.txt lists the very bytes each smoke recorded, before anything is signed or published.
   smoke-linux:
     name: Smoke Linux x64 AppImage
-    needs: [version, release]
+    needs: [version, desktop]
     # GitHub's runner on purpose: this smoke stands for a stock Ubuntu 24.04 desktop, AppArmor's user-namespace
     # restriction included, which a Blacksmith microVM's kernel does not have.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      # A draft release is only visible to a token that can write to the repository.
-      contents: write
+      contents: read
     env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.version.outputs.version }}
-      TAG: ${{ needs.version.outputs.tag }}
+      # Every launch below runs the file the draft ships and never updates it (#3997): a version below the live stable
+      # would download that stable and install it over the AppImage on quit, and the later steps would find no file.
+      DORITERM_UPDATES: "off"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -757,19 +848,27 @@ jobs:
           ln -s herdr-core "$RUNNER_TEMP/hc/hc"
           echo "HC_BIN=$RUNNER_TEMP/hc/hc" >> "$GITHUB_ENV"
       - run: bun install --frozen-lockfile
-      - name: Download the AppImage from the draft release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-linux-x64
+          path: ${{ runner.temp }}/dl
+      - name: The AppImage this smoke tests, by sha256
+        working-directory: ${{ runner.temp }}/dl
         run: |
-          mkdir -p "$RUNNER_TEMP/dl"
-          cd "$RUNNER_TEMP/dl"
-          gh release download "$TAG" --pattern SHA256SUMS.txt --pattern "Doriterm-$VERSION-x86_64.AppImage"
-          sha256sum --check --ignore-missing --strict SHA256SUMS.txt
+          mkdir -p "$RUNNER_TEMP/smoked"
+          sha256sum -- "Doriterm-$VERSION-x86_64.AppImage" | tee "$RUNNER_TEMP/smoked/linux-x64.txt"
           chmod +x "Doriterm-$VERSION-x86_64.AppImage"
           echo "APPIMAGE=$RUNNER_TEMP/dl/Doriterm-$VERSION-x86_64.AppImage" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoked-linux-x64
+          path: ${{ runner.temp }}/smoked/linux-x64.txt
+          if-no-files-found: error
+          retention-days: 1
       # The AppImage carries its own statically linked FUSE 2 runtime, so it needs no libfuse.so.2: stock Ubuntu 24.04
       # ships FUSE 3 only, and a missing libfuse.so.2 is the "dlopen(): error loading libfuse.so.2" users hit. This step
       # fails when the library is present, so the launch below can never pass on a machine that hides the dependency.
-      # Ubuntu's AppArmor also blocks the user namespaces Chromium's sandbox needs, and the app keeps its sandbox on.
-      - name: No FUSE 2 on this runner, and the Chromium sandbox
+      - name: No FUSE 2 on this runner
         run: |
           if ldconfig -p | grep -q 'libfuse\.so\.2'; then
             echo "::error title=libfuse.so.2 is installed::the AppImage launch would not prove it carries its own runtime"
@@ -780,11 +879,39 @@ jobs:
             echo "::error title=No /dev/fuse::the AppImage runtime mounts its payload through the kernel's FUSE"
             exit 1
           fi
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Stock Ubuntu 24.04's AppArmor blocks unprivileged user namespaces, so AppRun's probe starts the app with
+      # --no-sandbox, as before: the app still opens there.
+      - name: The AppImage starts on stock Ubuntu 24.04, sandbox off by the probe
+        working-directory: apps/desktop
+        env:
+          DORIFACE_E2E_EXECUTABLE: ${{ env.APPIMAGE }}
+          DORIFACE_E2E_DRIVER: cdp
+          DORIFACE_E2E_EXPECT_SANDBOX: "off"
+        run: xvfb-run --auto-servernum bun run test:e2e e2e/linux-sandbox.e2e.ts
+      # Desktop integration tools install this entry, and doriface: links open through it: it must leave the sandbox
+      # decision to AppRun's probe.
+      - name: The desktop entry carries no sandbox override
+        run: |
+          cd "$RUNNER_TEMP"
+          "$APPIMAGE" --appimage-extract '*.desktop' >/dev/null
+          grep -x 'Exec=AppRun %U' squashfs-root/*.desktop
+      # AppRun probes user namespaces on every launch path (direct, desktop entry, deep link, post-update relaunch).
+      # Relaxing the restriction here makes the launches below take the sandboxed branch, as on Fedora, Debian or Arch.
+      - name: Allow the Chromium sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: The AppImage's renderers run under the OS sandbox where user namespaces work
+        working-directory: apps/desktop
+        env:
+          DORIFACE_E2E_EXECUTABLE: ${{ env.APPIMAGE }}
+          DORIFACE_E2E_DRIVER: cdp
+          DORIFACE_E2E_EXPECT_SANDBOX: "on"
+        run: xvfb-run --auto-servernum bun run test:e2e e2e/linux-sandbox.e2e.ts
+      # Driven over Chromium's DevTools protocol, which needs no Node inspector in the downloaded binary.
       - name: The AppImage launches and attaches a terminal
         working-directory: apps/desktop
         env:
           DORIFACE_E2E_EXECUTABLE: ${{ env.APPIMAGE }}
+          DORIFACE_E2E_DRIVER: cdp
           DEBUG: pw:browser
         run: xvfb-run --auto-servernum bun run test:e2e e2e/launch.e2e.ts e2e/terminal.e2e.ts
       # docs/getting-started.md through the hosted relay (#672): this AppImage's host dials dori.ninehills.tech, and a
@@ -795,48 +922,62 @@ jobs:
         working-directory: apps/desktop
         env:
           DORIFACE_E2E_EXECUTABLE: ${{ env.APPIMAGE }}
+          DORIFACE_E2E_DRIVER: cdp
           DORIFACE_HOSTED_RELAY_SMOKE: "1"
           DORIFACE_RELAY_TRAFFIC: test
         run: xvfb-run --auto-servernum bun run test:e2e e2e/hosted-relay-pair.e2e.ts
+      # Every launch above must have run the file the draft ships: an app that updated itself would have replaced it (#3997).
+      - name: The AppImage under test is still the file the draft ships
+        working-directory: ${{ runner.temp }}/dl
+        run: sha256sum -c -- "$RUNNER_TEMP/smoked/linux-x64.txt"
       - name: Workflow summary
         if: always()
         run: |
           {
-            echo "## Smoke: Linux x64 AppImage from the draft release"
+            echo "## Smoke: Linux x64 AppImage"
             echo
             echo "| Field | Value |"
             echo "| --- | --- |"
             echo "| Job status | ${{ job.status }} |"
             echo "| File | Doriterm-$VERSION-x86_64.AppImage |"
-            echo "| Checks | launch.e2e.ts, terminal.e2e.ts and hosted-relay-pair.e2e.ts (pairs through dori.ninehills.tech) against the downloaded file |"
+            echo "| Checks | linux-sandbox.e2e.ts (sandbox off on stock 24.04, on once user namespaces work), the desktop entry's Exec line, launch.e2e.ts, terminal.e2e.ts and hosted-relay-pair.e2e.ts (pairs through dori.ninehills.tech) against the downloaded file |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   smoke-mac:
     name: Smoke macOS arm64 zip and dmg
-    needs: [version, release]
-    runs-on: instabox-macos
+    needs: [version, sign-mac-arm64]
+    runs-on: ${{ (inputs.mac_runners == 'blacksmith' || (inputs.mac_runners != 'instabox' && vars.DORITERM_RELEASE_MAC_RUNNERS == 'blacksmith')) && 'blacksmith-6vcpu-macos-26' || 'instabox-macos' }}
     timeout-minutes: 25
     permissions:
-      contents: write
+      contents: read
     env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.version.outputs.version }}
-      TAG: ${{ needs.version.outputs.tag }}
+      # The launch tests the app the draft ships, never a newer release it would fetch and stage on quit (#3997).
+      DORITERM_UPDATES: "off"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           sparse-checkout: .github/scripts
-      - name: Download the zip, the dmg and the standalone host from the draft release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-mac-arm64
+          path: ${{ runner.temp }}/dl
+      - name: The zip, the dmg and the standalone host this smoke tests, by sha256
+        working-directory: ${{ runner.temp }}/dl
         run: |
-          mkdir -p "$RUNNER_TEMP/dl"
-          cd "$RUNNER_TEMP/dl"
           zip="Doriterm-$VERSION-arm64-mac.zip"
           dmg="Doriterm-$VERSION-arm64.dmg"
           host=doriface-host-mac-arm64
-          gh release download "$TAG" --pattern SHA256SUMS.txt --pattern "$zip" --pattern "$dmg" --pattern "$host"
-          grep -E "  ($zip|$dmg|$host)\$" SHA256SUMS.txt | shasum -a 256 --check
+          mkdir -p "$RUNNER_TEMP/smoked"
+          shasum -a 256 -- "$zip" "$dmg" "$host" | tee "$RUNNER_TEMP/smoked/mac-arm64.txt"
           ditto -x -k "$zip" app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoked-mac-arm64
+          path: ${{ runner.temp }}/smoked/mac-arm64.txt
+          if-no-files-found: error
+          retention-days: 1
       - name: The dmg is notarized and stapled
         working-directory: ${{ runner.temp }}/dl
         run: |
@@ -878,7 +1019,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "## Smoke: macOS arm64 zip and dmg from the draft release"
+            echo "## Smoke: macOS arm64 zip and dmg"
             echo
             echo "| Field | Value |"
             echo "| --- | --- |"
@@ -887,10 +1028,111 @@ jobs:
             echo "| Checks | checksums, codesign --verify, spctl (Notarized Developer ID), stapler validate, bundle version, launch; doriface-host-mac-arm64: codesign --verify --strict, Developer ID, hardened runtime, spctl -t install (Notarized Developer ID), --version |"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # The x64 app on a real Intel Mac (#4721): Sign macOS x64 only asks its host for the version, under Rosetta 2. GitHub's
+  # Intel image, since neither InstaBox nor Blacksmith has one. Installed as a person does it: the dmg marked as a browser
+  # download, the app copied to /Applications.
+  smoke-mac-x64:
+    name: Smoke macOS x64 zip and dmg
+    needs: [version, sign-mac-x64]
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      # The launch tests the app the draft ships, never a newer release it would fetch and stage on quit (#3997).
+      DORITERM_UPDATES: "off"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-mac-x64
+          path: ${{ runner.temp }}/dl
+      - name: This is an Intel Mac, not Rosetta 2
+        run: |
+          sw_vers
+          sysctl -n machdep.cpu.brand_string
+          [ "$(uname -m)" = x86_64 ]
+          [ "$(sysctl -in sysctl.proc_translated || echo 0)" != 1 ]
+      - name: The zip, the dmg and the standalone host this smoke tests, by sha256
+        working-directory: ${{ runner.temp }}/dl
+        run: |
+          zip="Doriterm-$VERSION-x64-mac.zip"
+          dmg="Doriterm-$VERSION-x64.dmg"
+          host=doriface-host-mac-x64
+          mkdir -p "$RUNNER_TEMP/smoked"
+          shasum -a 256 -- "$zip" "$dmg" "$host" | tee "$RUNNER_TEMP/smoked/mac-x64.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoked-mac-x64
+          path: ${{ runner.temp }}/smoked/mac-x64.txt
+          if-no-files-found: error
+          retention-days: 1
+      - name: Install the dmg as a browser download, and unpack the zip
+        working-directory: ${{ runner.temp }}/dl
+        run: |
+          dmg="Doriterm-$VERSION-x64.dmg"
+          xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" "$dmg"
+          spctl -a -vv -t open --context context:primary-signature "$dmg" 2>&1 | tee spctl-dmg.txt
+          grep -q "source=Notarized Developer ID" spctl-dmg.txt
+          bash "$GITHUB_WORKSPACE/.github/scripts/macos-stapler.sh" validate "$dmg"
+          mkdir mnt
+          hdiutil attach -nobrowse -readonly -mountpoint "$PWD/mnt" "$dmg"
+          ditto mnt/Doriterm.app /Applications/Doriterm.app
+          hdiutil detach mnt
+          xattr -p com.apple.quarantine /Applications/Doriterm.app
+          ditto -x -k "Doriterm-$VERSION-x64-mac.zip" app
+      - name: Both apps are signed, notarized, x86_64 and this version
+        working-directory: ${{ runner.temp }}/dl
+        run: |
+          for app in /Applications/Doriterm.app app/Doriterm.app; do
+            codesign --verify --deep --strict --verbose=2 "$app"
+            spctl -a -vv -t exec "$app" 2>&1 | tee spctl-app.txt
+            grep -q "source=Notarized Developer ID" spctl-app.txt
+            bash "$GITHUB_WORKSPACE/.github/scripts/macos-stapler.sh" validate "$app"
+            archs=$(lipo -archs "$app/Contents/MacOS/Doriterm")
+            bundled=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Contents/Info.plist")
+            if [ "$archs $bundled" != "x86_64 $VERSION" ]; then
+              echo "::error title=Wrong app::$app is $archs $bundled, expected x86_64 $VERSION"
+              exit 1
+            fi
+          done
+      # Nobody is here to answer the question macOS asks before it opens a download, so the mark goes once spctl has
+      # assessed the app with it.
+      - name: The installed app starts and draws its first window
+        run: |
+          xattr -dr com.apple.quarantine /Applications/Doriterm.app
+          bun .github/scripts/app-first-window.ts /Applications/Doriterm.app/Contents/MacOS/Doriterm "$RUNNER_TEMP/profile"
+      - name: The standalone host is signed and notarized and starts
+        working-directory: ${{ runner.temp }}/dl
+        run: |
+          chmod +x doriface-host-mac-x64
+          bash "$GITHUB_WORKSPACE/.github/scripts/macos-assess-binary.sh" doriface-host-mac-x64
+          ./doriface-host-mac-x64 --version
+      - name: Workflow summary
+        if: always()
+        run: |
+          {
+            echo "## Smoke: macOS x64 zip and dmg"
+            echo
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Job status | ${{ job.status }} |"
+            echo "| Machine | $(sysctl -n machdep.cpu.brand_string), macOS $(sw_vers -productVersion) |"
+            echo "| Files | Doriterm-$VERSION-x64.dmg, Doriterm-$VERSION-x64-mac.zip, doriface-host-mac-x64 |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   smoke-windows:
     name: Smoke Windows ${{ matrix.arch }} setup.exe
-    needs: [version, release]
+    needs: [version, desktop]
     runs-on: ${{ matrix.runner }}
+    # The arm64 installer takes about 4.5 minutes to install silently on GitHub's Windows on ARM runner.
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -899,22 +1141,31 @@ jobs:
           - { arch: x64, runner: blacksmith-4vcpu-windows-2025 }
           - { arch: arm64, runner: windows-11-arm }
     permissions:
-      contents: write
+      contents: read
     env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.version.outputs.version }}
-      TAG: ${{ needs.version.outputs.tag }}
       SETUP: Doriterm-${{ needs.version.outputs.version }}-${{ matrix.arch }}-setup.exe
+      # The launch tests the app the draft ships, never a newer release it would fetch and install on quit (#3997).
+      DORITERM_UPDATES: "off"
       # Git Bash would turn the installer's /S flag into a path.
       MSYS2_ARG_CONV_EXCL: "*"
     steps:
-      - name: Download the installer from the draft release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-win-${{ matrix.arch }}
+          path: ${{ runner.temp }}/dl
+      - name: The installer this smoke tests, by sha256
+        working-directory: ${{ runner.temp }}/dl
         run: |
-          mkdir -p "$RUNNER_TEMP/dl"
-          cd "$RUNNER_TEMP/dl"
-          gh release download "$TAG" --pattern SHA256SUMS.txt --pattern "$SETUP"
-          grep -E "  $SETUP\$" SHA256SUMS.txt | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/smoked"
+          # Written out rather than sha256sum's own line, which Git for Windows may mark with a binary-mode '*'.
+          printf '%s  %s\n' "$(sha256sum < "$SETUP" | cut -d ' ' -f 1)" "$SETUP" | tee "$RUNNER_TEMP/smoked/win-${{ matrix.arch }}.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoked-win-${{ matrix.arch }}
+          path: ${{ runner.temp }}/smoked/win-${{ matrix.arch }}.txt
+          if-no-files-found: error
+          retention-days: 1
       - name: Install it for this user, silently
         working-directory: ${{ runner.temp }}/dl
         run: |
@@ -972,7 +1223,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "## Smoke: Windows ${{ matrix.arch }} setup.exe from the draft release"
+            echo "## Smoke: Windows ${{ matrix.arch }} setup.exe"
             echo
             echo "| Field | Value |"
             echo "| --- | --- |"
@@ -982,11 +1233,12 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # The render bench's table and runs (Doriterm-<version>-render-bench.md and .json) join the draft once the bench has
-  # passed and the smokes are done, so no smoke reads SHA256SUMS.txt while it is replaced. They are listed in it, since
-  # the mirror refuses an asset that is not, and named in the notes; Sign and the staging mirror wait for this job.
+  # passed and the smokes are done. They are listed in SHA256SUMS.txt, since the mirror refuses an asset that is not, and
+  # named in the notes; Sign and the staging mirror wait for this job. First it checks that every file a smoke tested is
+  # in the draft's SHA256SUMS.txt at the sha256 that smoke recorded (#3846), so what is signed is what was smoked.
   attach-bench:
     name: Attach the render bench
-    needs: [version, release, render-bench, smoke-linux, smoke-mac, smoke-windows]
+    needs: [version, release, render-bench, smoke-linux, smoke-mac, smoke-mac-x64, smoke-windows]
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     permissions:
@@ -1005,6 +1257,40 @@ jobs:
         with:
           name: render-bench
           path: ${{ runner.temp }}/bench
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: smoked-*
+          path: ${{ runner.temp }}/smoked
+          merge-multiple: true
+      - name: The draft's checksums list exactly what the smokes tested
+        run: |
+          gh release download "$TAG" --pattern SHA256SUMS.txt --output "$RUNNER_TEMP/SHA256SUMS.draft.txt"
+          expected=(
+            "Doriterm-$VERSION-x86_64.AppImage"
+            "Doriterm-$VERSION-x64-setup.exe"
+            "Doriterm-$VERSION-arm64-setup.exe"
+            "Doriterm-$VERSION-arm64-mac.zip"
+            "Doriterm-$VERSION-arm64.dmg"
+            doriface-host-mac-arm64
+            "Doriterm-$VERSION-x64-mac.zip"
+            "Doriterm-$VERSION-x64.dmg"
+            doriface-host-mac-x64
+          )
+          cat "$RUNNER_TEMP"/smoked/*.txt > "$RUNNER_TEMP/smoked.txt"
+          cat "$RUNNER_TEMP/smoked.txt"
+          for name in "${expected[@]}"; do
+            if [ "$(awk -v n="$name" '$2 == n' "$RUNNER_TEMP/smoked.txt" | wc -l)" -ne 1 ]; then
+              echo "::error title=Smoke record::no single smoke recorded $name"
+              exit 1
+            fi
+          done
+          while read -r sum name; do
+            if ! grep -qxF "$sum  $name" "$RUNNER_TEMP/SHA256SUMS.draft.txt"; then
+              echo "::error title=Not what was smoked::the draft's SHA256SUMS.txt does not list $name at $sum, the bytes its smoke tested"
+              exit 1
+            fi
+          done < "$RUNNER_TEMP/smoked.txt"
+          echo "every smoked file is in the draft at the sha256 its smoke tested (${#expected[@]} files)"
       - name: Attach the results and list them in SHA256SUMS.txt
         working-directory: ${{ runner.temp }}/bench
         run: |
@@ -1015,7 +1301,6 @@ jobs:
             ls -la
             exit 1
           fi
-          gh release download "$TAG" --pattern SHA256SUMS.txt --output "$RUNNER_TEMP/SHA256SUMS.draft.txt"
           # A re-run of this job replaces the bench's lines rather than listing a file twice.
           {
             grep -v -E '  [^ ]+-render-bench\.(md|json)$' "$RUNNER_TEMP/SHA256SUMS.draft.txt"
@@ -1029,7 +1314,9 @@ jobs:
           export LC_ALL=C
           gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"' | sort > "$RUNNER_TEMP/remote.txt"
           awk '{ print $2 }' "$RUNNER_TEMP/SHA256SUMS.txt" | sort > "$RUNNER_TEMP/listed.txt"
-          cut -d ' ' -f 1 "$RUNNER_TEMP/remote.txt" | grep -v -x SHA256SUMS.txt | comm -23 - "$RUNNER_TEMP/listed.txt" > "$RUNNER_TEMP/unlisted.txt"
+          # Neither checksum file lists itself; the signature is there when this job is re-run after Sign (#2695).
+          cut -d ' ' -f 1 "$RUNNER_TEMP/remote.txt" | grep -v -x -e SHA256SUMS.txt -e SHA256SUMS.txt.sig \
+            | comm -23 - "$RUNNER_TEMP/listed.txt" > "$RUNNER_TEMP/unlisted.txt"
           if [ -s "$RUNNER_TEMP/unlisted.txt" ]; then
             echo "::error title=Unlisted asset::not in SHA256SUMS.txt: $(tr '\n' ' ' < "$RUNNER_TEMP/unlisted.txt")"
             exit 1
@@ -1066,7 +1353,7 @@ jobs:
     name: Sign the draft's checksums
     if: github.event_name == 'push'
     # sentry too: a release whose source maps did not reach Sentry stays a draft.
-    needs: [version, smoke-linux, smoke-mac, smoke-windows, attach-bench, sentry]
+    needs: [version, release, smoke-linux, smoke-mac, smoke-mac-x64, smoke-windows, attach-bench, sentry]
     # A GitHub-hosted runner: it holds the release signing key, so it builds nothing and installs only what
     # release-r2.ts imports (@doriface/crypto), without install scripts (#3832).
     runs-on: ubuntu-latest
@@ -1076,8 +1363,7 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      TAG: ${{ needs.version.outputs.tag }}
+      DRAFT: ${{ needs.release.outputs.id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1087,20 +1373,20 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - run: bun install --frozen-lockfile --ignore-scripts --filter @doriface/crypto
       - name: Download the draft's checksums
-        run: gh release download "$TAG" --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/sign"
+        run: bun .github/scripts/draft-asset.ts download "$DRAFT" SHA256SUMS.txt "$RUNNER_TEMP/sign"
       - name: Sign them
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: bun .github/scripts/release-r2.ts sign --dir "$RUNNER_TEMP/sign"
       - name: Attach the signature to the draft
-        run: gh release upload "$TAG" "$RUNNER_TEMP/sign/SHA256SUMS.txt.sig" --clobber
+        run: bun .github/scripts/draft-asset.ts attach "$DRAFT" "$RUNNER_TEMP/sign/SHA256SUMS.txt.sig"
 
   publish:
     name: Publish
     if: github.event_name == 'push'
-    # The sign job puts SHA256SUMS.txt.sig on the draft, and the first step refuses without it: a release is never public
+    # The sign job puts SHA256SUMS.txt.sig on the draft, and draft-asset.ts refuses without it: a release is never public
     # unsigned (#2297).
-    needs: [version, smoke-linux, smoke-mac, smoke-windows, attach-bench, sign]
+    needs: [version, release, smoke-linux, smoke-mac, smoke-mac-x64, smoke-windows, attach-bench, sign]
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     permissions:
@@ -1110,15 +1396,16 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.version.outputs.tag }}
+      DRAFT: ${{ needs.release.outputs.id }}
     steps:
-      - name: The draft carries its signature
-        run: |
-          if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx SHA256SUMS.txt.sig; then
-            echo "::error title=Publish::$TAG has no SHA256SUMS.txt.sig, so it stays a draft; re-run the Sign job"
-            exit 1
-          fi
-      - name: Publish the draft
-        run: gh release edit "$TAG" --draft=false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Publish the signed draft
+        run: bun .github/scripts/draft-asset.ts publish "$DRAFT" "$TAG"
       # Every asset is now permanently attached to the published release (and mirror reads from the release, not Actions
       # artifacts), so drop the ~1.84 GB of intermediate build artifacts at once: what shipped (desktop-*, web), the Macs'
       # unsigned inputs (unsigned-mac-*) and the source maps Sentry already has (sourcemaps-*).
@@ -1130,6 +1417,12 @@ jobs:
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
           done < <(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
             --jq '.artifacts[] | select((.name | test("^(desktop|unsigned|sourcemaps)-")) or .name == "web") | .id')
+      # The homebrew job is skipped then, and a skipped job can say nothing itself (#4653).
+      - name: Homebrew cask not updated
+        if: needs.version.outputs.prerelease == 'false' && vars.HOMEBREW_TAP_APP_ID == ''
+        run: |
+          echo "::warning title=Homebrew cask NOT updated::vars.HOMEBREW_TAP_APP_ID is not set (#4653), so brew still installs the version before"
+          printf '## Homebrew cask: NOT updated\n\n`vars.HOMEBREW_TAP_APP_ID` is not set (#4653).\n\n' >> "$GITHUB_STEP_SUMMARY"
       - name: Workflow summary
         if: always()
         run: |
@@ -1140,6 +1433,94 @@ jobs:
             echo "| --- | --- |"
             echo "| Job status | ${{ job.status }} |"
             echo "| Release | https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Moves the Homebrew cask (Casks/doriterm.rb in code-yeongyu/homebrew-tap) to the release Publish just made public,
+  # in the same run, so `brew install --cask` never offers an older Doriterm than GitHub does (#3360). Stable tags
+  # only: the cask follows stable. Each sha256 is the release's SHA256SUMS.txt entry for that DMG, checked against
+  # GitHub's own digest of the asset (homebrew-cask.ts). A short-lived GitHub App installation token
+  # (vars.HOMEBREW_TAP_APP_ID + secrets.HOMEBREW_TAP_APP_PRIVATE_KEY) is minted strictly for code-yeongyu/homebrew-tap
+  # with Contents: write and revoked at job end; the job builds and installs nothing (#3832, #4653). Until
+  # vars.HOMEBREW_TAP_APP_ID is set the whole job is skipped, so it never shows green for a cask it did not move, and
+  # Publish says "NOT updated"; once set, every error fails the job, a cask the tap does not serve included.
+  homebrew:
+    name: Update the Homebrew cask
+    if: github.event_name == 'push' && needs.version.outputs.prerelease == 'false' && vars.HOMEBREW_TAP_APP_ID != ''
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Two releases a few minutes apart push to the tap one after the other; homebrew-cask.ts leaves a cask a newer
+    # release already moved.
+    concurrency:
+      group: homebrew-tap
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.version.outputs.tag }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Read the release's checksums and GitHub's digests
+        run: |
+          mkdir -p "$RUNNER_TEMP/cask"
+          gh release download "$TAG" --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/cask"
+          gh release view "$TAG" --json assets --jq '[.assets[] | {name, digest}]' > "$RUNNER_TEMP/cask/assets.json"
+      - name: Mint a short-lived token for code-yeongyu/homebrew-tap
+        id: tap-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.HOMEBREW_TAP_APP_ID }}
+          private-key: ${{ secrets.HOMEBREW_TAP_APP_PRIVATE_KEY }}
+          owner: code-yeongyu
+          repositories: homebrew-tap
+          permission-contents: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: code-yeongyu/homebrew-tap
+          token: ${{ steps.tap-token.outputs.token }}
+          path: tap
+      - name: Move the cask to this release
+        id: cask
+        run: |
+          bun .github/scripts/homebrew-cask.ts --version "$VERSION" --sums "$RUNNER_TEMP/cask/SHA256SUMS.txt" \
+            --assets "$RUNNER_TEMP/cask/assets.json" --cask tap/Casks/doriterm.rb
+      - name: Push the cask to the tap
+        if: steps.cask.outputs.changed == 'true'
+        working-directory: tap
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/doriterm.rb
+          git commit -m "Update doriterm to $TAG"
+          git push origin HEAD
+      # What brew installs is what the tap serves, so the job's success rests on that and not on the push.
+      - name: Read the cask back from the tap
+        id: readback
+        run: |
+          gh api -H "Accept: application/vnd.github.raw" repos/code-yeongyu/homebrew-tap/contents/Casks/doriterm.rb \
+            > "$RUNNER_TEMP/cask/tap.rb"
+          bun .github/scripts/homebrew-cask.ts --verify --version "$VERSION" --sums "$RUNNER_TEMP/cask/SHA256SUMS.txt" \
+            --assets "$RUNNER_TEMP/cask/assets.json" --cask "$RUNNER_TEMP/cask/tap.rb"
+      - name: Workflow summary
+        if: always()
+        run: |
+          {
+            echo "## Homebrew cask"
+            echo
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Job status | ${{ job.status }} |"
+            echo "| Version | ${VERSION:-not resolved} |"
+            echo "| Cask moved | ${{ steps.cask.outputs.changed || 'no' }} |"
+            echo "| Read back from the tap | ${{ steps.readback.outcome == 'success' && 'yes' || 'NOT confirmed' }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # The mirror job lives in release-mirror.yml (run by hand for an already-published release); these call it.
@@ -1158,7 +1539,7 @@ jobs:
   mirror-staging:
     name: Mirror the draft to staging.dori.ninehills.tech
     if: github.event_name == 'workflow_dispatch'
-    needs: [version, smoke-linux, smoke-mac, smoke-windows, attach-bench, sentry]
+    needs: [version, smoke-linux, smoke-mac, smoke-mac-x64, smoke-windows, attach-bench, sentry]
     permissions:
       contents: write
     uses: ./.github/workflows/release-mirror.yml

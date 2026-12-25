@@ -1,6 +1,7 @@
 import { cn, useT } from "@doriface/ui";
 import type { WTerm } from "@wterm/react";
 import { ArrowDown } from "lucide-react";
+import { createTerminalScrollStore, scrollTerminal, scrollViewTo, type ScrollState } from "./terminal-scroll-store.ts";
 import {
   type PointerEvent as ReactPointerEvent,
   useCallback,
@@ -12,151 +13,18 @@ import {
 } from "react";
 import {
   awayFromBottom,
-  maxScrollTop,
-  type ScrollBox,
   scrollbarGrabAt,
-  scrollbarLane,
   scrollbarRowAt,
   scrollbarThumb,
   scrollRows,
-  type ScrollTarget,
   scrollTopAtRow,
-  scrollTopFor,
 } from "./scrollbar.ts";
 
 /** Herdr's thumb and rail: 4 px on a 1 px rail, 2 px in from the edge, in a lane at least 8 px wide. */
 const THUMB_WIDTH = 4;
 const THUMB_INSET = 2;
-const LANE_MIN = 8;
 /** Herdr hides the bar below five columns. */
 const MIN_COLS = 5;
-
-/** What the overlay draws from: the scroll box, and where the grid sits inside the terminal's padding. */
-interface ScrollView {
-  readonly box: ScrollBox;
-  readonly alt: boolean;
-  readonly cols: number;
-  readonly padTop: number;
-  readonly padBottom: number;
-  /** The scrollbar's lane width: from the text's end to the pane's right edge, at least {@link LANE_MIN}. */
-  readonly lane: number;
-}
-
-const px = (value: string): number => parseFloat(value) || 0;
-
-interface CachedGeometry {
-  readonly wt: WTerm;
-  readonly cols: number;
-  readonly rows: number;
-  readonly styleKey: string;
-  readonly rowHeight: number;
-  readonly padTop: number;
-  readonly padBottom: number;
-  readonly lane: number;
-}
-
-/** Cheap O(1) inline style fingerprint so font-size / adjust-cell-height changes invalidate cached row metrics (#3611). */
-function styleKeyOf(element: HTMLElement): string {
-  const s = element.style;
-  return `${s.getPropertyValue("--term-cell-width")}|${s.getPropertyValue("--term-cell-height")}|${s.fontSize ?? ""}|${s.lineHeight ?? ""}|${element.className ?? ""}`;
-}
-
-function readGeometry(wt: WTerm, styleKey: string): CachedGeometry | null {
-  const element = wt.element;
-  const row = element.querySelector<HTMLElement>(".term-row:not(.term-scrollback-row)");
-  const rowHeight = row?.getBoundingClientRect().height ?? 0;
-  if (rowHeight <= 0) return null;
-  const style = getComputedStyle(element);
-  // wterm sets the cell width it lays the grid out with; the text ends `cols` cells past the content box's left.
-  const cell = px(element.style.getPropertyValue("--term-cell-width"));
-  const textEnd = px(style.borderLeftWidth) + px(style.paddingLeft) + wt.cols * cell;
-  const lane =
-    cell > 0 ? scrollbarLane(element.offsetWidth, textEnd, LANE_MIN) : Math.max(px(style.paddingRight), LANE_MIN);
-  return {
-    wt,
-    cols: wt.cols,
-    rows: wt.rows,
-    styleKey,
-    rowHeight,
-    padTop: px(style.paddingTop),
-    padBottom: px(style.paddingBottom),
-    lane,
-  };
-}
-
-function readView(
-  wt: WTerm,
-  cached: CachedGeometry | null = null,
-): { readonly view: ScrollView; readonly geometry: CachedGeometry } | null {
-  const bridge = wt.bridge;
-  if (bridge === null) return null;
-  const styleKey = styleKeyOf(wt.element);
-  const geometry =
-    cached !== null &&
-    cached.wt === wt &&
-    cached.cols === wt.cols &&
-    cached.rows === wt.rows &&
-    cached.styleKey === styleKey
-      ? cached
-      : readGeometry(wt, styleKey);
-  if (geometry === null) return null;
-  const element = wt.element;
-  return {
-    geometry,
-    view: {
-      box: {
-        scrollTop: element.scrollTop,
-        scrollHeight: element.scrollHeight,
-        clientHeight: element.clientHeight,
-        rowHeight: geometry.rowHeight,
-        rows: wt.rows,
-        scrollback: bridge.getScrollbackCount(),
-      },
-      alt: bridge.usingAltScreen(),
-      cols: wt.cols,
-      padTop: geometry.padTop,
-      padBottom: geometry.padBottom,
-      lane: geometry.lane,
-    },
-  };
-}
-
-function sameView(a: ScrollView | null, b: ScrollView | null): boolean {
-  if (a === b) return true;
-  if (a === null || b === null) return false;
-  return (
-    a.alt === b.alt &&
-    a.cols === b.cols &&
-    a.padTop === b.padTop &&
-    a.padBottom === b.padBottom &&
-    a.lane === b.lane &&
-    a.box.scrollTop === b.box.scrollTop &&
-    a.box.scrollHeight === b.box.scrollHeight &&
-    a.box.clientHeight === b.box.clientHeight &&
-    a.box.rowHeight === b.box.rowHeight &&
-    a.box.rows === b.box.rows &&
-    a.box.scrollback === b.box.scrollback
-  );
-}
-
-/**
- * Puts the view at `top` for the reader (a scroll key, the scrollbar, a find result), through wterm: a bare scrollTop is
- * not the reader's own scroll, and wterm puts a view that follows output back on its end (#3618). Landing on the bottom
- * goes through wterm as the reader reaching it: output written while the view was up and not yet drawn is then drawn
- * following to the new bottom, where a bare scrollTop left the view its rows short of it (#3579).
- */
-export function scrollViewTo(wt: WTerm, box: ScrollBox, top: number): void {
-  if (top >= maxScrollTop(box)) wt.scrollToBottom();
-  else wt.scrollViewTo(top);
-}
-
-/** Moves the view to a scroll target (Lines, Pages, Top, Bottom), in whole rows. */
-export function scrollTerminal(wt: WTerm, target: ScrollTarget): boolean {
-  const measured = readView(wt);
-  if (measured === null || measured.view.alt) return false;
-  scrollViewTo(wt, measured.view.box, scrollTopFor(measured.view.box, target));
-  return true;
-}
 
 /**
  * The terminal's scroll state, read again on every scroll, resize and output. `changed` is called after each write, so
@@ -176,8 +44,8 @@ export function useScrollState(scroll: TerminalScroll): ScrollState {
 }
 
 export function useTerminalScroll(wt: WTerm | null): TerminalScroll {
-  const store = useRef(createTerminalScrollStore());
-  const { subscribe, snapshot, read, resized, wrote } = store.current;
+  const [store] = useState(() => createTerminalScrollStore());
+  const { subscribe, snapshot, read, resized, wrote } = store;
   useEffect(() => {
     if (wt === null) return undefined;
     resized(wt);
@@ -199,79 +67,6 @@ export function useTerminalScroll(wt: WTerm | null): TerminalScroll {
   return useMemo(() => ({ changed, subscribe, snapshot }), [changed, subscribe, snapshot]);
 }
 
-export interface ScrollState {
-  readonly view: ScrollView | null;
-  /** Output arrived while the view was away from the bottom, and the view has not been back there since. */
-  readonly unread: boolean;
-}
-
-/**
- * Runs `run` once the next frame has painted, and returns its cancel. A read there finds the page laid out: read in the
- * frame itself, right after the terminal wrote its rows, it laid the page out again for every frame of a scroll (#3180).
- */
-function afterNextPaint(run: () => void): () => void {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const frame = requestAnimationFrame(() => {
-    timer = setTimeout(run, 0);
-  });
-  return () => {
-    cancelAnimationFrame(frame);
-    clearTimeout(timer);
-  };
-}
-
-/** One read per frame at most, after it paints: output can arrive many times a frame (#3611). */
-export function createTerminalScrollStore(schedule: (run: () => void) => () => void = afterNextPaint) {
-  let state: ScrollState = { view: null, unread: false };
-  let geometry: CachedGeometry | null = null;
-  const listeners = new Set<() => void>();
-  let booked: (() => void) | null = null;
-  let wroteSince = false;
-  const publish = (next: ScrollState): void => {
-    if (next.unread === state.unread && sameView(state.view, next.view)) return;
-    state = next;
-    for (const listener of listeners) listener();
-  };
-  const measure = (wt: WTerm): void => {
-    booked = null;
-    const measured = readView(wt, geometry);
-    geometry = measured?.geometry ?? null;
-    const view = measured?.view ?? null;
-    const away = view !== null && !view.alt && awayFromBottom(view.box);
-    const unread = away && (state.unread || wroteSince);
-    wroteSince = false;
-    publish({ view, unread });
-  };
-  const read = (wt: WTerm): void => {
-    booked ??= schedule(() => measure(wt));
-  };
-  const resized = (wt: WTerm): void => {
-    geometry = null;
-    read(wt);
-  };
-  return {
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size > 0 || booked === null) return;
-        // Nobody is left to draw the read that was booked. The readers come and go with the terminal (a retry mounts
-        // a new one under the same view), so the next read books its own frame.
-        booked();
-        booked = null;
-      };
-    },
-    snapshot: () => state,
-    read,
-    resized,
-    wrote: (wt: WTerm): void => {
-      const view = state.view;
-      if (view !== null && awayFromBottom(view.box)) wroteSince = true;
-      read(wt);
-    },
-  };
-}
-
 const yIn = (event: ReactPointerEvent<HTMLElement>): number =>
   event.clientY - event.currentTarget.getBoundingClientRect().top;
 
@@ -281,9 +76,10 @@ interface OverlayProps {
 }
 
 /**
- * Herdr-app's pane scrollbar (`src/terminal.rs`): an overlay in the room past the grid's text, from its last column to
- * the pane's edge (the last 8 px when there is less), over the grid's rows only, so scrollback appearing never resizes the grid or reflows its text. Hidden on the
- * alternate screen, under five columns and when nothing scrolls. The lane is wider than the thumb, for the pointer.
+ * Herdr-app's pane scrollbar (`src/terminal.rs`), over the grid's rows only, so scrollback appearing never resizes the
+ * grid or reflows its text: in the desktop's pane grid, in the pane's room right of the scroller (the terminal's 12 px
+ * right padding, moved to the pane); elsewhere over the room past the grid's text, the last 8 px when there is less. Hidden on the alternate screen, under five columns and when nothing scrolls. The lane is wider than the
+ * thumb, for the pointer.
  */
 export function TerminalScrollbar({ wt, scroll }: OverlayProps) {
   const { view } = useScrollState(scroll);
@@ -329,10 +125,11 @@ export function TerminalScrollbar({ wt, scroll }: OverlayProps) {
       aria-hidden
       data-terminal-scrollbar
       data-dragging={dragging ? "" : undefined}
-      // No layer of its own (will-change): #3645 gave it one so that what the pane paints after the bar is not squashed
-      // into the bar's overlap layer, but one forced layer per pane cut the 50-pane render bench's drawn bytes per second
-      // by a fifth and held v0.1.48 at its release gate (#3676). Keeping that layer small without a forced one is #3682.
-      className="group absolute right-0 touch-none select-none"
+      // No layer of its own (will-change): one forced layer per pane cut the 50-pane render bench's drawn bytes per second
+      // by a fifth (#3676). In the desktop's pane grid none is needed: the bar is drawn in the pane's room right of the
+      // scroller, and the scrollers are painted after the panes' other content (styles.css), so it overlaps no composited
+      // layer drawn before it and is painted with the page (#3682).
+      className="group absolute right-0 touch-none"
       style={{ top: view.padTop, width: lane, height: track }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -371,7 +168,8 @@ export function JumpToBottom({ wt, scroll, clearance }: OverlayProps & { readonl
       data-jump-to-bottom
       data-unread={unread ? "" : undefined}
       className={cn(
-        "absolute grid size-8 place-items-center rounded-full pointer-coarse:size-11 border border-border bg-popover text-popover-foreground shadow-overlay",
+        // z-1: over the terminal's scroller, which is painted above the pane's other content (styles.css, #3682).
+        "absolute z-1 grid size-8 place-items-center rounded-full pointer-coarse:size-11 border border-border bg-popover text-popover-foreground shadow-overlay",
         // It floats over the terminal's text: every state keeps an opaque fill, and pressed lays the tint over it.
         "outline-none hover:bg-raised active:bg-raised active:bg-[linear-gradient(var(--selected),var(--selected))]",
         "focus-visible:outline-2 focus-visible:outline-ring",

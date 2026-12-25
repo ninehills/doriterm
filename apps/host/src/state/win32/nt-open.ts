@@ -4,6 +4,7 @@
  * that the runtime can overwrite between two FFI calls (Windows arm64 read 0). This module is the platform-free part:
  * the CreateFileW-equivalent request, the NT path, the status-to-Win32 code mapping and the bounded wait on contention.
  */
+import { ptr } from "bun:ffi";
 
 export class Win32Error extends Error {
   override readonly name = "Win32Error";
@@ -81,6 +82,37 @@ export function ntPath(path: string): string {
   if (win.startsWith("\\\\")) return `\\??\\UNC\\${win.slice(2)}`;
   if (/^[A-Za-z]:\\/.test(win)) return `\\??\\${win}`;
   throw new RangeError(`private state paths are absolute: ${path}`);
+}
+
+const OBJ_CASE_INSENSITIVE = 0x40;
+/** OBJECT_ATTRIBUTES on 64-bit Windows: Length, RootDirectory, ObjectName, Attributes, SecurityDescriptor, QoS. */
+const OBJECT_ATTRIBUTES_SIZE = 48;
+/** UNICODE_STRING: USHORT Length, USHORT MaximumLength, 4 bytes of padding, PWSTR Buffer. */
+const UNICODE_STRING_SIZE = 16;
+
+/**
+ * NtCreateFile's OBJECT_ATTRIBUTES for `path`, with its UNICODE_STRING and the UTF-16 NT path inside the same block.
+ * NtCreateFile follows raw addresses from this block, which the garbage collector cannot see: a name or string kept in
+ * a buffer of its own is unreachable once its address is written, and can be freed and reused before the call reads
+ * it (an intermittent STATUS_OBJECT_PATH_SYNTAX_BAD, Windows error 161). One block, alive while it is passed, cannot.
+ */
+export function objectAttributes(path: string, descriptor: bigint): Uint8Array {
+  const name = Buffer.from(ntPath(path), "utf16le");
+  const nameAt = OBJECT_ATTRIBUTES_SIZE + UNICODE_STRING_SIZE;
+  // Backed by an ArrayBuffer from the start, so the address `ptr` reads stays the block's for its whole life.
+  const storage = new ArrayBuffer(nameAt + name.byteLength);
+  const block = new Uint8Array(storage);
+  block.set(name, nameAt);
+  const base = BigInt(ptr(block));
+  const view = new DataView(storage);
+  view.setUint32(0, OBJECT_ATTRIBUTES_SIZE, true);
+  view.setBigUint64(16, base + BigInt(OBJECT_ATTRIBUTES_SIZE), true);
+  view.setUint32(24, OBJ_CASE_INSENSITIVE, true);
+  view.setBigUint64(32, descriptor, true);
+  view.setUint16(OBJECT_ATTRIBUTES_SIZE, name.byteLength, true);
+  view.setUint16(OBJECT_ATTRIBUTES_SIZE + 2, name.byteLength, true);
+  view.setBigUint64(OBJECT_ATTRIBUTES_SIZE + 8, base + BigInt(nameAt), true);
+  return block;
 }
 
 const failed = (status: number): boolean => (status | 0) < 0;

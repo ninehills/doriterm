@@ -2,13 +2,15 @@
 /**
  * The Windows baseline's table (#3459 W1) from every runner's probe files: per runner the median of each label over
  * its rounds, the spread, and the A/A gap between the first two labels (the noise any comparison must clear). With
- * labels from two builds the same gap is the A/B difference.
+ * labels from two builds the same gap is the A/B difference. A bench run that failed (`benchErrors`) is counted per pane
+ * count and named under the table, and the report exits 1: medians over the runs left would read as a full comparison.
  *
  *   bun scripts/perf/report.ts <results dir with one folder per runner> [--out windows-baseline]
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { textLine } from "./text-at-scale.ts";
 
 const { values, positionals } = parseArgs({
   args: Bun.argv.slice(2),
@@ -100,6 +102,7 @@ function group(records: readonly Json[], pick: Metric[1]): Record<string, number
 
 const lines: string[] = [];
 const summary: Json = {};
+let benchFailures = 0;
 const row = (name: string, c: Cell, labels: readonly string[]): string =>
   `| ${name} | ${labels.map((label) => fmt(c.byLabel[label])).join(" | ")} | ${c.spread} | ${c.gap === null ? "-" : `${c.gap >= 0 ? "+" : ""}${c.gap.toFixed(1)}%`} |`;
 
@@ -157,6 +160,12 @@ for (const runner of readdirSync(root).toSorted()) {
       if (Object.keys(c.byLabel).some((label) => c.byLabel[label] !== null)) lines.push(row(name, c, labels));
     }
     const benches = (data["benches"] as Json[] | undefined) ?? [];
+    const benchErrors = (data["benchErrors"] as Json[] | undefined) ?? [];
+    const benchFailed: Record<string, number> = {};
+    for (const error of benchErrors)
+      benchFailed[String(error["panes"])] = (benchFailed[String(error["panes"])] ?? 0) + 1;
+    appSummary["benchFailed"] = benchFailed;
+    benchFailures += benchErrors.length;
     for (const panes of [...new Set(benches.map((b) => Number(b["panes"])))].toSorted((a, b) => a - b)) {
       const subset = benches.filter((b) => Number(b["panes"]) === panes);
       for (const [name, pick] of BENCH) {
@@ -165,6 +174,18 @@ for (const runner of readdirSync(root).toSorted()) {
         lines.push(row(`${panes} panes: ${name}`, c, labels));
       }
     }
+    if (benchErrors.length > 0) {
+      lines.push("", `**${benchErrors.length} bench runs failed** (their pane counts' medians miss them):`, "");
+      for (const error of benchErrors) {
+        const first = String(error["error"]).split("\n")[0]?.slice(0, 300);
+        lines.push(
+          `- ${String(error["label"])} round ${String(error["round"])}, ${String(error["panes"])} panes: ${first}`,
+        );
+      }
+    }
+    const texts = records.filter((r) => r["text"] !== undefined);
+    appSummary["text"] = texts.map((r) => ({ label: r["label"], round: r["round"], ...(r["text"] as Json) }));
+    if (texts.length > 0) lines.push("", ...texts.map((r) => textLine(r)));
     lines.push("");
   }
 }
@@ -172,3 +193,7 @@ for (const runner of readdirSync(root).toSorted()) {
 writeFileSync(`${values.out}.md`, `${lines.join("\n")}\n`);
 writeFileSync(`${values.out}.json`, `${JSON.stringify(summary, null, 2)}\n`);
 console.log(lines.join("\n"));
+if (benchFailures > 0) {
+  console.error(`report: ${benchFailures} bench runs failed; see the table`);
+  process.exitCode = 1;
+}

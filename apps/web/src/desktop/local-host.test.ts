@@ -12,7 +12,7 @@ import {
   setDesktopBackground,
   setDesktopLocale,
 } from "./bridge.ts";
-import { bootConnection, startFailure, startThisComputer } from "./local-host.ts";
+import { bootConnection, type PairRunningHost, startFailure, startThisComputer } from "./local-host.ts";
 
 const noop = (): void => undefined;
 
@@ -35,11 +35,23 @@ function target(settings: ConnectionSettings) {
     restoring() {
       calls.push("restoring");
     },
+    pair(next: ConnectionSettings) {
+      state.settings = next;
+      calls.push("pair");
+    },
   };
   return { state, calls, failures };
 }
 
 const bridge = (url: string) => ({ startLocalHost: async () => ({ url, token: "t0k" }) });
+
+/** A shell that can start this computer's own host for an app paired with it. */
+const pairedShell = (
+  startOwnHost: (hostIds: readonly string[]) => Promise<{ url: string; token: string; hostId: string } | null>,
+) => ({
+  ...bridge("ws://127.0.0.1:1/v1/hc"),
+  startOwnHost,
+});
 
 describe("desktop local host", () => {
   test("Use this computer saves loopback settings from the started host", async () => {
@@ -58,6 +70,142 @@ describe("desktop local host", () => {
     await bootConnection(bridge("ws://127.0.0.1:52012/v1/hc"), state);
     expect(calls).toEqual(["restoring", "update"]);
     expect(state.settings.loopbackUrl).toBe("ws://127.0.0.1:52012/v1/hc");
+  });
+
+  describe("an app paired with this computer's own host (#5208)", () => {
+    const own = { hostId: "own", hostName: "studio", hostKey: "k", directUrl: "" };
+    const paired = { ...DEFAULT_SETTINGS, ...own, members: [own] };
+
+    test("boot starts that host when nothing runs it, and is on loopback again", async () => {
+      const asked: (readonly string[])[] = [];
+      const { state, calls } = target(paired);
+      await bootConnection(
+        pairedShell(async (hostIds) => {
+          asked.push(hostIds);
+          return { url: "ws://127.0.0.1:52013/v1/hc", token: "t0k", hostId: "own" };
+        }),
+        state,
+      );
+      expect(asked).toEqual([["own"]]);
+      expect(calls).toEqual(["restoring", "update"]);
+      expect(state.settings).toMatchObject({
+        mode: "loopback",
+        loopbackUrl: "ws://127.0.0.1:52013/v1/hc",
+        token: "t0k",
+        hostId: "own",
+        hostKey: "",
+      });
+    });
+
+    test("with nothing to start, the pairing is dialled as it was", async () => {
+      const { state, calls } = target(paired);
+      await bootConnection(
+        pairedShell(async () => null),
+        state,
+      );
+      expect(calls).toEqual(["restoring", "start"]);
+      expect(state.settings).toBe(paired);
+    });
+
+    test("with another machine paired as well, the started host is reached over the relay and no pairing is lost", async () => {
+      const both = { ...paired, members: [own, { ...own, hostId: "other" }] };
+      const { state, calls } = target(both);
+      await bootConnection(
+        pairedShell(async () => ({ url: "ws://127.0.0.1:52014/v1/hc", token: "t0k", hostId: "own" })),
+        state,
+      );
+      expect(calls).toEqual(["restoring", "start"]);
+      expect(state.settings).toBe(both);
+    });
+
+    test("a host that does not start says why, and a choice made meanwhile wins", async () => {
+      const failure = { code: "hc-binary-missing", message: "not found", details: "raw" };
+      const failed = target(paired);
+      await bootConnection(
+        pairedShell(() => Promise.reject(new HostStartError(failure))),
+        failed.state,
+      );
+      expect(failed.failures).toEqual([failure]);
+      const chosen = target(paired);
+      await bootConnection(
+        pairedShell(async () => {
+          chosen.state.settings = DEFAULT_SETTINGS;
+          return { url: "ws://127.0.0.1:52015/v1/hc", token: "t0k", hostId: "own" };
+        }),
+        chosen.state,
+      );
+      expect(chosen.calls).toEqual(["restoring"]);
+      expect(chosen.state.settings).toBe(DEFAULT_SETTINGS);
+    });
+
+    test("an app ended before its choice was on disk starts the host its saved mesh names", async () => {
+      const asked: (readonly string[])[] = [];
+      const { state, calls } = target(DEFAULT_SETTINGS);
+      await bootConnection(
+        pairedShell(async (hostIds) => {
+          asked.push(hostIds);
+          return { url: "ws://127.0.0.1:52016/v1/hc", token: "t0k", hostId: "own" };
+        }),
+        state,
+        undefined,
+        async () => ["other", "own"],
+      );
+      expect(asked).toEqual([["other", "own"]]);
+      expect(calls).toEqual(["restoring", "update"]);
+      expect(state.settings).toMatchObject({ mode: "loopback", token: "t0k", hostId: "own" });
+
+      const next = target(state.settings);
+      await bootConnection(
+        pairedShell(() => Promise.reject(new Error("the next start needs no help"))),
+        next.state,
+        undefined,
+        () => Promise.reject(new Error("nor the saved mesh")),
+      );
+      expect(next.calls).toEqual(["restoring", "update"]);
+      expect(next.state.settings).toMatchObject({ mode: "loopback", hostId: "own" });
+    });
+
+    test("a saved mesh of other machines only, or one that cannot be read, starts nothing", async () => {
+      const others = target(DEFAULT_SETTINGS);
+      await bootConnection(
+        pairedShell(async () => null),
+        others.state,
+        undefined,
+        async () => ["other"],
+      );
+      expect(others.calls).toEqual(["restoring", "start"]);
+      const unread = target(DEFAULT_SETTINGS);
+      await bootConnection(
+        pairedShell(() => Promise.reject(new Error("asked"))),
+        unread.state,
+        undefined,
+        () => Promise.reject(new Error("locked")),
+      );
+      expect(unread.calls).toEqual(["restoring", "start"]);
+    });
+
+    test("the saved mesh's host that does not start says why, and a retry starts this computer's host", async () => {
+      const failure = { code: "hc-binary-missing", message: "not found", details: "raw" };
+      const { state, calls, failures } = target(DEFAULT_SETTINGS);
+      await bootConnection(
+        pairedShell(() => Promise.reject(new HostStartError(failure))),
+        state,
+        undefined,
+        async () => ["own"],
+      );
+      expect(calls).toEqual(["restoring", "update", "hostStartFailed"]);
+      expect(state.settings.mode).toBe("loopback");
+      expect(failures).toEqual([failure]);
+    });
+
+    test("an app that is paired with nothing asks for nothing", async () => {
+      const { state, calls } = target(DEFAULT_SETTINGS);
+      await bootConnection(
+        pairedShell(() => Promise.reject(new Error("asked"))),
+        state,
+      );
+      expect(calls).toEqual(["restoring", "start"]);
+    });
   });
 
   test("a saved loopback link whose host does not start at boot reports the typed cause and is never tried", async () => {
@@ -219,5 +367,84 @@ describe("desktop local host", () => {
     setDesktopLocale("zh-CN", {});
     setDesktopLocale("en", { doriface: { version: "0.1.0" } });
     expect(synced).toEqual(["zh-CN", "en"]);
+  });
+});
+
+const LINK = "doriface://pair#h=host&k=k&s=s&p=p&r=wss%3A%2F%2Frelay";
+const running = { code: "already-running", message: "another doriface-host is already running", details: "" };
+
+const pairs = () => {
+  const seen: string[] = [];
+  const pair: PairRunningHost = async (link, into) => {
+    seen.push(link);
+    into.pair({ ...into.settings, mode: "relay", hostId: "host" });
+  };
+  return { seen, pair };
+};
+
+const offerLinkOf = (offer: unknown) =>
+  desktopBridge({ doriface: { startLocalHost: async () => ({ failure: { ...running, offer } }) } })
+    ?.startLocalHost()
+    .then(
+      () => undefined,
+      (cause: unknown) => (cause instanceof HostStartError ? cause.failure.offerLink : "untyped"),
+    );
+
+const failingPair: PairRunningHost = () => Promise.reject(new Error("pairing refused"));
+
+const shell = (offerLink?: string) => ({
+  startLocalHost: () =>
+    Promise.reject(new HostStartError(offerLink === undefined ? running : { ...running, offerLink })),
+});
+
+describe("a host already running as a service on this computer (#2805, LEAD ruling C)", () => {
+  test("the shell's offer link reaches the page from the failure, and only as a string", async () => {
+    expect([await offerLinkOf({ link: LINK }), await offerLinkOf({ link: 7 }), await offerLinkOf(undefined)]).toEqual([
+      LINK,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  test("Use this computer pairs the app with the running host as a device, never starting a loopback link", async () => {
+    const { state, calls } = target(DEFAULT_SETTINGS);
+    const { seen, pair } = pairs();
+    await startThisComputer(shell(LINK), state, pair);
+    expect({ seen, calls, mode: state.settings.mode, hostId: state.settings.hostId }).toEqual({
+      seen: [LINK],
+      calls: ["pair"],
+      mode: "relay",
+      hostId: "host",
+    });
+  });
+
+  test("boot with a saved loopback link pairs once with the running host instead of failing", async () => {
+    const { state, calls } = target({ ...DEFAULT_SETTINGS, mode: "loopback", token: "old" });
+    const { seen, pair } = pairs();
+    await bootConnection(shell(LINK), state, pair);
+    expect({ seen, calls, mode: state.settings.mode }).toEqual({
+      seen: [LINK],
+      calls: ["restoring", "pair"],
+      mode: "relay",
+    });
+  });
+
+  test("an already-running failure without an offer, or a pairing that fails, is reported as before", async () => {
+    const plain = target({ ...DEFAULT_SETTINGS, mode: "loopback", token: "old" });
+    const { pair } = pairs();
+    await bootConnection(shell(), plain.state, pair);
+    const refused = target({ ...DEFAULT_SETTINGS, mode: "loopback", token: "old" });
+    await bootConnection(shell(LINK), refused.state, failingPair);
+    expect([
+      plain.calls,
+      plain.failures.map((f) => f.code),
+      refused.calls,
+      refused.failures.map((f) => f.message),
+    ]).toEqual([
+      ["restoring", "hostStartFailed"],
+      ["already-running"],
+      ["restoring", "hostStartFailed"],
+      ["pairing refused"],
+    ]);
   });
 });

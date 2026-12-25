@@ -1,8 +1,10 @@
 import type { HcConnection } from "@doriface/client";
 import { lazy, type ReactNode, Suspense, useState } from "react";
 import { TABLET_DEFAULT_KEY_IDS } from "../keybar/catalog.ts";
+import { useConnectionSettings } from "../connection/store.ts";
 import { useKeyBarSettings } from "../keybar/store.ts";
 import { useHostPlatform } from "../terminal/host-os.ts";
+import { rememberedHostId } from "../terminal/known-host-os.ts";
 import type { TerminalPort } from "../terminal/terminal-port.ts";
 import { machineOf, type Session } from "./model.ts";
 import type { PaneSends } from "./pane-sends.ts";
@@ -32,7 +34,14 @@ export function TabletKeys({ connection, sends, terminal, active, terminals, onO
   // Read at each press, so a key always reaches the pane in focus now.
   const [port] = useState<{ current: TerminalPort | null }>(() => ({ current: null }));
   port.current = active ? sends.port(address) : null;
-  const host = useHostPlatform(connection, machineOf(address), false);
+  const machine = machineOf(address);
+  const settings = useConnectionSettings();
+  const host = useHostPlatform(
+    connection,
+    machine,
+    false,
+    machine === undefined ? rememberedHostId(settings) : undefined,
+  );
   const sticky = useStickyKeys(port, host);
   const keyBar = useKeyBarSettings();
   const [pad, setPad] = useState(false);

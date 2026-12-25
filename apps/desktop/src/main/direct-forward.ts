@@ -34,6 +34,13 @@ export type DirectForwardAnswer = { readonly url: string } | { readonly refused:
 export interface DirectForwarderDeps {
   /** The only origin a forward is taken from: the app's own page. */
   readonly origin: string;
+  /**
+   * The direct addresses this shell resolved itself for a paired or configured machine, read at every step: the only
+   * hosts and ports it forwards to. The page can pick one of them, never add to them.
+   */
+  readonly allowed?: (() => readonly string[]) | undefined;
+  /** Where a refusal is written; the line never repeats what the page asked for. */
+  readonly log?: ((line: string) => void) | undefined;
   /** For tests: the outbound socket. */
   readonly dial?: ((target: string) => WebSocket) | undefined;
   /** For tests: the capability's bytes. */
@@ -56,7 +63,8 @@ const closeSocket = (socket: WebSocket, code?: number, reason?: string): void =>
 
 /**
  * The byte forwarder behind #449: a page on the app origin asks for one capability, then dials
- * `ws://127.0.0.1:<port>/<capability>`; the shell opens the configured direct address and copies frames between them.
+ * `ws://127.0.0.1:<port>/<capability>`; the shell opens one of the direct addresses it resolved itself (`allowed`) and
+ * copies frames between them. Any other host or port is refused before a socket is opened.
  * It never terminates, decrypts or inspects them: Noise runs end to end in the page, so the shell carries ciphertext.
  */
 export class DirectForwarder {
@@ -71,9 +79,15 @@ export class DirectForwarder {
     this.#deps = deps;
   }
 
-  /** The address the page saved, checked here; a change drops forwards bound to the previous default target. */
+  /**
+   * The address the page saved, kept only when it is one the shell resolved itself; anything else leaves no target. A
+   * change drops forwards and capabilities bound to the previous default target.
+   */
   setTarget(value: string): boolean {
-    const target = forwardedTarget(value);
+    const asked = forwardedTarget(value);
+    const target = asked !== undefined && this.#resolved(asked) ? asked : undefined;
+    if (target === undefined && value.trim() !== "")
+      this.#refused("the page named an address this app did not resolve");
     if (target !== this.#target) {
       this.#target = target;
       this.#dropDefaultTarget();
@@ -85,7 +99,7 @@ export class DirectForwarder {
   async issue(windowId: number, explicitTarget?: string): Promise<DirectForwardAnswer> {
     const defaultTarget = explicitTarget === undefined;
     const target = defaultTarget ? this.#target : forwardedTarget(explicitTarget);
-    if (target === undefined) {
+    if (target === undefined || (defaultTarget && !this.#resolved(target))) {
       return { refused: defaultTarget ? "no direct address to forward to" : "unusable direct address" };
     }
     const port = await this.#listen();
@@ -149,12 +163,25 @@ export class DirectForwarder {
     return this.#port;
   }
 
+  /** Whether `target` (normalised) is one of the addresses the shell resolved. */
+  #resolved(target: string): boolean {
+    const allowed = this.#deps.allowed;
+    return allowed === undefined || allowed().some((address) => forwardedTarget(address) === target);
+  }
+
+  #refused(reason: string): void {
+    (this.#deps.log ?? console.warn)(`direct forward refused: ${reason}`);
+  }
+
   #refuse(socket: Duplex, status: number, reason: string): void {
     socket.end(`HTTP/1.1 ${status} ${reason}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`);
     socket.destroy();
   }
 
-  /** Every check that must pass before an outbound socket is opened: path, Host, Origin, and an unused capability. */
+  /**
+   * Every check that must pass before an outbound socket is opened: path, Host, Origin, an unused capability, and a
+   * target the shell still resolves.
+   */
   #upgrade(request: IncomingMessage, socket: Duplex, head: Buffer, wss: WebSocketServer): void {
     const host = request.headers.host ?? "";
     if (host !== `127.0.0.1:${this.#port}`) return this.#refuse(socket, 403, "refused host");
@@ -163,6 +190,11 @@ export class DirectForwarder {
     const capability = path.startsWith("/") ? path.slice(1) : "";
     const entry = this.#capabilities.get(capability);
     if (entry === undefined || entry.used) return this.#refuse(socket, 403, "refused capability");
+    if (entry.defaultTarget && !this.#resolved(entry.target)) {
+      this.#capabilities.delete(capability);
+      this.#refused("the address is no longer one this app resolved");
+      return this.#refuse(socket, 403, "refused target");
+    }
     entry.used = true;
     this.#capabilities.delete(capability);
     const { target, defaultTarget, windowId } = entry;

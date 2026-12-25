@@ -5,8 +5,6 @@ import { cn } from "../lib/cn.ts";
 import { Kbd } from "./kbd.tsx";
 import { wrapAnywhere } from "./overlay.ts";
 
-export const TooltipProvider = BaseTooltip.Provider;
-
 export interface TooltipProps {
   readonly label: ReactNode;
   /** Shortcut shown after the label, e.g. ["⌘", "B"]. */

@@ -13,7 +13,8 @@ export interface HcCoreOptions {
 
 const HELLO = '{"jsonrpc":"2.0","id":0,"method":"hello","params":{}}\n';
 
-function coreOf(line: string): HcCore | undefined {
+/** The core a line of hc's wire names, when it is the reply to a `hello`. */
+export function coreOf(line: string): HcCore | undefined {
   let message: unknown;
   try {
     message = JSON.parse(line);

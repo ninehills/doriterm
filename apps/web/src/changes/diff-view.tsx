@@ -35,8 +35,11 @@ export default function DiffView({ patch, mode, wrap = true, className }: DiffVi
     [mode, wrap],
   );
   return (
-    <Virtualizer className={cn(CODE_CLASS, "min-h-0 flex-1 overflow-auto bg-card", className)}>
-      <PatchDiff patch={patch} options={options} />
-    </Virtualizer>
+    // Virtualizer passes no attribute of its own to its element, so the opt-in is on a box that adds no layout.
+    <div data-selectable className="contents">
+      <Virtualizer className={cn(CODE_CLASS, "min-h-0 flex-1 overflow-auto bg-card", className)}>
+        <PatchDiff patch={patch} options={options} />
+      </Virtualizer>
+    </div>
   );
 }

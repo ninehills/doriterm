@@ -8,10 +8,12 @@ import { type OAuthMcpDevice, useOAuthDevices } from "../oauth/mcp-devices.ts";
 import { formatAge } from "../workspace/model.ts";
 import { useNow } from "../workspace/use-now.ts";
 import { AGENTS, agentSnippet } from "./agent-snippets.ts";
-import { BrowserMcpSection, browserMcpOffered } from "./browser-mcp-section.tsx";
+import { BrowserMcpSection } from "./browser-mcp-section.tsx";
 import { revokeMcpMember } from "./browser-members.tsx";
 import { McpSection } from "./mcp-section.tsx";
-import { SectionHeader, SettingsCard, listRowClass } from "./settings-layout.tsx";
+import { mcpSurface } from "./mcp-view.ts";
+import { listRowClass } from "./row-classes.ts";
+import { SectionHeader, SettingsCard } from "./settings-layout.tsx";
 
 /** The self-hosted Remote Cluster MCP endpoint URL (OAuth 2.1) for the current origin. */
 export function remoteMcpUrl(origin?: string): string {
@@ -163,7 +165,7 @@ function RemoteMcpView({
             );
           })
         )}
-        {browserMcpOffered({ joinedBrowser, desktop }) ? (
+        {mcpSurface({ joinedBrowser, desktop }) === "browser" ? (
           <div className="border-t border-border py-3">
             <BrowserMcpSection />
           </div>

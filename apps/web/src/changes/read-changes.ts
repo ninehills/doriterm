@@ -4,8 +4,7 @@ import type { ChangesSummary } from "@doriface/protocol/panels";
 import { t } from "@doriface/ui";
 
 export type GitRead<T> =
-  | { readonly kind: "read"; readonly value: T }
-  | { readonly kind: "refused"; readonly reason: string };
+  { readonly kind: "read"; readonly value: T } | { readonly kind: "refused"; readonly reason: string };
 
 const text = (base64: string): string =>
   new TextDecoder().decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));

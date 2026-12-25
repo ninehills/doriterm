@@ -72,6 +72,8 @@ export async function updateCommand(args: readonly string[], out: (text: string)
         currentVersion: HOST_VERSION,
         binary,
         updaterId: updaterId(stateDir),
+        // The record is shared with the service; this command prints only the outcome, as it always has.
+        stateDir,
       }),
     );
     out(`${describeOutcome(outcome)}\n`);
@@ -85,7 +87,10 @@ export async function updateCommand(args: readonly string[], out: (text: string)
   }
 }
 
-/** `doriface-host verify-release`: install.sh asks the binary it just checked whether SHA256SUMS.txt is signed. */
+/**
+ * `doriface-host verify-release`: whether SHA256SUMS.txt is signed. install.sh asks the host an earlier run installed
+ * when the machine has no other tool that can check it, never the binary it is about to install.
+ */
 export async function verifyReleaseCommand(
   args: readonly string[],
   out: (text: string) => void,

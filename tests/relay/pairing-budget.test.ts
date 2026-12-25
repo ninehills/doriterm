@@ -86,11 +86,12 @@ describe("pairing budget and quotas", () => {
     expect((await host.sessions.take()).pairSlot).toBeUndefined();
   });
 
-  test("a slot answers 10 lookups per 10 minutes across sources, then 429", async () => {
+  test("lookups from many sources never stop a fresh source's lookup", async () => {
     const { host, slot } = await pairingHost();
-    const answers = await inOrder(tenFromFourSources(), (ip) => lookupFrom(slot, ip));
-    expect(answers).toEqual(times(10).map(() => host.uplink.hostId));
-    expect(await lookupFrom(slot, testIp())).toBe(429);
+    const [a, b, c, d] = [testIp(), testIp(), testIp(), testIp()];
+    const answers = await inOrder([a, a, a, b, b, b, c, c, c, d, d, d], (ip) => lookupFrom(slot, ip));
+    expect(answers).toEqual(times(12).map(() => host.uplink.hostId));
+    expect(await lookupFrom(slot, testIp())).toBe(host.uplink.hostId);
   });
 
   test("one source gets 3 lookups per slot per 10 minutes; another source still gets an answer", async () => {

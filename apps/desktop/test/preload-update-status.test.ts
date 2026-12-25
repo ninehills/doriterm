@@ -65,3 +65,20 @@ test("setLocale invokes the main process locale channel", () => {
     [Channel.setLocale, "en"],
   ]);
 });
+
+test("an install answer that overtakes its phases still leaves every phase to the page (#4763)", async () => {
+  if (exposed === undefined) throw new Error("the preload exposes its bridge");
+  const before = held();
+  const answer = { installed: { version: "0.1.18", path: "/h/.local/bin/herdr-core" } };
+  ipcRenderer.invoke = () => Promise.resolve(answer);
+  const phases: string[] = [];
+  const done = exposed.installHc((phase) => phases.push(phase));
+  // A turn of the event loop: the answer is in, and the messages sent before it are not.
+  await new Promise((resolve) => setImmediate(resolve));
+  for (const phase of ["download", "verify", "install", null])
+    for (const listener of listeners.get(Channel.hcInstallPhase) ?? []) listener({}, phase);
+  expect(await done).toEqual(answer);
+  expect(phases).toEqual(["download", "verify", "install"]);
+  expect(held()).toBe(before);
+  ipcRenderer.invoke = () => Promise.resolve(null);
+});

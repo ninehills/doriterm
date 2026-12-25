@@ -7,6 +7,7 @@ export interface LocalHostEndpoint {
   readonly token: string;
 }
 import type { KeyholderRequest } from "@doriface/vault";
+import type { VaultVouch } from "../vault/mesh-vault.ts";
 
 /** Why this computer's host did not start; `details` is its raw output, shown only on request. */
 export interface HostStartFailure {
@@ -19,6 +20,8 @@ export interface HostStartFailure {
   /** For `hc-binary-missing`: the folders the shell searched for hc after PATH, on this platform. */
   readonly searched?: readonly string[];
   readonly details: string;
+  /** For `already-running`: the device-offer link of the host already running as a service here (#2805). */
+  readonly offerLink?: string;
 }
 
 export class HostStartError extends Error {
@@ -50,6 +53,8 @@ function failureOf(value: unknown): HostStartFailure | undefined {
   const searched: unknown = Reflect.get(failure, "searched");
   const folders =
     Array.isArray(searched) && searched.every((dir): dir is string => typeof dir === "string") ? searched : undefined;
+  const offer: unknown = Reflect.get(failure, "offer");
+  const offerLink: unknown = typeof offer === "object" && offer !== null ? Reflect.get(offer, "link") : undefined;
   if (typeof code !== "string" || typeof message !== "string" || typeof details !== "string") return undefined;
   if (path === null || address === null || version === null) return undefined;
   return {
@@ -60,11 +65,22 @@ function failureOf(value: unknown): HostStartFailure | undefined {
     ...(address === undefined ? {} : { address }),
     ...(version === undefined ? {} : { version }),
     ...(folders === undefined ? {} : { searched: folders }),
+    ...(typeof offerLink === "string" ? { offerLink } : {}),
   };
+}
+
+/** This computer's own host, started for a page that knew it only as one of its machines. */
+export interface OwnHostEndpoint extends LocalHostEndpoint {
+  readonly hostId: string;
 }
 
 export interface DesktopBridge {
   startLocalHost(): Promise<LocalHostEndpoint>;
+  /**
+   * Starts this computer's own host when it is one of `hostIds` and does not run (#5208); null when there is nothing to
+   * start. Absent from a shell that predates it.
+   */
+  readonly startOwnHost?: (hostIds: readonly string[]) => Promise<OwnHostEndpoint | null>;
   /** Ends this computer's host, so the page's retry starts a new one (#2378); absent from a shell that predates it. */
   readonly restartLocalHost?: () => Promise<void>;
 }
@@ -79,6 +95,64 @@ export interface DirectForwardBridge {
   forward(target?: string): Promise<ForwardedSocket>;
   /** Gives a capability up, so its late upgrade is refused instead of opening a socket. */
   cancel(url: string): Promise<boolean>;
+}
+
+/**
+ * Whether this computer's core, which opens the ports, can open another machine's: `not-yet` when it lacks the call,
+ * `no-answer` when it could not be asked, `other-core` when the page is connected to another core, whose names for the
+ * machines this one need not share.
+ */
+export type ForwardSupport = "yes" | "not-yet" | "no-answer" | "other-core";
+
+export interface RemoteForwardBridge {
+  /** The permanent id of this computer's core; null when none answers, undefined from a shell that cannot tell. */
+  computer(): Promise<string | null | undefined>;
+  /** Whether another machine's port can be opened here, for a page connected to the core `page`. */
+  support(page: string): Promise<ForwardSupport>;
+  forward(
+    machine: string,
+    port: number,
+  ): Promise<{ readonly url: string; readonly localPort: number } | { readonly refused: string }>;
+  close(machine: string, localPort: number): Promise<boolean>;
+}
+
+export function remoteForwardBridge(scope: object = globalThis): RemoteForwardBridge | null {
+  const method = bridgeMethod("forwardLoopback", scope);
+  if (method === null) return null;
+  return {
+    computer: async () => {
+      const ask = bridgeMethod("loopbackSupport", scope);
+      if (ask === null) return undefined;
+      const core: unknown = Reflect.get(Object(await ask()), "core");
+      return typeof core === "string" ? core : null;
+    },
+    support: async (page) => {
+      const ask = bridgeMethod("loopbackSupport", scope);
+      // A shell from before it could tell opens no port with any core released so far.
+      if (ask === null) return "not-yet";
+      const answer: unknown = await ask();
+      const core: unknown = Reflect.get(Object(answer), "core");
+      if (typeof core !== "string") return "no-answer";
+      if (Reflect.get(Object(answer), "net") !== true) return "not-yet";
+      return core === page ? "yes" : "other-core";
+    },
+    forward: async (machine, port) => {
+      const answer: unknown = await method(machine, port);
+      if (
+        typeof answer === "object" &&
+        answer !== null &&
+        typeof Reflect.get(answer, "url") === "string" &&
+        typeof Reflect.get(answer, "localPort") === "number"
+      )
+        return { url: Reflect.get(answer, "url"), localPort: Reflect.get(answer, "localPort") };
+      const refused = typeof answer === "object" && answer !== null ? Reflect.get(answer, "refused") : undefined;
+      return { refused: typeof refused === "string" ? refused : "the desktop shell returned no forward" };
+    },
+    close: async (machine, localPort) => {
+      const close = bridgeMethod("closeLoopback", scope);
+      return close !== null && (await close(machine, localPort)) === true;
+    },
+  };
 }
 
 /** The shell's byte forwarder, or null outside the desktop app or in a build without it. */
@@ -186,6 +260,20 @@ export function setDesktopBackground(color: string, scope: object = globalThis):
     painted.catch((error: unknown) => console.error(`window background: ${String(error)}`));
 }
 
+/**
+ * Whether this window is drawn over a material (macOS vibrancy, Windows 11 Mica) whose opacity the page sets: the desktop
+ * shell offers setWindowOpacity only there, so elsewhere the setting would change nothing.
+ */
+export function desktopTakesWindowOpacity(scope: object = globalThis): boolean {
+  return bridgeMethod("setWindowOpacity", scope) !== null;
+}
+
+/** Hands the workspace's opacity (a whole percent) to a window over a material, which keeps it for the next launch too. */
+export function setDesktopWindowOpacity(opacity: number, scope: object = globalThis): void {
+  const taken = bridgeMethod("setWindowOpacity", scope)?.(opacity);
+  if (taken instanceof Promise) taken.catch((error: unknown) => console.error(`window opacity: ${String(error)}`));
+}
+
 /** Runs `open` with each pairing link fragment the desktop app hands over; does nothing outside the desktop app. */
 export function onDesktopPairingLink(open: (fragment: string) => void, scope: object = globalThis): void {
   bridgeMethod(
@@ -256,28 +344,61 @@ export function desktopKeyholderCall(
   return async (request) => Reflect.apply(call, holder, [request]);
 }
 
+/**
+ * The desktop app's vault context call (#2828): main checks the mesh records and vault document itself before it wraps a
+ * tier key to anyone. Null outside the desktop app, whose vault worker is as strong as its origin anyway.
+ */
+export function desktopVaultContext(scope: object = globalThis): ((input: VaultVouch) => Promise<void>) | null {
+  const bridge: unknown = Reflect.get(scope, "doriface");
+  const holder: unknown =
+    typeof bridge === "object" && bridge !== null ? Reflect.get(bridge, "vaultKeyholder") : undefined;
+  const call: unknown = typeof holder === "object" && holder !== null ? Reflect.get(holder, "context") : undefined;
+  if (typeof call !== "function") return null;
+  return async (input) => void (await Reflect.apply(call, holder, [input]));
+}
+
+/** The address in a start's answer; a failure in it is thrown. */
+function endpointOf(answer: unknown): LocalHostEndpoint {
+  const failure = failureOf(answer);
+  if (failure !== undefined) throw new HostStartError(failure);
+  if (!isEndpoint(answer)) throw new Error("the desktop app returned no local host address");
+  return answer;
+}
+
 export function desktopBridge(scope: object = globalThis): DesktopBridge | null {
   const bridge: unknown = Reflect.get(scope, "doriface");
   if (typeof bridge !== "object" || bridge === null) return null;
   const start: unknown = Reflect.get(bridge, "startLocalHost");
   if (typeof start !== "function") return null;
+  const startOwn: unknown = Reflect.get(bridge, "startOwnHost");
   const restart: unknown = Reflect.get(bridge, "restartLocalHost");
   return {
     ...(typeof restart === "function"
       ? { restartLocalHost: async () => void (await Reflect.apply(restart, bridge, [])) }
       : {}),
-    startLocalHost: async () => {
-      const answer: unknown = await Reflect.apply(start, bridge, []);
-      const failure = failureOf(answer);
-      if (failure !== undefined) throw new HostStartError(failure);
-      if (!isEndpoint(answer)) throw new Error("the desktop app returned no local host address");
-      return answer;
-    },
+    ...(typeof startOwn === "function"
+      ? {
+          startOwnHost: async (hostIds: readonly string[]) => {
+            const answer: unknown = await Reflect.apply(startOwn, bridge, [hostIds]);
+            if (answer === null) return null;
+            const hostId: unknown = Reflect.get(Object(answer), "hostId");
+            const endpoint = endpointOf(answer);
+            if (typeof hostId !== "string") throw new Error("the desktop app did not say which host it started");
+            return { ...endpoint, hostId };
+          },
+        }
+      : {}),
+    startLocalHost: async () => endpointOf(await Reflect.apply(start, bridge, [])),
   };
 }
 
+/** Why Install herdr-core failed. */
+export interface HcInstallFailure {
+  readonly error: string;
+}
+
 /** How Install herdr-core ended: the installed version, or the cause it failed with. */
-export type HcInstallOutcome = { readonly version: string } | { readonly error: string };
+export type HcInstallOutcome = { readonly version: string } | HcInstallFailure;
 
 /**
  * The shell's Install herdr-core (a verified download it installs for this user and keeps as the hc), or null when it

@@ -22,7 +22,7 @@ const source = (terminals: readonly Terminal[], shell: Shell = "desktop") => ({
   actions: availableActions(shell, false),
   terminals,
   host: "studio",
-  route: "relay",
+  machines: ["box", "studio"],
   platform: "mac" as const,
   keymap: resolveKeymap("mac", new Map()),
 });
@@ -63,12 +63,21 @@ describe("paletteCommands", () => {
       },
     ]);
     expect(commands.find((command) => command.id === "tab.new")?.keys).toEqual(["⌘", "T"]);
-    expect(commands.find((command) => command.group === "Hosts")).toMatchObject({ label: "studio", hint: "relay" });
+    // Every machine is a host row, in the person's order, and none carries the route (#2534 review).
+    expect(
+      commands.filter((command) => command.group === "Hosts").map((command) => [command.label, command.hint]),
+    ).toEqual([
+      ["box", undefined],
+      ["studio", undefined],
+    ]);
   });
 
   test("names the first space an address is listed in, as the sidebar does, when two list it (#1486)", () => {
     const spaces = [listed("first", ["t4", "t1"]), listed("second", ["t1"])];
-    const [agent] = paletteCommands({ ...source([terminal({ address: "t1" })]), spaceOf: spaceNameOf(spaces) });
+    const [agent] = paletteCommands({
+      ...source([terminal({ address: "t1", status: { state: "idle" } })]),
+      spaceOf: spaceNameOf(spaces),
+    });
     expect(agent?.where).toEqual({ place: "studio \u203a first", directory: "/work/doriface" });
     expect(spaceNameOf(spaces)("t9")).toBeUndefined();
   });
@@ -82,14 +91,39 @@ describe("paletteCommands", () => {
   test("agents that need you come first", () => {
     const commands = paletteCommands(
       source([
-        terminal({ address: "t1", name: "shell" }),
+        terminal({ address: "t1", name: "review", status: { state: "idle" } }),
         terminal({ address: "t2", name: "deploy", status: { state: "blocked" } }),
       ]),
     );
     expect(commands.filter((command) => command.group === "Agents").map((command) => command.label)).toEqual([
       "deploy",
-      "shell",
+      "review",
     ]);
+  });
+
+  test("lists the terminals the sidebar's Agents list lists: never a bare shell at its prompt (#3410)", () => {
+    const commands = paletteCommands(
+      source([
+        terminal({ address: "zsh", name: "zsh", argv: ["/bin/zsh"] }),
+        terminal({ address: "t1", name: "omo", argv: ["omo"], reported: true, status: { state: "working" } }),
+        terminal({ address: "t2", name: "claude", argv: ["claude"] }),
+        terminal({ address: "t3", name: "starter", argv: ["zsh"] }),
+        terminal({
+          address: "t4",
+          name: "sub",
+          argv: ["omo"],
+          reported: true,
+          status: { state: "idle" },
+          parent: "t3",
+        }),
+      ]),
+    );
+    expect(
+      commands
+        .filter((command) => command.group === "Agents")
+        .map((command) => command.id)
+        .toSorted(),
+    ).toEqual(["agent:t1", "agent:t2", "agent:t3", "agent:t4"]);
   });
 
   test("a phone's palette lists only what the phone shell handles", () => {
@@ -98,6 +132,7 @@ describe("paletteCommands", () => {
       "New tab",
       "Larger terminal text",
       "Smaller terminal text",
+      "box",
       "studio",
       "Keyboard shortcuts",
       "Open Devices",

@@ -27,10 +27,11 @@ describe("packaging the AppImage", () => {
     expect(builder.toolsets?.appimage).not.toBe("0.0.0");
   });
 
-  test("the AppImage desktop entry keeps --no-sandbox, which Ubuntu 24.04's AppArmor user-namespace restriction needs", () => {
-    // The legacy toolset put this argument in the AppImage's desktop entry by default and the static toolset does not.
-    // It stays on the AppImage target only: the deb's entry never carried it.
-    expect(builder.appImage?.executableArgs).toContain("--no-sandbox");
+  test("the AppImage desktop entry passes no sandbox override, so AppRun's user-namespace probe decides", () => {
+    // AppRun adds --no-sandbox itself only where `unshare -Ur true` fails (stock Ubuntu 24.04's AppArmor restriction),
+    // and skips that probe when the argument is already there. Explicitly empty, so a legacy toolset's default of
+    // --no-sandbox can never come back. The deb's entry never carried it.
+    expect(builder.appImage?.executableArgs).toEqual([]);
   });
 });
 

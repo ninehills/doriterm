@@ -2,8 +2,13 @@ import {
   encodeCredit,
   encodeResize,
   FrameKind,
+  INPUT_PIECE_BYTES,
+  readPosition,
   readResize,
+  readSizeControl,
   type AttachResult,
+  type SizeControlNotice,
+  type OutputPosition,
   type Display,
   type Frame,
   type Terminal,
@@ -15,13 +20,17 @@ import { closeFromPayload, connectionClose, type StreamClose } from "./stream-cl
 import type { ChannelHandler } from "./wire.ts";
 
 export interface StreamWire {
-  sendBytes(bytes: Uint8Array): void;
+  sendBytes(bytes: Uint8Array, timing?: "immediate" | "microtask"): void;
   send(channel: number, kind: number, payload?: Uint8Array): void;
   /** A channel's CLOSE, which a closed or dead link just skips. */
   sendClose(channel: number): void;
   unregister(channel: number): void;
   /** The link went silent: true when it takes the loss and the connection stays (see ByteLink.lost). */
   lost?(reason: Error): boolean;
+}
+
+interface ViewerWire extends StreamWire {
+  retireViewer(channel: number): void;
 }
 
 export interface TerminalSize {
@@ -31,9 +40,10 @@ export interface TerminalSize {
 
 type Queued =
   | { readonly kind: "data"; readonly bytes: Uint8Array }
-  | { readonly kind: "resize"; readonly size: TerminalSize };
+  | { readonly kind: "resize"; readonly size: TerminalSize }
+  | { readonly kind: "position"; readonly position: OutputPosition }
+  | { readonly kind: "sizeControl"; readonly notice: SizeControlNotice };
 
-const INPUT_CHUNK_BYTES = 16 * 1024;
 const MAX_U16 = 0xffff;
 const utf8 = new TextEncoder();
 
@@ -47,26 +57,38 @@ export class TerminalStream implements ChannelHandler {
   readonly attachResult: AttachResult;
   /** True when keystroke-free answers may go out as AUTOMATIC_INPUT (kind 6) instead of DATA. */
   readonly automaticInput: boolean;
+  /** True when the attach negotiated ordered size control: SIZE_CONTROL notices come in order with the output (#4098). */
+  readonly sizeControl: boolean;
   readonly autoCredit: boolean;
-  readonly #wire: StreamWire;
+  readonly #wire: ViewerWire;
   readonly #returned: CreditReturn;
   readonly #data = new Listeners<Uint8Array>();
   readonly #resize = new Listeners<TerminalSize>();
+  readonly #sizeControl = new Listeners<SizeControlNotice>();
   readonly #closeListeners = new Listeners<StreamClose>();
   readonly #closed = Promise.withResolvers<StreamClose>();
   #queue: Queued[] | undefined = [];
   #uncredited = 0;
+  #lastInputAt: number | null = null;
   #size: TerminalSize;
+  #position: OutputPosition | null = null;
   #state: "open" | "closing" | "closed" = "open";
   #closeInfo: StreamClose | undefined;
 
-  constructor(wire: StreamWire, result: AttachResult, automaticInput: boolean, autoCredit: boolean) {
+  constructor(
+    wire: ViewerWire,
+    result: AttachResult,
+    automaticInput: boolean,
+    autoCredit: boolean,
+    sizeControl = false,
+  ) {
     this.#wire = wire;
     this.channel = result.channel;
-    this.#returned = new CreditReturn(result.channel, (frame) => wire.sendBytes(frame));
+    this.#returned = new CreditReturn(result.channel, (frame) => wire.sendBytes(frame, "microtask"));
     this.terminal = result.terminal;
     this.attachResult = result;
     this.automaticInput = automaticInput;
+    this.sizeControl = sizeControl;
     this.autoCredit = autoCredit;
     this.#size = { cols: result.terminal.cols, rows: result.terminal.rows };
   }
@@ -78,6 +100,14 @@ export class TerminalStream implements ChannelHandler {
   /** The grid this viewer last set, or the core last announced to an observer. */
   get size(): TerminalSize {
     return this.#size;
+  }
+
+  /**
+   * Where this stream is in the terminal's output: the last POSITION the core sent plus the DATA delivered since. Null
+   * on a stream that did not ask for positions, or before its first paint.
+   */
+  get position(): OutputPosition | null {
+    return this.#position;
   }
 
   onData(listener: (bytes: Uint8Array) => void): Unsubscribe {
@@ -93,6 +123,14 @@ export class TerminalStream implements ChannelHandler {
     return this.#resize.add(listener);
   }
 
+  /**
+   * SIZE_CONTROL on a negotiated stream: the pty's grid and whether this viewer leads, delivered between the DATA before
+   * and after it. Subscribe before {@link onData}: notices that arrived first are held with the output and come in order.
+   */
+  onSizeControl(listener: (notice: SizeControlNotice) => void): Unsubscribe {
+    return this.#sizeControl.add(listener);
+  }
+
   onClose(listener: (close: StreamClose) => void): Unsubscribe {
     const info = this.#closeInfo;
     if (info === undefined) return this.#closeListeners.add(listener);
@@ -102,7 +140,14 @@ export class TerminalStream implements ChannelHandler {
 
   /** Human input. False when the stream is no longer open. */
   write(data: string | Uint8Array): boolean {
-    return this.#input(FrameKind.Data, data);
+    const sent = this.#input(FrameKind.Data, data);
+    if (sent) this.#lastInputAt = performance.now();
+    return sent;
+  }
+
+  /** When (`performance.now()`) human input was last written, or null: HcConnection.arrived says whether it is there. */
+  get lastInputAt(): number | null {
+    return this.#lastInputAt;
   }
 
   /** Answers the viewer's terminal generated itself; sent as DATA when the path lacks kind 6. */
@@ -133,7 +178,8 @@ export class TerminalStream implements ChannelHandler {
     }
     this.#uncredited -= bytes;
     // Keep manual credit on the consumer's draw schedule (#560), not on the automatic quiet timer.
-    if (bytes > 0 && this.#state === "open") this.#sent(() => this.#wire.sendBytes(encodeCredit(this.channel, bytes)));
+    if (bytes > 0 && this.#state === "open")
+      this.#sent(() => this.#wire.sendBytes(encodeCredit(this.channel, bytes), "microtask"));
   }
 
   /** Detaches this viewer; resolves when the core confirms with its own CLOSE. */
@@ -146,6 +192,12 @@ export class TerminalStream implements ChannelHandler {
     return this.#closed.promise;
   }
 
+  /** Retire a stale relayed viewer locally. Even CLOSE can be lost before the core swaps its line (#4113). */
+  retireForReconnect(): void {
+    if (this.#state !== "open") return;
+    this.#finish(closeFromPayload(new Uint8Array(), true), true);
+  }
+
   frame(frame: Frame): void {
     switch (frame.kind) {
       case FrameKind.Data:
@@ -154,6 +206,16 @@ export class TerminalStream implements ChannelHandler {
       case FrameKind.Resize:
         if (this.#state === "open" && frame.payload.byteLength === 4) {
           this.#deliver({ kind: "resize", size: readResize(frame.payload) });
+        }
+        return;
+      case FrameKind.Position:
+        if (this.#state !== "open") return;
+        if (this.sizeControl) {
+          if (frame.payload.byteLength === 5) {
+            this.#deliver({ kind: "sizeControl", notice: readSizeControl(frame.payload) });
+          }
+        } else if (frame.payload.byteLength === 16) {
+          this.#deliver({ kind: "position", position: readPosition(frame.payload) });
         }
         return;
       case FrameKind.Close:
@@ -180,11 +242,23 @@ export class TerminalStream implements ChannelHandler {
     switch (item.kind) {
       case "data":
         this.#credit(item.bytes.byteLength);
+        if (this.#position !== null) {
+          const offset = this.#position.offset + item.bytes.byteLength;
+          // An inexact offset could skip bytes. Fall back to repaint until the next POSITION.
+          this.#position = Number.isSafeInteger(offset) ? { epoch: this.#position.epoch, offset } : null;
+        }
         this.#data.emit(item.bytes);
+        return;
+      case "position":
+        this.#position = item.position;
         return;
       case "resize":
         this.#size = item.size;
         this.#resize.emit(item.size);
+        return;
+      case "sizeControl":
+        this.#size = { cols: item.notice.cols, rows: item.notice.rows };
+        this.#sizeControl.emit(item.notice);
         return;
     }
   }
@@ -198,8 +272,8 @@ export class TerminalStream implements ChannelHandler {
   #input(kind: number, data: string | Uint8Array): boolean {
     if (this.#state !== "open") return false;
     const bytes = typeof data === "string" ? utf8.encode(data) : data;
-    for (let offset = 0; offset < bytes.byteLength; offset += INPUT_CHUNK_BYTES) {
-      const chunk = bytes.subarray(offset, offset + INPUT_CHUNK_BYTES);
+    for (let offset = 0; offset < bytes.byteLength; offset += INPUT_PIECE_BYTES) {
+      const chunk = bytes.subarray(offset, offset + INPUT_PIECE_BYTES);
       if (!this.#sent(() => this.#wire.send(this.channel, kind, chunk))) return false;
     }
     return true;
@@ -225,12 +299,13 @@ export class TerminalStream implements ChannelHandler {
     }
   }
 
-  #finish(info: StreamClose): void {
+  #finish(info: StreamClose, retire = false): void {
     if (this.#state === "closed") return;
     this.#state = "closed";
     this.#returned.discard();
     this.#closeInfo = info;
-    this.#wire.unregister(this.channel);
+    if (retire) this.#wire.retireViewer(this.channel);
+    else this.#wire.unregister(this.channel);
     this.#closeListeners.emit(info);
     this.#closed.resolve(info);
   }

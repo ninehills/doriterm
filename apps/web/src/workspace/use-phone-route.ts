@@ -1,9 +1,9 @@
-import { useWorkspaceRoute } from "../transitions/presentation.ts";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { hasLaunchNotice, hasPendingNotice, useLaunchTapPending } from "../push/notice-open.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
+import { useEntryRoute } from "./phone-entry-route.ts";
 import { keepsPlace, loadPhonePlace, placeStart, savePhonePlace } from "./phone-place.ts";
 import {
   PHONE_LIST,
@@ -14,9 +14,8 @@ import {
   phoneParent,
   spaceBackDepth,
 } from "./phone-route.ts";
-import type { SpaceTab } from "./space-nav.tsx";
-import { lastSpaceTab, rememberSpaceTab, spaceTabRoute } from "./space-segment-memory.ts";
-import { type MachineIds, tabAddress, tabKey } from "./tab-keys.ts";
+import { type SpaceTab, lastSpaceTab, rememberSpaceTab, spaceTabRoute } from "./space-segment-memory.ts";
+import { type MachineIds, storedTerminalKey, tabAddress, tabKey } from "../layout/tab-keys.ts";
 
 /** The phone's navigation: what it shows, from the route, and the moves between its screens. */
 export interface PhoneNavigation {
@@ -105,40 +104,42 @@ declare module "@tanstack/react-router" {
  * Each phone screen is a history entry (`?s=`, `?t=`), so Android's Back walks up one screen at a time instead of leaving
  * the app, and a reload reopens what was open without pushing a second entry. A desktop keeps no entries of its own.
  */
-export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation {
+export function usePhoneRoute(narrow: boolean, ids: MachineIds, core: string): PhoneNavigation {
   const navigate = useNavigate();
   const router = useRouter();
-  const listed = useWorkspaceRoute();
   const path = useRouterState({ select: (state) => state.location.pathname });
+  const { listed, under, stale } = useEntryRoute(path, core);
   const index = useRouterState({ select: (state) => state.location.state[ENTRY_INDEX] });
-  const under = useRouterState({ select: (state) => state.location.state.phoneUnder ?? null });
   landed ??= index;
   // Whether the last move pushed an entry: a push raises the index; a pop or a Back lowers it, and a replace (a switch
   // inside an open terminal) moves to another place at the same index, so neither slides a screen in.
   const href = useRouterState({ select: (state) => state.location.href });
-  const lastIndex = useRef(index);
-  const lastHref = useRef(href);
-  const forward = useRef(false);
-  if (path === "/" && href !== lastHref.current) {
-    forward.current = index > lastIndex.current;
-    lastIndex.current = index;
-    lastHref.current = href;
-  }
-  const key = listed.terminal;
-  const space = narrow ? listed.space : null;
-  const open = key === null || !narrow ? null : (tabAddress(key, ids) ?? null);
+  const last = useRef({ index, href, forward: false });
+  const moving = path === "/" && href !== last.current.href;
+  const forward = moving ? index > last.current.index : last.current.forward;
+  useLayoutEffect(() => {
+    if (moving) last.current = { index, href, forward };
+  }, [moving, index, href, forward]);
   const go = useCallback(
     (next: PhoneRoute, replace: boolean) => {
       // A push records the place it leaves, the entry now under it; a replace keeps the record of the entry it replaces,
       // because what sits under it has not changed.
       const below = replace ? under : path === "/" ? phoneHref(listed) : null;
-      void navigate({ href: phoneHref(next), replace, state: () => (below === null ? {} : { phoneUnder: below }) });
+      const state = () => ({ ...(below === null ? {} : { phoneUnder: below }), phoneCore: core });
+      void navigate({ href: phoneHref(next), replace, state });
     },
-    [listed, navigate, path, under],
+    [core, listed, navigate, path, under],
   );
+  // An entry made through another core (Back after the route moved, or the route moved under it) is written again in
+  // place with this core's keys, so Back from it still pops and a reload reads the same space and terminal (#2588).
+  useEffect(() => {
+    if (path === "/" && stale) go(listed, true);
+  }, [go, listed, path, stale]);
   /** History index a pop was already requested from; blocks duplicate pops until history moves (#2229, #3593). */
   const poppingFrom = useRef<number | null>(null);
-  if (poppingFrom.current !== null && poppingFrom.current !== index) poppingFrom.current = null;
+  useLayoutEffect(() => {
+    if (poppingFrom.current !== index) poppingFrom.current = null;
+  }, [index]);
   const popHistory = useCallback(
     (delta = -1): boolean => {
       // One pop per history index: a second Back before the first pop lands (rapid double-tap, or a swipe settle racing
@@ -195,7 +196,8 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
         return;
       }
       // Switching inside an open terminal replaces its entry, so one Back still leaves the terminal for where it came from.
-      go({ ...listed, terminal: tabKey(address, ids) }, listed.terminal !== null);
+      // The address names the terminal by its permanent key, so a load through another core finds it (#2532).
+      go({ ...listed, terminal: storedTerminalKey(tabKey(address, ids), ids.core ?? "") }, listed.terminal !== null);
     },
     [go, ids, listed, narrow, sheetOn, showSheet],
   );
@@ -295,7 +297,7 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
   useEffect(() => {
     if (!narrow || path !== "/") return;
     if (!placeDecided) {
-      const remembered = loadPhonePlace();
+      const remembered = loadPhonePlace(ids.core ?? "");
       const start = placeStart({
         atBareList: place === "/",
         landedHere: landed === index,
@@ -316,8 +318,8 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     restoring = null;
     if (place === saved) return;
     saved = place;
-    savePhonePlace(listed);
-  }, [go, index, launchPending, listed, narrow, path, place]);
+    savePhonePlace(listed, ids.core ?? "");
+  }, [go, ids.core, index, launchPending, listed, narrow, path, place]);
   const dropSpace = useCallback(() => {
     if (path === "/" && listed.space !== null) go({ ...listed, space: null }, true);
   }, [go, listed, path]);
@@ -332,17 +334,10 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     },
     [back, narrow, sheetOn, show, showSheet],
   );
-  const section = narrow ? listed.section : "agents";
   return {
-    open,
-    space,
-    section,
+    ...visiblePlace(narrow ? listed : PHONE_LIST, ids),
     show,
     showSpace,
-    folder: narrow ? (listed.folder ?? null) : null,
-    file: narrow ? (listed.file ?? null) : null,
-    changes: narrow && listed.changes === true,
-    panel: narrow ? (listed.panel ?? null) : null,
     showPanel,
     showSpaceTab,
     showFolder,
@@ -351,10 +346,23 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     back,
     backFromSpace,
     dropSpace,
-    pushed: forward.current && listed.terminal === null,
-    terminalPushed: forward.current,
+    pushed: forward && listed.terminal === null,
+    terminalPushed: forward,
     leave,
     sheet: sheetOn,
     showSheet,
+  };
+}
+
+/** A desktop keeps the current history entry but displays none of its phone screens. */
+function visiblePlace(route: PhoneRoute, ids: MachineIds) {
+  return {
+    open: route.terminal === null ? null : (tabAddress(route.terminal, ids) ?? null),
+    space: route.space,
+    section: route.section,
+    folder: route.folder ?? null,
+    file: route.file ?? null,
+    changes: route.changes === true,
+    panel: route.panel ?? null,
   };
 }

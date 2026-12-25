@@ -16,7 +16,8 @@ import {
 import { browserScope, type PushSupport, pushSupport } from "./push-support.ts";
 import { trackFeatureUsed, trackNotificationStep } from "../telemetry/track.ts";
 import { reconcile } from "./reconcile.ts";
-import { pushRegistrar } from "./registrar.ts";
+import { type HeldKeys, pushRegistrar } from "./registrar.ts";
+import { migratedPrefs } from "./route-cores.ts";
 
 /** A feed the desktop app could not follow and tries again: why, and how long until the next try. */
 export interface FeedRetry {
@@ -75,7 +76,7 @@ const failure = (what: string, error: unknown): string =>
 class PushSettings {
   #view: PushView = INITIAL;
   readonly #listeners = new Set<() => void>();
-  /** Moves run one at a time (see `retarget`). */
+  /** What changes the saved route runs one at a time: a step that read it before a move would write the old host back. */
   readonly #moves = new MoveQueue();
   /**
    * Why the last move failed, shown until another move settles or Turn on/off succeeds. Opening Notifications reads the
@@ -101,29 +102,44 @@ class PushSettings {
     const permission = support === "supported" ? await pushRegistrar().permission() : null;
     this.#set({ support, permission });
     if (support !== "supported") return this.#set({ busy: null });
-    await this.#run("check-again", "read the notification settings", async () => {
+    await this.#inTurn("check-again", "read the notification settings", async () => {
       const route = await loadPushRoute();
       const granted = permission === "granted";
       if (!granted || route === undefined) {
         if (route !== undefined) await savePushRoute(null);
         return this.#set({ on: false });
       }
-      const subscription = await pushRegistrar().current();
-      const ready = await pushChannel.requestOnce({ t: "hello" }, route);
-      expect(ready, "send notifications");
-      if (ready.t !== "ready") throw new Error("the host did not answer");
-      const held = ready.subscriptions.find((entry) => entry.endpoint === subscription?.endpoint);
-      const action = reconcile({
-        granted,
-        routeSaved: true,
-        browser: subscription === null ? null : { keyMatches: subscription.matches(ready.vapidKey) },
-        held: held !== undefined,
-      });
-      const prefs = held?.prefs ?? (await loadPushPrefs()) ?? DEFAULT_PUSH_PREFS;
-      if (action !== "on") await this.#register(route, prefs, ready.vapidKey);
-      else await savePushPrefs(prefs);
-      this.#set({ on: true, prefs });
+      // Resolve the local subscription before contacting the host. Its lookup can fail.
+      await this.#restore(route, await pushRegistrar().current());
     });
+  }
+
+  async #restore(route: PushRoute, subscription: HeldKeys | null): Promise<void> {
+    const ready = await pushChannel.requestOnce({ t: "hello" }, route);
+    expect(ready, "send notifications");
+    if (ready.t !== "ready") throw new Error("the host did not answer");
+    const held = ready.subscriptions.find((entry) => entry.endpoint === subscription?.endpoint);
+    const action = reconcile({
+      granted: true,
+      routeSaved: true,
+      browser: subscription === null ? null : { keyMatches: subscription.matches(ready.vapidKey) },
+      held: held !== undefined,
+    });
+    const kept = held?.prefs ?? (await loadPushPrefs()) ?? DEFAULT_PUSH_PREFS;
+    const state = connectionStore.state;
+    const prefs = await migratedPrefs(kept, state.phase === "open" ? state.connection : undefined);
+    if (action !== "on") await this.#register(route, prefs, ready.vapidKey);
+    else {
+      // Mutes the host held by the old keys are handed back by the machines' ids (#2567).
+      if (prefs !== kept && held !== undefined) {
+        expect(
+          await pushChannel.requestOnce({ t: "prefs", endpoint: held.endpoint, prefs }, route),
+          "save the settings",
+        );
+      }
+      await savePushPrefs(prefs);
+    }
+    this.#set({ on: true, prefs });
   }
 
   /** Runs from the Turn on click: the only place this app asks for the notification permission. */
@@ -141,7 +157,7 @@ class PushSettings {
     this.#set({ permission });
     if (asks) trackNotificationStep(permission === "granted" ? "permission_granted" : "permission_denied");
     if (permission !== "granted") return;
-    const failed = await this.#run("turn-on", "turn notifications on", async () => {
+    const failed = await this.#inTurn("turn-on", "turn notifications on", async () => {
       await this.#register(routeOf(connectionStore.settings), this.#view.prefs);
       this.#settled(null);
       this.#set({ on: true });
@@ -158,7 +174,7 @@ class PushSettings {
   }
 
   async #turnOff(): Promise<void> {
-    const failed = await this.#run("turn-off", "turn notifications off", async () => {
+    const failed = await this.#inTurn("turn-off", "turn notifications off", async () => {
       const registrar = pushRegistrar();
       const subscription = await registrar.current();
       if (subscription !== null) {
@@ -250,6 +266,12 @@ class PushSettings {
     expect(await pushChannel.requestOnce({ t: "subscribe", subscription, prefs }, route), "subscribe");
     await savePushRoute(route);
     await savePushPrefs(prefs);
+    pushChannel.present();
+  }
+
+  /** Runs a step that changes the saved route, once every such step asked before it is done. */
+  #inTurn(busy: NoticeStep, what: string, step: () => Promise<void>): Promise<string | null> {
+    return this.#moves.run(() => this.#run(busy, what, step));
   }
 
   /** Runs one step with the view naming it; answers why it failed, or null. */
@@ -292,6 +314,7 @@ export function followConnection(): void {
     if (next !== path) {
       path = next;
       pushChannel.reset();
+      if (next !== undefined) pushChannel.present();
     }
     if (connectionStore.settings === settings) return;
     settings = connectionStore.settings;

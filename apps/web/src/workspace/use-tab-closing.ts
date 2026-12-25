@@ -1,9 +1,10 @@
 import type { Terminal } from "@doriface/protocol";
-import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef, useState } from "react";
+import { type Dispatch, type RefObject, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
+import { stillClosing } from "./close-set.ts";
 import { borrowed, endedWith, findTerminal, type LayoutTab, TRANSIENT } from "./layout-model.ts";
+import { expectToGo } from "./session-actions.ts";
 import type { SessionAsk } from "./session-context.ts";
 import type { Layout } from "./use-layout.ts";
-import { useStableCallback } from "./use-stable-callback.ts";
 
 /** What a close asked of the terminal shown alone does once the tabs change. */
 export type HeldClose = "wait" | "close" | "drop";
@@ -59,7 +60,14 @@ export function useTabClosing(
 ): TabClosing {
   const [closingTab, setClosingTab] = useState<string | null>(null);
   const [closingSet, setClosingSet] = useState<readonly string[]>([]);
-  const [held, setHeld] = useState<string | null>(null);
+  // A set left with nothing to close (its tabs pinned or closed meanwhile, here or on another device) is forgotten, as
+  // its question went without an answer: else unpinning one of them later brings that question back (#1916).
+  if (closingSet.length > 0 && stillClosing(layout.tabs, closingSet).length === 0) setClosingSet([]);
+  const [holding, setHolding] = useState<string | null>(null);
+  const pending = useRef<{
+    readonly address: string;
+    readonly after: AfterClose["current"];
+  } | null>(null);
   // A space's last tab takes the space with it, as herdr-app's tab.close: that always asks first (CloseTabDialog).
   const lastOfSpace = (tab: LayoutTab | undefined): boolean =>
     tab !== undefined && !tab.transient && layout.tabs.filter((each) => each.spaceKey === tab.spaceKey).length === 1;
@@ -73,7 +81,11 @@ export function useTabClosing(
   const closeTab = (key: string): void => {
     const tab = layout.tabs.find((each) => each.key === key);
     const alone = tab?.key === TRANSIENT ? tab.panes[0]?.address : undefined;
-    if (alone != null && opening(alone)) return setHeld(alone);
+    if (alone != null && opening(alone)) {
+      pending.current = { address: alone, after: afterClose.current };
+      setHolding(alone);
+      return;
+    }
     if (lastOfSpace(tab)) return setClosingTab(key);
     const shown = tab === undefined ? [] : endedWith(tab);
     const [only] = shown;
@@ -90,7 +102,8 @@ export function useTabClosing(
   // "Close tabs to the right" and "Close other tabs" (#1561): at once when nothing runs in them, else one question for
   // all of them, as closing one tab of several panes asks once.
   const closeTabs = (keys: readonly string[]): void => {
-    const closing = layout.tabs.filter((tab) => keys.includes(tab.key));
+    const selected = new Set(keys);
+    const closing = layout.tabs.filter((tab) => selected.has(tab.key));
     const running = closing.some((tab) => endedWith(tab).length > 0);
     if (running) setClosingSet(closing.map((tab) => tab.key));
     else for (const tab of closing) layout.closeTab(tab.key);
@@ -101,24 +114,26 @@ export function useTabClosing(
     const found = findTerminal(layout.tabs, address);
     if (found !== null && found.tab.panes.length === 1) closeTab(found.tab.key);
     else if (found !== null && borrowed(found.tab, found.pane)) {
+      expectToGo(address);
       layout.dropPane(address);
       told("Closed the pane. Its terminal keeps running on its own machine.");
     } else setAsk({ kind: "close", address });
   };
-  const step = held === null ? null : heldClose(layout.tabs, terminals, held, opening(held));
-  const placed = useStableCallback((address: string): void => {
-    setHeld(null);
-    // What the close does afterwards was asked of the tab shown alone; it is now the placed tab's.
-    const found = findTerminal(layout.tabs, address);
-    const after = afterClose.current;
-    if (found !== null && after?.key === TRANSIENT) afterClose.current = { ...after, key: found.tab.key };
-    closePane(address);
+  // Stop showing the hold as soon as the terminal is placed or gone. Only the committed
+  // layout can consume the pending command, including a placement batched with the close.
+  if (holding !== null && heldClose(layout.tabs, terminals, holding, opening(holding)) !== "wait") setHolding(null);
+  useLayoutEffect(() => {
+    if (holding !== null || pending.current === null) return;
+    const { address, after } = pending.current;
+    pending.current = null;
+    const live = terminals.some((terminal) => terminal.address === address && terminal.state === "live");
+    // Each unplaced tab has the same key. Move or release only this close's navigation.
+    if (after?.key === TRANSIENT && afterClose.current === after) {
+      const found = live ? findTerminal(layout.tabs, address) : null;
+      afterClose.current = found === null ? null : { ...after, key: found.tab.key };
+    }
+    if (live) closePane(address);
   });
-  useEffect(() => {
-    if (held === null || step === "wait") return;
-    if (step === "close") placed(held);
-    else setHeld(null);
-  }, [held, step, placed]);
   return {
     closingTab,
     setClosingTab,
@@ -130,6 +145,6 @@ export function useTabClosing(
     closeTab,
     closeTabs,
     closePane,
-    holding: held,
+    holding,
   };
 }

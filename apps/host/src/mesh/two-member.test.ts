@@ -21,6 +21,7 @@ function gatewayFor(host: NetHost, dir: string) {
   const pipe = recordingPipe();
   let opened = 0;
   const gateway = createGateway({
+    hostNames: new Set(),
     token: "t".repeat(32),
     hostVersion: "test",
     hcVersion: "test",

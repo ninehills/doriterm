@@ -93,7 +93,8 @@ test.describe("desktop, fine pointer", () => {
     await expect(other).toBeVisible({ timeout: 20_000 });
     await lead.click();
     await expect(lead).toHaveAttribute("aria-current", "true");
-    const machine = sidebar(page).locator("section[aria-label]").first();
+    // This machine's group, by name: machines are listed by name until arranged, so it is not always first (#2531).
+    const machine = sidebar(page).locator('section[aria-label="studio"]');
     const spaceRow = (space: string) => machine.locator("button:not([aria-label])").filter({ hasText: space });
     const selectedSpace = spaceRow(`${unique}-a`);
     const otherSpace = spaceRow(`${unique}-b`);
@@ -174,6 +175,9 @@ test.describe("desktop, fine pointer", () => {
       const pkg = page.getByRole("treeitem", { name: "package.json", exact: true });
       await readme.click();
       await expect(readme).toHaveAttribute("aria-selected", "true");
+      // Selection precedes the viewer split, which moves both rows under the pointer.
+      const viewer = page.getByRole("region", { name: "README.md viewer" });
+      await expect(viewer).toContainText("Files Explorer test document");
       await check(page, browserName, [
         { row: "file tree row", target: pkg },
         { row: "file tree row (selected)", target: readme, selected: true },

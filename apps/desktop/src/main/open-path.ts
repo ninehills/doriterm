@@ -2,59 +2,7 @@ import { extname, isAbsolute, normalize } from "node:path";
 import type { OpenPathAnswer, OpenPathMode } from "../shared/open-path.ts";
 import { assertAppFrame } from "./app-frame.ts";
 import type { IpcSender } from "./ipc-handlers.ts";
-
-/**
- * Extensions that run something when the OS opens them: an app, an installer, a script. Such a file is shown in its
- * folder instead, so a click in Files never starts a program (#3411).
- */
-const RUNS = new Set([
-  ".app",
-  ".command",
-  ".sh",
-  ".bash",
-  ".zsh",
-  ".fish",
-  ".csh",
-  ".ksh",
-  ".tool",
-  ".terminal",
-  ".workflow",
-  ".scpt",
-  ".applescript",
-  ".action",
-  ".bat",
-  ".cmd",
-  ".com",
-  ".exe",
-  ".msi",
-  ".msix",
-  ".appx",
-  ".ps1",
-  ".psm1",
-  ".vbs",
-  ".vbe",
-  ".js",
-  ".jse",
-  ".wsf",
-  ".wsh",
-  ".hta",
-  ".scr",
-  ".cpl",
-  ".lnk",
-  ".jar",
-  ".pkg",
-  ".mpkg",
-  ".dmg",
-  ".deb",
-  ".rpm",
-  ".appimage",
-  ".desktop",
-  ".run",
-  ".bin",
-  ".py",
-  ".pl",
-  ".rb",
-]);
+import { documentExtensions } from "./open-path-types.ts";
 
 /** What the shell knows of a path on this computer's disk; null when nothing is there. */
 export interface PathFacts {
@@ -65,15 +13,32 @@ export interface PathFacts {
 }
 
 export interface OpenPathDeps {
+  readonly platform: NodeJS.Platform;
   readonly stat: (path: string) => Promise<PathFacts | null>;
+  /** The real path of the file the OS would open (links followed); null when it cannot be resolved. */
+  readonly resolve: (path: string) => Promise<string | null>;
+  /** The content type the desktop reports for a file; asked only for an extensionless file on Linux. */
+  readonly mimeType: (path: string) => Promise<string | null>;
   /** Electron's `shell.openPath`: the OS default app, never a shell; resolves "" on success, else the OS's reason. */
   readonly openPath: (path: string) => Promise<string>;
   readonly showItemInFolder: (path: string) => void;
 }
 
-/** Whether the OS would run `path` rather than show it: an app, installer or script, or a file with an execute bit. */
-export const runsWhenOpened = (path: string, facts: PathFacts): boolean =>
-  RUNS.has(extname(path).toLowerCase()) || facts.directory || facts.executable;
+/**
+ * Whether the OS may be handed `target` to open: a regular file with no execute bit whose type is a known document, so
+ * a click in Files never starts a program (#3411). An extensionless file keeps opening on macOS and Windows, which start
+ * nothing from it without an execute bit; on Linux the opener picks by content, so only text opens.
+ */
+export async function opensAsDocument(
+  target: string,
+  facts: PathFacts,
+  deps: Pick<OpenPathDeps, "platform" | "mimeType">,
+): Promise<boolean> {
+  if (!facts.file || facts.directory || facts.executable) return false;
+  const ext = extname(target).toLowerCase();
+  if (ext === "") return deps.platform !== "linux" || ((await deps.mimeType(target)) ?? "").startsWith("text/");
+  return documentExtensions(deps.platform).has(ext);
+}
 
 /** The path as the shell takes it: absolute, already normal, no NUL; undefined for anything else. */
 export function localPath(candidate: unknown): string | undefined {
@@ -84,17 +49,24 @@ export function localPath(candidate: unknown): string | undefined {
 
 /**
  * Opens a file on this computer in its default app, or shows it in its folder (#3411). Only an absolute path to
- * something that exists is taken; one that would run a program is shown in its folder instead of opened.
+ * something that exists is taken. The file that would open (links followed) decides: anything but a known document
+ * type is shown in its folder instead. The OS is always handed the clicked path.
  */
 export async function openLocalPath(candidate: unknown, mode: unknown, deps: OpenPathDeps): Promise<OpenPathAnswer> {
   const path = localPath(candidate);
   if (path === undefined || (mode !== "open" && mode !== "reveal")) return { refused: "invalid" };
   const facts = await deps.stat(path);
   if (facts === null || (!facts.file && !facts.directory)) return { refused: "missing" };
-  if ((mode satisfies OpenPathMode) === "reveal" || runsWhenOpened(path, facts)) {
+  const reveal = (): OpenPathAnswer => {
     deps.showItemInFolder(path);
     return { revealed: true };
-  }
+  };
+  if ((mode satisfies OpenPathMode) === "reveal") return reveal();
+  const target = await deps.resolve(path);
+  if (target === null) return { refused: "missing" };
+  const targetFacts = target === path ? facts : await deps.stat(target);
+  if (targetFacts === null) return { refused: "missing" };
+  if (!(await opensAsDocument(target, targetFacts, deps))) return reveal();
   const failed = await deps.openPath(path);
   return failed === "" ? { opened: true } : { refused: "failed", reason: failed };
 }

@@ -1,7 +1,14 @@
 import type { Terminal } from "@doriface/protocol";
 import { describe, expect, test } from "bun:test";
 import type { ListedSpace } from "./model.ts";
-import { nextAfterClosing, phoneSpaces, spaceSummary, spaceTabRows, switchTabRows } from "./phone-space-rows.ts";
+import {
+  needsYouRowCount,
+  nextAfterClosing,
+  phoneSpaces,
+  spaceSummary,
+  spaceTabRows,
+  switchTabRows,
+} from "./phone-space-rows.ts";
 
 const terminal = (address: string, fields: Partial<Terminal> = {}): Terminal => ({
   address,
@@ -85,6 +92,21 @@ describe("the switch sheet's rows", () => {
       ["a", "claude", "claude, tab 1"],
       ["b2", "claude", "claude, tab 2"],
     ]);
+  });
+
+  test("the Needs you count is the rows that segment lists, not every blocked terminal (#1800)", () => {
+    // Tab 1 is split into two panes that both wait on the person; tab 2 waits too; `stray` waits outside every space.
+    const sheet = space([["a1", "a2"], ["b"], ["c"]], ["", "", ""]);
+    const panes = [
+      terminal("a1", { name: "claude", status: said("blocked", "Allow?") }),
+      terminal("a2", { name: "codex", status: said("blocked", "Allow?") }),
+      terminal("b", { name: "review", status: said("blocked", "Allow?") }),
+      terminal("c", { name: "tests" }),
+      terminal("stray", { name: "stray", status: said("blocked", "Allow?") }),
+    ];
+    expect(switchTabRows(sheet, panes, "c", true)).toHaveLength(2);
+    expect(needsYouRowCount([sheet], panes)).toBe(2);
+    expect(needsYouRowCount([], panes)).toBe(0);
   });
 });
 

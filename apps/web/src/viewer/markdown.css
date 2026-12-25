@@ -6,6 +6,9 @@
   color: var(--card-foreground);
   overflow-wrap: anywhere;
 }
+.dt-markdown[data-full-width] {
+  max-width: none;
+}
 .dt-markdown > :first-child {
   margin-top: 0;
 }
@@ -60,6 +63,7 @@
 .dt-markdown :not(pre) > code {
   padding: 0.1em 0.35em;
   border-radius: var(--radius-xs);
+  corner-shape: var(--control-corner);
   background: var(--muted);
   font-family: var(--font-term);
   font-size: 0.9em;
@@ -68,6 +72,7 @@
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
+  corner-shape: var(--control-corner);
 }
 .dt-markdown [data-markdown="code-header"] {
   display: flex;
@@ -88,6 +93,7 @@
 .dt-markdown .dt-markdown-copy {
   padding: 0.125rem 0.5rem;
   border-radius: var(--radius-sm);
+  corner-shape: var(--control-corner);
   color: var(--muted-foreground);
   font-family: var(--font-ui);
   font-size: var(--type-xs);
@@ -115,7 +121,7 @@
   --pele-line: var(--muted-foreground);
   --pele-surface: var(--muted);
   --pele-surface-alt: var(--raised);
-  --pele-border: var(--border);
+  --pele-border: var(--input);
   --pele-accent: var(--brand);
   --pele-font: var(--font-ui);
   --pele-radius: var(--radius-sm);
@@ -131,6 +137,7 @@
 .dt-markdown img {
   max-width: 100%;
   border-radius: var(--radius-sm);
+  corner-shape: var(--control-corner);
 }
 .dt-markdown hr {
   margin: 1.5em 0;

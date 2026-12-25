@@ -29,6 +29,20 @@ describe("searching for one setting (#1528)", () => {
     }
   });
 
+  test("Draw omo natively, auto-install, core update, window opacity and line loading limit are searchable with stable anchors", () => {
+    for (const query of ["omo", "native", "surface"]) {
+      expect(titles(query), query).toContain("general: Draw omo natively");
+    }
+    expect(matchSettings("omo")[0]?.anchor).toBe("setting-native-surfaces");
+    expect(titles("自动安装")).toContain("general: Install updates automatically");
+    expect(matchSettings("自动安装")[0]?.anchor).toBe("setting-auto-install");
+    expect(titles("herdr-core")).toContain("general: herdr-core");
+    expect(matchSettings("herdr-core")[0]?.anchor).toBe("setting-core-update");
+    expect(titles("opacity")).toContain("appearance: Window opacity");
+    expect(titles("lineloading-limit")).toContain("terminal: Line loading limit");
+    expect(matchSettings("lineloading-limit")[0]?.anchor).toBe("terminal-lineloading-limit");
+  });
+
   test("a Ghostty key is found by its description as well as its name, and lands on its own row", () => {
     const hit = matchSettings("cursor").find((each) => each.title === "cursor-style");
     expect(hit?.anchor).toBe("terminal-cursor-style");

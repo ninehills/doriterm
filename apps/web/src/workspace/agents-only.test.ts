@@ -33,7 +33,8 @@ describe("the Agents list lists agents, never a bare shell (#3408)", () => {
     ];
     expect(listed(fleet)).toEqual([
       ["working", 1, ["t1"]],
-      ["idle", 2, ["t2", "t3"]],
+      ["idle", 1, ["t2"]],
+      ["unknown", 1, ["t3"]],
     ]);
   });
 
@@ -43,7 +44,7 @@ describe("the Agents list lists agents, never a bare shell (#3408)", () => {
 
   test("a shell running an agent in front is listed by that agent", () => {
     const front = { argv: ["codex"], name: "codex", pid: 7, cwd: "/work/api" };
-    expect(listed([base("t1", ["zsh"], { foreground: front })])).toEqual([["idle", 1, ["t1"]]]);
+    expect(listed([base("t1", ["zsh"], { foreground: front })])).toEqual([["unknown", 1, ["t1"]]]);
   });
 
   test("an agent that reported once and fell silent stays listed in Idle", () => {

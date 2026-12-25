@@ -3,8 +3,9 @@ import { HcRpcError } from "@doriface/protocol";
 import type { LayoutTab } from "./layout-model.ts";
 import {
   afterEnd,
+  EndFailed,
+  endFailureNotice,
   endSession,
-  killWentThrough,
   renameSession,
   renameTerminalAndTab,
   type SessionCalls,
@@ -59,6 +60,16 @@ const tab = (key: string, addresses: readonly string[], transient = false): Layo
 const refusedWith = (kind: string) => (): Promise<never> =>
   Promise.reject(new HcRpcError({ code: -32000, message: kind, data: { kind } }));
 
+/** What an End that must fail rejects with. */
+async function rejection(run: Promise<void>): Promise<unknown> {
+  try {
+    await run;
+  } catch (cause) {
+    return cause;
+  }
+  throw new Error("the End resolved, but it was expected to fail");
+}
+
 describe("session actions", () => {
   test("a rename is the herdr.name label, and an empty name removes it (herdr-app label rules)", async () => {
     const { calls, connection } = recorder();
@@ -97,6 +108,37 @@ describe("session actions", () => {
       { method: "terminal.kill", params: { terminal: "box/t2" } },
       { method: "terminal.rm", params: { terminal: "box/t2" } },
     ]);
+  });
+
+  test("the removal goes out with the kill, before its answer: one round trip through a host that holds it (#1271)", async () => {
+    const killed = Promise.withResolvers<{ readonly state: "finished" }>();
+    const { calls, connection } = recorder();
+    const run = endSession({ ...connection, kill: () => killed.promise }, "t6");
+    expect(calls.map((call) => call.method)).toEqual(["terminal.label", "terminal.rm"]);
+    killed.resolve({ state: "finished" });
+    await run;
+    expect(calls).toHaveLength(2);
+  });
+
+  test("a host that does not hold the removal refuses it as live: it is sent again after the kill (#1271)", async () => {
+    let live = true;
+    let removals = 0;
+    await endSession(
+      {
+        label: () => Promise.resolve({}),
+        kill: async () => {
+          await Promise.resolve();
+          live = false;
+          return { state: "finished" };
+        },
+        rm: () => {
+          removals += 1;
+          return live ? refusedWith("live")() : Promise.resolve({});
+        },
+      },
+      "t7",
+    );
+    expect(removals).toBe(2);
   });
 
   test("a screen that leaves when the program exits waits for End's terminal.rm", async () => {
@@ -188,13 +230,10 @@ describe("session actions", () => {
   });
 
   test("an End that rejects after its kill went through says so; one whose kill was refused does not (#1342)", async () => {
-    await expect(endSession(refusing("rm", "busy"), "k/t1")).rejects.toThrow("rm: busy");
-    expect(killWentThrough("k/t1")).toBe(true);
-    await expect(endSession(refusing("kill", "busy"), "k/t2")).rejects.toThrow("kill: busy");
-    expect(killWentThrough("k/t2")).toBe(false);
-    // A later End of the same address starts over: a refused kill there is not taken for the earlier one.
-    await expect(endSession(refusing("kill", "busy"), "k/t1")).rejects.toThrow("kill: busy");
-    expect(killWentThrough("k/t1")).toBe(false);
+    const cleanup = await rejection(endSession(refusing("rm", "busy"), "k/t1"));
+    expect(cleanup).toMatchObject({ message: "rm: busy", address: "k/t1", killed: true });
+    const refused = await rejection(endSession(refusing("kill", "busy"), "k/t2"));
+    expect(refused).toMatchObject({ message: "kill: busy", address: "k/t2", killed: false });
   });
 
   test("a kill that finds the session already gone counts as ended when End then rejects (#1342)", async () => {
@@ -203,7 +242,98 @@ describe("session actions", () => {
       kill: refusedWith("not_found"),
       rm: () => Promise.resolve({}),
     };
-    await expect(endSession(calls, "k/t3")).rejects.toThrow("busy");
-    expect(killWentThrough("k/t3")).toBe(true);
+    expect(await rejection(endSession(calls, "k/t3"))).toMatchObject({ message: "busy", killed: true });
+  });
+
+  test("a second End of a session, started while the first is in flight, keeps each End's own outcome (#1855)", async () => {
+    // The first End's kill goes through and its terminal.rm is held open; the second End starts exactly then and its
+    // kill is refused. The first End then fails its removal: it still ended the program, whatever the second did.
+    const rmCalled = Promise.withResolvers<void>();
+    const rmAnswer = Promise.withResolvers<never>();
+    let kills = 0;
+    const calls: SessionCalls = {
+      label: () => Promise.resolve({}),
+      kill: () => (++kills === 1 ? Promise.resolve({ state: "finished" }) : refusedWith("busy")()),
+      rm: () => {
+        rmCalled.resolve();
+        return rmAnswer.promise;
+      },
+    };
+    const first = rejection(endSession(calls, "k/t4"));
+    await rmCalled.promise;
+    const second = await rejection(endSession(calls, "k/t4"));
+    expect(second).toMatchObject({ message: "busy", killed: false });
+    rmAnswer.reject(new HcRpcError({ code: -32000, message: "rm: busy", data: { kind: "busy" } }));
+    expect(await first).toMatchObject({ message: "rm: busy", killed: true });
+  });
+
+  test("the same session closed twice at the same moment: each End reports its own outcome (#1855)", async () => {
+    let kills = 0;
+    const calls: SessionCalls = {
+      label: () => Promise.resolve({}),
+      kill: () => (++kills === 1 ? Promise.resolve({ state: "finished" }) : refusedWith("busy")()),
+      rm: refusedWith("permission"),
+    };
+    const [first, second] = await Promise.all([
+      rejection(endSession(calls, "k/t5")),
+      rejection(endSession(calls, "k/t5")),
+    ]);
+    expect(first).toMatchObject({ message: "permission", killed: true });
+    expect(second).toMatchObject({ message: "busy", killed: false });
+  });
+
+  test("several sessions failing for different reasons: the notice names each, with its own cause (#1838)", async () => {
+    const byAddress: Record<string, SessionCalls> = {
+      // The kill is refused: the program keeps running.
+      "m/a": { label: () => Promise.resolve({}), kill: refusedWith("kill refused"), rm: () => Promise.resolve({}) },
+      // The kill went through, the removal was refused: ended, not cleaned up.
+      "m/b": refusing("rm", "permission denied"),
+      // End's mark was refused and the terminal was already gone: ended.
+      "m/c": { label: refusedWith("label timed out"), kill: refusedWith("not_found"), rm: () => Promise.resolve({}) },
+      // The kill is refused for another reason: also keeps running.
+      "m/d": { label: () => Promise.resolve({}), kill: refusedWith("host busy"), rm: () => Promise.resolve({}) },
+    };
+    const names: Record<string, string> = { "m/a": "build", "m/b": "server", "m/c": "logs", "m/d": "shell" };
+    const failures = await Promise.all(
+      Object.entries(byAddress).map(async ([address, calls]) => ({
+        name: names[address] ?? address,
+        cause: await rejection(endSession(calls, address)),
+      })),
+    );
+    expect(failures.map((failure) => failure.cause instanceof EndFailed && failure.cause.killed)).toEqual([
+      false,
+      true,
+      true,
+      false,
+    ]);
+    const notice = endFailureNotice(failures);
+    expect(notice.title).toBe("2 sessions did not end");
+    expect(notice.description).toBe(
+      [
+        "build did not end: kill refused.",
+        "shell did not end: host busy.",
+        "server ended, but removing it failed: rm: permission denied.",
+        "logs ended, but removing it failed: label timed out.",
+        "Those that did not end keep running outside any tab, and open as tabs again within a few seconds.",
+      ].join(" "),
+    );
+  });
+
+  test("a notice for sessions that all ended says none keeps running (#1838)", async () => {
+    const one = endFailureNotice([
+      { name: "server", cause: await rejection(endSession(refusing("rm", "busy"), "n/a")) },
+    ]);
+    expect(one).toEqual({
+      title: "server ended, but was not removed",
+      description: "server ended, but removing it failed: rm: busy.",
+    });
+    const kept = endFailureNotice([
+      { name: "build", cause: await rejection(endSession(refusing("kill", "busy"), "n/b")) },
+    ]);
+    expect(kept).toEqual({
+      title: "build did not end",
+      description:
+        "build did not end: kill: busy. It keeps running outside any tab, and opens as a tab again within a few seconds.",
+    });
   });
 });

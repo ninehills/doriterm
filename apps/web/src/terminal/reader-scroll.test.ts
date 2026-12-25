@@ -109,6 +109,18 @@ test("a scroll the reader did not make puts a following view back on its end (#3
   expect(element.scrollTop).toBe(END);
 });
 
+test("a split closing can change the end between a programmatic scroll and its event (#3618)", () => {
+  const { wt, element } = following();
+  element.clientHeight += 320;
+  wt.scrollToBottom();
+  expect(element.scrollTop).toBe(END - 320);
+
+  // The pane returns to its previous height before either the scroll event or a resize observation.
+  element.clientHeight = VIEW_HEIGHT;
+  element.fire("scroll");
+  expect(element.scrollTop).toBe(END);
+});
+
 test.each([
   ["a wheel", "wheel", {}],
   ["a scroll key", "keydown", { key: "PageUp" }],

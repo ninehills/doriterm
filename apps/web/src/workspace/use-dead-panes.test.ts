@@ -1,9 +1,10 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
 import type { LayoutTab } from "./layout-model.ts";
 import type { MachineView } from "@doriface/protocol";
 import {
   absentPanes,
   absentRemotePanes,
+  afterGrace,
   endedForGood,
   graceLeft,
   JUST_BORN_MS,
@@ -115,6 +116,32 @@ test("a terminal that ended within its first seconds keeps its pane for the just
   const later = settledPanes([born("t1", NOW - 1_000)], NOW - 1_000 + JUST_BORN_MS);
   expect(absentPanes(tabs, later.settled)).toEqual(["t1", "t2"]);
   expect(later.wake).toBeUndefined();
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+test("a shell the person used had started: its end takes its pane at once, at any age and exit status (#3844)", () => {
+  jest.useFakeTimers();
+  const ran: string[] = [];
+  // Ctrl+D 20 ms after a start whose last command failed: the shell exits 1, and it had started.
+  afterGrace(Date.now() - 20, true, () => ran.push("new"));
+  afterGrace(Date.now() - 60_000, true, () => ran.push("old"));
+  expect(ran).toEqual(["new", "old"]);
+});
+
+test("a program that ended before it started keeps its pane until its just-born grace is over, so its failure shows", () => {
+  jest.useFakeTimers();
+  const ran: string[] = [];
+  afterGrace(Date.now() - 20, false, () => ran.push("young"));
+  afterGrace(Date.now() - JUST_BORN_MS, false, () => ran.push("past its grace"));
+  afterGrace(undefined, false, () => ran.push("unlisted"));
+  expect(ran).toEqual(["past its grace", "unlisted"]);
+  jest.advanceTimersByTime(JUST_BORN_MS - 21);
+  expect(ran).toEqual(["past its grace", "unlisted"]);
+  jest.advanceTimersByTime(1);
+  expect(ran).toEqual(["past its grace", "unlisted", "young"]);
 });
 
 test("an added machine's finished terminal waits like an absent one, and the rename check still reads the whole feed (#2122)", () => {

@@ -3,13 +3,14 @@ import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } 
 import { useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import { Button } from "./button.tsx";
-import { fieldLabelClass } from "./input.tsx";
+import { fieldLabelClass } from "./control-styles.ts";
 import { Kbd } from "./kbd.tsx";
 import { overlaySurface } from "./overlay.ts";
 import { matches } from "./palette-match.ts";
 import { agentCount, shownStatus, statusCounts, withStatus } from "./palette-status.ts";
 import { SegmentedControl } from "./segmented-control.tsx";
-import { STATUS_LABEL, StatusIndicator, type AgentStatus } from "./status.tsx";
+import { STATUS_LABEL } from "./agent-status.ts";
+import { StatusIndicator, type AgentStatus } from "./status.tsx";
 
 const ALL = "all";
 
@@ -47,10 +48,6 @@ export interface CommandPaletteProps {
   readonly quietGroups?: readonly string[];
 }
 
-function runnable(command: Command): boolean {
-  return command.disabled !== true;
-}
-
 /**
  * Type to filter, arrows to move, Enter to run, Escape (handled by the host dialog) to close.
  * The list is a listbox owned by the input through aria-activedescendant.
@@ -59,7 +56,7 @@ export function CommandPalette({
   commands,
   placeholder,
   defaultQuery = "",
-  quietGroups = [],
+  quietGroups,
   onRun,
   onCancel,
   className,
@@ -84,10 +81,19 @@ export function CommandPalette({
   // Until the person moves, the highlight sits on the row Enter should run: one named exactly what was typed, else the
   // first runnable row outside the quiet groups, else the first runnable row; a listed-but-unavailable row leads only
   // when nothing else is there.
-  const typed = query.trim().toLowerCase();
-  const exact = visible.findIndex((command) => runnable(command) && command.label.toLowerCase() === typed);
-  const loud = visible.findIndex((command) => runnable(command) && !quietGroups.includes(command.group));
-  const firstRunnable = exact >= 0 ? exact : loud >= 0 ? loud : Math.max(visible.findIndex(runnable), 0);
+  const firstRunnable = useMemo(() => {
+    const typed = query.trim().toLowerCase();
+    const quiet = new Set(quietGroups);
+    let first: number | undefined;
+    let loud: number | undefined;
+    for (const [index, command] of visible.entries()) {
+      if (command.disabled === true) continue;
+      if (command.label.toLowerCase() === typed) return index;
+      first ??= index;
+      if (loud === undefined && !quiet.has(command.group)) loud = index;
+    }
+    return loud ?? first ?? 0;
+  }, [query, quietGroups, visible]);
   const at = active < 0 ? firstRunnable : Math.min(active, visible.length - 1);
   const current = visible[at];
 
@@ -136,16 +142,11 @@ export function CommandPalette({
         )}
       </div>
       {counts.length === 0 ? null : (
-        // A pointer pick hands typing back to the search field; a key press (a click with no detail) keeps the row (#1479).
-        <div
-          className="border-b border-border px-3 py-2"
-          onClick={(event) => {
-            if (event.detail > 0) input.current?.focus();
-          }}
-        >
+        <div className="border-b border-border px-3 py-2">
           <SegmentedControl<AgentStatus | typeof ALL>
             label={t("Show agents")}
             compact
+            onPointerPick={() => input.current?.focus()}
             value={status ?? ALL}
             onValueChange={(value) => {
               setChosen(value === ALL ? null : value);

@@ -13,7 +13,10 @@ export interface HostWrapperOptions {
   readonly releaseRelay: string;
   /** The host CLI the wrapper starts; DORIFACE_E2E_HOST_CLI in the app's env overrides it. */
   readonly hostCli: string;
-  /** One JSON line per spawn: the relay the app gave and the one the host was started on. */
+  /**
+   * One JSON line per spawn: the relay the app gave, the one the host was started on, and the NODE_EXTRA_CA_CERTS the
+   * host's environment carried (fused-env.e2e.ts: the app's fuses must not take it from the terminals it starts).
+   */
   readonly recordFile: string;
 }
 
@@ -55,13 +58,16 @@ export function hostWrapperSource(options: HostWrapperOptions): string {
     'while (hold !== undefined && hold !== "" && existsSync(hold)) await Bun.sleep(100);',
     "appendFileSync(",
     "  RECORDS,",
-    "  `${JSON.stringify({ givenRelay: given ?? null, startedOn: STAND_IN, pid: process.pid, at: Date.now() })}\n`,",
+    "  `${JSON.stringify({ givenRelay: given ?? null, startedOn: STAND_IN, pid: process.pid, at: Date.now(),",
+    '    caCerts: process.env["NODE_EXTRA_CA_CERTS"] ?? null })}\n`,',
     ");",
     'const child = Bun.spawn([...(cli.endsWith(".ts") ? [Bun.which("bun") ?? "bun"] : []), cli, "--relay", STAND_IN, ...passed], {',
-    '  stdin: "ignore",',
+    '  stdin: "inherit",',
     '  stdout: "ignore",',
     '  stderr: "inherit",',
     "});",
+    'const pidFile = process.env["DORIFACE_E2E_HOST_PIDS"];',
+    'if (pidFile) appendFileSync(pidFile, process.pid + " " + child.pid + "\\n");',
     'for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => child.kill(signal));',
     "process.exit(await child.exited);",
     "",

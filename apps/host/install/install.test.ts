@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { releasePublicKey, signRelease } from "@doriface/crypto";
 import {
   removeRigs,
   SCRIPT,
@@ -330,7 +331,7 @@ async function runHttpInstall(
   baseUrl: string,
   args: readonly string[] = [],
 ): Promise<{ code: number; out: string; err: string; calls: string[] }> {
-  const proc = Bun.spawn(["/bin/sh", SCRIPT, "--from", baseUrl, ...args], {
+  const proc = Bun.spawn(["/bin/sh", r.script ?? SCRIPT, "--from", baseUrl, ...args], {
     env: {
       HOME: r.home,
       PATH: [r.stubs, "/usr/bin", "/bin"].join(":"),
@@ -353,29 +354,34 @@ async function runHttpInstall(
   };
 }
 
-function makeSignedHost(log: string, failOnceFlag?: string): string {
-  const lines = [
+function makeSignedHost(log: string): string {
+  return [
     "#!/bin/sh",
     `echo "doriface-host $*" >> "${log}"`,
     `if [ "$1" = --install-hc ]; then mkdir -p "$HOME/.local/bin"; printf '#!/bin/sh\\necho 0.1.17\\n' > "$HOME/.local/bin/hc"; chmod 755 "$HOME/.local/bin/hc"; exit 0; fi`,
     `if [ "$1" = --help ]; then printf '  --auto-update <ch>\\n'; exit 0; fi`,
-  ];
-  if (failOnceFlag !== undefined) {
-    lines.push(`if [ "$1" = verify-release ] && [ -f "${failOnceFlag}" ]; then rm -f "${failOnceFlag}"; exit 1; fi`);
-  }
-  lines.push(`if [ "$1" = verify-release ]; then [ "$(cat "$3")" = valid-sig ] && exit 0; exit 1; fi`);
-  lines.push("");
-  return lines.join("\n");
+    "",
+  ].join("\n");
 }
+
+const TEST_SIGN_SECRET = new Uint8Array(32).fill(5);
 
 describe("install.sh checksum pre-check and download deduplication", () => {
   test("skips downloading the binary on repeat install when SHA-256 and signature match, and re-downloads when tampered or outdated", async () => {
-    const r = rig("Linux");
+    const baseRig = rig("Linux");
+    const script = join(baseRig.root, "install.sh");
+    writeFileSync(
+      script,
+      readFileSync(SCRIPT, "utf8").replace(
+        /^RELEASE_KEYS=".*"$/m,
+        `RELEASE_KEYS="${releasePublicKey(TEST_SIGN_SECRET)}"`,
+      ),
+    );
+    const r = { ...baseRig, script };
     const asset = "doriface-host-linux-x64";
-    const failOnceFlag = join(r.root, "fail-verify-once");
-    const hostBody = makeSignedHost(r.log, failOnceFlag);
+    const hostBody = makeSignedHost(r.log);
     const sumsBody = `${sha256(hostBody)}  ${asset}\n`;
-    let sigBody: string | null = "valid-sig";
+    let sigBody: string | null = signRelease(new TextEncoder().encode(sumsBody), TEST_SIGN_SECRET);
 
     const counts = new Map<string, number>();
     const bump = (pathname: string): void => {
@@ -422,9 +428,9 @@ describe("install.sh checksum pre-check and download deduplication", () => {
       expect(countOf("/SHA256SUMS.txt")).toBe(1);
       expect(countOf("/SHA256SUMS.txt.sig")).toBe(1);
       expect(countOf(`/${asset}`)).toBe(0);
+      expect(second.out).toContain("SHA256SUMS.txt is signed by a Doriterm release key");
       expect(second.out).toContain("doriface-host v0.1.20 is already up to date (checksum matched), skipping download");
       expect(second.out).not.toContain(`downloading ${asset}`);
-      expect(second.calls.some((call) => call.startsWith("doriface-host verify-release "))).toBe(true);
       expect(second.calls).not.toContain("doriface-host --install-hc");
       expect(second.calls).toContain("systemctl --user daemon-reload");
       expect(second.calls).toContain("systemctl --user enable doriface-host.service");
@@ -444,18 +450,8 @@ describe("install.sh checksum pre-check and download deduplication", () => {
       expect(readFileSync(installedBin, "utf8")).toBe(hostBody);
       expect(repaired.calls).toContain("systemctl --user restart doriface-host.service");
 
-      // 4. Local verify-release fails on pre-check: falls back to downloading, verifying, and replacing.
-      writeFileSync(failOnceFlag, "1");
-      counts.clear();
-      writeFileSync(r.log, "");
-      const verifyFallback = await runHttpInstall(r, baseUrl, ["--version", "v0.1.20", "--no-pair"]);
-      expect(verifyFallback.err).toBe("");
-      expect(verifyFallback.code).toBe(0);
-      expect(countOf(`/${asset}`)).toBe(1);
-      expect(readFileSync(installedBin, "utf8")).toBe(hostBody);
-
-      // 5. Invalid remote signature even when local SHA-256 matches: refuses to skip and fails loudly.
-      sigBody = "forged-sig";
+      // 4. Invalid remote signature even when local SHA-256 matches: refuses to skip and fails loudly.
+      sigBody = `${Buffer.alloc(64).toString("base64")}\n`;
       counts.clear();
       writeFileSync(r.log, "");
       const badSig = await runHttpInstall(r, baseUrl, ["--version", "v0.1.20", "--no-pair"]);

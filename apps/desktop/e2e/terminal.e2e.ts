@@ -1,10 +1,11 @@
-import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { MAC_TITLEBAR_CSS } from "../src/config/window.ts";
+import { type DrivenApp, insertAppCss, launchApp } from "./app-driver.ts";
 import { scratchHcSession } from "./hc-session.ts";
-import { launchOptions, pressNewTab } from "./launch.ts";
+import { pressNewTab } from "./launch.ts";
 
 /** A scratch hc session and a scratch profile, made only when the tests run (not on --list). */
 interface Scratch {
@@ -13,7 +14,7 @@ interface Scratch {
   readonly shellHome: string;
 }
 let scratch: Scratch | undefined;
-let launched: ElectronApplication | undefined;
+let launched: DrivenApp | undefined;
 
 // The column test types into the terminal the first test opens.
 test.describe.configure({ mode: "serial" });
@@ -41,7 +42,7 @@ test.beforeAll(async () => {
     }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
   const args = [`--user-data-dir=${profile}`];
-  launched = await electron.launch(await launchOptions(args, { env }));
+  launched = await launchApp(args, { env });
 });
 
 test.afterAll(async () => {
@@ -111,10 +112,7 @@ test("under the macOS titlebar rules a whole tab takes the press, so it drags th
   if (launched === undefined) throw new Error("the app did not launch");
   const page = await launched.firstWindow();
   // Only macOS adds the sheet on its own; adding it here reads the same rules on every platform.
-  await launched.evaluate(
-    ({ BrowserWindow }, css) => BrowserWindow.getAllWindows()[0]?.webContents.insertCSS(css),
-    MAC_TITLEBAR_CSS,
-  );
+  await insertAppCss(page, MAC_TITLEBAR_CSS);
   const regions = await page
     .locator("[data-tab-id]")
     .first()

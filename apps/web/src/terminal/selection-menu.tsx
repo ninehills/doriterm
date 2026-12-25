@@ -2,7 +2,7 @@ import { MenuItem, PointMenu, useT, useToastManager } from "@doriface/ui";
 import type { TerminalHandle } from "@wterm/react";
 import { ClipboardPaste, Copy } from "lucide-react";
 import type { RefObject } from "react";
-import { copiedText } from "./copied-text.ts";
+import { copySelectionText } from "./copy-pulse.ts";
 import { heldSelection } from "./held-selection.ts";
 import type { Point } from "./long-press.ts";
 import { readClipboard } from "./paste-files.ts";
@@ -27,9 +27,7 @@ export function SelectionMenu({ at, handle, trimCopy, pasteFiles, onClose, readO
     const instance = handle.current?.instance;
     if (instance === null || instance === undefined) return;
     const held = heldSelection(instance.element);
-    const text = held === null ? (instance.getSelectionText() ?? "") : held.text;
-    if (text === "") return;
-    void navigator.clipboard?.writeText(copiedText(text, trimCopy)).catch(() => undefined);
+    copySelectionText(instance.element, held === null ? (instance.getSelectionText() ?? "") : held.text, trimCopy);
   };
   const pasteClipboard = (): void => {
     const instance = handle.current?.instance;

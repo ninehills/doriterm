@@ -22,6 +22,15 @@ export function addressOf(event: HcEvent): string | undefined {
     : `${event.machine}/${event.terminal}`;
 }
 
+/**
+ * The added machine an address is on (`machine/t7`), undefined for this core's own (`t7`). Read off the address, which
+ * hc always prefixes, not the event's `machine`, which hc leaves out of a status event from an added machine (#2567).
+ */
+export function machineOfAddress(address: string): string | undefined {
+  const slash = address.indexOf("/");
+  return slash === -1 ? undefined : address.slice(0, slash);
+}
+
 export interface Trigger {
   readonly terminal: string;
   /** The added machine it runs on; undefined on this host's core. */
@@ -63,6 +72,6 @@ export class NoticeTrigger {
     const last = this.#last.get(terminal);
     if (last !== undefined && last.kind === kind && now - last.at < REPEAT_MS) return undefined;
     this.#last.set(terminal, { kind, at: now });
-    return { terminal, machine: event.machine, kind };
+    return { terminal, machine: machineOfAddress(terminal), kind };
   }
 }

@@ -81,15 +81,38 @@ afterEach(async () => {
   await Promise.all(stopping);
 });
 
-function forwarderFor(origin = APP): DirectForwarder {
-  const forwarder = new DirectForwarder({ origin });
+interface Probe {
+  readonly dialed: string[];
+  readonly logged: string[];
+}
+
+/**
+ * A forwarder whose resolved addresses are `allowed` (the list the shell owns, never the page). With a probe, its dials
+ * are counted and refused, so a test can prove no socket was opened, and its log lines are kept.
+ */
+function forwarderFor(allowed?: readonly string[], probe?: Probe): DirectForwarder {
+  const forwarder = new DirectForwarder({
+    origin: APP,
+    ...(allowed === undefined ? {} : { allowed: () => allowed }),
+    ...(probe === undefined
+      ? {}
+      : {
+          dial: (target: string): WebSocket => {
+            probe.dialed.push(target);
+            throw new Error("a refused address was dialed");
+          },
+          log: (line: string) => probe.logged.push(line),
+        }),
+  });
   live.push(forwarder);
   return forwarder;
 }
 
+const probeOf = (): Probe => ({ dialed: [], logged: [] });
+
 test("a capability carries bytes both ways to the configured address, and the page never dials it", async () => {
   const peer = await echoingPeer();
-  const forwarder = forwarderFor();
+  const forwarder = forwarderFor([peer.url]);
   expect(forwarder.setTarget("ws://192.0.2.10:7767/v1/hc")).toBe(false);
   expect(forwarder.setTarget(peer.url)).toBe(true);
   const answer = await forwarder.issue(7);
@@ -106,7 +129,7 @@ test("a capability carries bytes both ways to the configured address, and the pa
 
 test("a capability is bound to the app origin and to one use", async () => {
   const peer = await echoingPeer();
-  const forwarder = forwarderFor();
+  const forwarder = forwarderFor([peer.url]);
   forwarder.setTarget(peer.url);
   const answer = await forwarder.issue(7);
   if (!("url" in answer)) throw new Error("no forward");
@@ -124,7 +147,7 @@ test("a capability is bound to the app origin and to one use", async () => {
 
 test("a window that went away keeps no capability, and its forward is closed", async () => {
   const peer = await echoingPeer();
-  const forwarder = forwarderFor();
+  const forwarder = forwarderFor([peer.url]);
   forwarder.setTarget(peer.url);
   const answer = await forwarder.issue(7);
   if (!("url" in answer)) throw new Error("no forward");
@@ -139,7 +162,7 @@ test("a window that went away keeps no capability, and its forward is closed", a
 
 test("a cancelled capability opens nothing", async () => {
   const peer = await echoingPeer();
-  const forwarder = forwarderFor();
+  const forwarder = forwarderFor([peer.url]);
   forwarder.setTarget(peer.url);
   const answer = await forwarder.issue(7);
   if (!("url" in answer)) throw new Error("no forward");
@@ -151,7 +174,7 @@ test("a cancelled capability opens nothing", async () => {
 
 test("a redirect is refused: the forward never follows it", async () => {
   const peer = await redirectingPeer();
-  const forwarder = forwarderFor();
+  const forwarder = forwarderFor([peer.url]);
   forwarder.setTarget(peer.url);
   const answer = await forwarder.issue(7);
   if (!("url" in answer)) throw new Error("no forward");
@@ -164,7 +187,7 @@ test("a redirect is refused: the forward never follows it", async () => {
 
 test("the keepalive crosses the forward: the page's ping reaches the host, its pong comes back, and bytes still flow (#1040)", async () => {
   const peer = await echoingPeer();
-  const forwarder = forwarderFor();
+  const forwarder = forwarderFor([peer.url]);
   forwarder.setTarget(peer.url);
   const answer = await forwarder.issue(7);
   if (!("url" in answer)) throw new Error("no forward");
@@ -185,7 +208,7 @@ test("the keepalive crosses the forward: the page's ping reaches the host, its p
 
 test("any other text frame closes the forward", async () => {
   const peer = await echoingPeer();
-  const forwarder = forwarderFor();
+  const forwarder = forwarderFor([peer.url]);
   forwarder.setTarget(peer.url);
   const answer = await forwarder.issue(7);
   if (!("url" in answer)) throw new Error("no forward");
@@ -198,7 +221,7 @@ test("any other text frame closes the forward", async () => {
 });
 
 test("with no usable address set, a capability is refused with its reason and no socket opens", async () => {
-  const forwarder = forwarderFor();
+  const forwarder = forwarderFor([]);
   expect(forwarder.setTarget("ws://192.0.2.10:7767/v1/hc")).toBe(false);
   expect(await forwarder.issue(7)).toEqual({ refused: "no direct address to forward to" });
   expect(await forwarder.issue(7, "ws://192.0.2.10:7767/v1/hc")).toEqual({ refused: "unusable direct address" });
@@ -259,4 +282,54 @@ test("application close codes from the host cross the forward to the page", asyn
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test("an address the shell did not resolve is refused before any socket opens, and the log does not repeat it", async () => {
+  const peer = await echoingPeer();
+  const probe = probeOf();
+  const forwarder = forwarderFor([peer.url], probe);
+  const asked = [
+    "ws://127.0.0.1:22/v1/e2ee",
+    "ws://169.254.169.254:80/v1/e2ee",
+    "ws://metadata.google.internal/v1/e2ee",
+    "ws://build-cache.corp.internal:7767/v1/e2ee",
+    "wss://[::1]:22/v1/e2ee",
+    "ws://example.com:443/",
+  ];
+  for (const target of asked) expect(forwarder.setTarget(target)).toBe(false);
+  expect(await forwarder.issue(7)).toEqual({ refused: "no direct address to forward to" });
+  expect(probe.dialed).toEqual([]);
+  expect(peer.connections()).toBe(0);
+  expect(probe.logged.length).toBe(asked.length);
+  for (const line of probe.logged)
+    for (const word of ["127.0.0.1", "169.254", "metadata", "corp", "::1", "example", ":22"])
+      expect(line).not.toContain(word);
+  await peer.stop();
+});
+
+test("the resolved host on another port is refused: the port is part of the address", async () => {
+  const peer = await echoingPeer();
+  const other = await echoingPeer();
+  const probe = probeOf();
+  const forwarder = forwarderFor([peer.url], probe);
+  expect(forwarder.setTarget(other.url)).toBe(false);
+  expect(await forwarder.issue(7)).toEqual({ refused: "no direct address to forward to" });
+  expect(probe.dialed).toEqual([]);
+  expect(other.connections()).toBe(0);
+  await peer.stop();
+  await other.stop();
+});
+
+test("a capability whose address left the resolved list opens nothing", async () => {
+  const peer = await echoingPeer();
+  const allowed = [peer.url];
+  const forwarder = forwarderFor(allowed);
+  expect(forwarder.setTarget(peer.url)).toBe(true);
+  const answer = await forwarder.issue(7);
+  if (!("url" in answer)) throw new Error("no forward");
+  allowed.length = 0;
+  expect(await refused(pageSocket(answer.url))).toBe(403);
+  expect(peer.connections()).toBe(0);
+  expect(await forwarder.issue(7)).toEqual({ refused: "no direct address to forward to" });
+  await peer.stop();
 });

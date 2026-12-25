@@ -3,20 +3,18 @@ import { useEffect, useRef, useState } from "react";
 import { listBrowserMcpTerminals, openBrowserMcp } from "../connection/browser-mcp.ts";
 import { connectionStore } from "../connection/store.ts";
 
-/**
- * A browser that reaches a host as its own device lists that host's terminals over MCP here. The desktop app has its own
- * MCP section (`desktopMcp`), and a browser that is a mesh member has no paired host of its own to ask.
- */
-export function browserMcpOffered(place: { readonly joinedBrowser: boolean; readonly desktop: boolean }): boolean {
-  return !place.joinedBrowser && !place.desktop;
+interface Listing {
+  readonly status: string | null;
+  readonly terminals: readonly string[] | null;
 }
 
 export function BrowserMcpSection() {
   const tr = useT();
   const active = useRef<AbortController | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<string | null>(null);
-  const [terminals, setTerminals] = useState<readonly string[]>([]);
+  const [{ status, terminals }, setListing] = useState<Listing>({
+    status: null,
+    terminals: [],
+  });
   useEffect(() => () => active.current?.abort(), []);
 
   async function list() {
@@ -26,36 +24,38 @@ export function BrowserMcpSection() {
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
     const settings = connectionStore.settings;
     const host = settings.hostName || tr("the paired host");
-    setTerminals([]);
-    setBusy(true);
-    setStatus(tr("Connecting to {host}…", { host }));
+    setListing({ status: tr("Connecting to {host}…", { host }), terminals: null });
     try {
       const link = await openBrowserMcp(settings, signal);
       const addresses = await listBrowserMcpTerminals(link, signal);
       if (controller.signal.aborted) return;
-      setTerminals(addresses);
-      setStatus(tr("{count} terminals on {host}. Disconnected.", { count: addresses.length, host }));
+      setListing({
+        status: tr("{count} terminals on {host}. Disconnected.", { count: addresses.length, host }),
+        terminals: addresses,
+      });
     } catch {
       if (!controller.signal.aborted) {
-        setStatus(
-          tr("Could not list terminals. Check that the host is online, MCP is on, and this browser is still paired."),
-        );
+        setListing({
+          status: tr(
+            "Could not list terminals. Check that the host is online, MCP is on, and this browser is still paired.",
+          ),
+          terminals: [],
+        });
       }
     } finally {
       active.current = null;
-      if (!controller.signal.aborted) setBusy(false);
     }
   }
 
   return (
     <div className="flex flex-col items-start gap-2">
-      <Button size="sm" disabled={busy} onClick={() => void list()}>
+      <Button size="sm" disabled={terminals === null} onClick={() => void list()}>
         {tr("List terminals via MCP")}
       </Button>
       <p role="status" className="text-prose text-muted-foreground">
         {status ?? tr("Pair this browser with a host, then list its terminals.")}
       </p>
-      {terminals.length > 0 && (
+      {terminals !== null && terminals.length > 0 && (
         <ul>
           {terminals.map((address) => (
             <li key={address}>{address}</li>

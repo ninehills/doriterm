@@ -105,18 +105,12 @@ export function forks(e: Engine, v: string, x: string): boolean {
   return e.once("fk", `${v}:${x}`, () => forksOnce(e, v, x));
 }
 
+/** Only a counter two records of x.by hold can fork, so only those are checked: none, as on any honest chain, is O(1). */
 function forksOnce(e: Engine, v: string, x: string): boolean {
-  const by = e.dag.rec(x).by;
-  const seen = new Map<number, string[]>();
-  for (const p of e.dag.past(v)) {
-    const r = e.dag.rec(p);
-    if (r.by === by) seen.set(r.n, [...(seen.get(r.n) ?? []), p]);
-  }
-  for (const p of [x, ...e.dag.past(x)]) {
-    const r = e.dag.rec(p);
-    if (r.by === by && (seen.get(r.n) ?? []).some((other) => other !== p)) return true;
-  }
-  return false;
+  const inX = (id: string): boolean => id === x || e.dag.inPast(x, id);
+  return e.dag
+    .forkedCounters(e.dag.rec(x).by)
+    .some((held) => held.some((p) => inX(p) && held.some((q) => q !== p && e.dag.inPast(v, q))));
 }
 
 /** C(a, b) = past(a) ∩ past(b), kept as bits: a cache keeps one per accuser/record pair for the mesh's life. */

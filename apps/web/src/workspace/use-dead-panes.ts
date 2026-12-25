@@ -25,10 +25,12 @@ export const graceLeft = (createdMs: number, now: number): number => Math.max(0,
 /**
  * Runs `then`, which takes a pane whose program ended away, once the terminal is past its just-born grace: at once for
  * one that started JUST_BORN_MS ago or more, so a program that fails at launch shows how it ended for that long, as
- * herdr-app keeps a just-born terminal's pane. A terminal the feed has not listed has no start to wait from.
+ * herdr-app keeps a just-born terminal's pane. A program that `started` (the person typed into its view, so it was up
+ * and taking input) has no launch failure to show: it goes at once, whatever it exited with (#3844). A terminal the
+ * feed has not listed has no start to wait from.
  */
-export function afterGrace(createdMs: number | undefined, then: () => void): void {
-  const wait = createdMs === undefined ? 0 : graceLeft(createdMs, Date.now());
+export function afterGrace(createdMs: number | undefined, started: boolean, then: () => void): void {
+  const wait = createdMs === undefined || started ? 0 : graceLeft(createdMs, Date.now());
   if (wait === 0) then();
   else setTimeout(then, wait);
 }
@@ -43,15 +45,17 @@ export function settledPanes(
   terminals: readonly Pick<Terminal, "address" | "state" | "created_ms">[],
   now: number,
 ): { readonly settled: Set<string>; readonly wake: number | undefined } {
-  const young = terminals.filter((terminal) => terminal.state !== "live" && graceLeft(terminal.created_ms, now) > 0);
-  return {
-    settled: new Set(
-      terminals.flatMap((terminal) =>
-        terminal.state === "live" || young.includes(terminal) ? [terminal.address] : [],
-      ),
-    ),
-    wake: young.length === 0 ? undefined : Math.min(...young.map((terminal) => terminal.created_ms + JUST_BORN_MS)),
-  };
+  const settled = new Set<string>();
+  let wake: number | undefined;
+  for (const terminal of terminals) {
+    if (terminal.state !== "live") {
+      const until = terminal.created_ms + JUST_BORN_MS;
+      if (until <= now) continue;
+      if (wake === undefined || until < wake) wake = until;
+    }
+    settled.add(terminal.address);
+  }
+  return { settled, wake };
 }
 
 /**

@@ -106,9 +106,27 @@ export function liveTerminals(core: Core): string[] {
     .map((terminal) => String(terminal.address));
 }
 
+/** What the core itself holds for each live terminal (its record and the tail of its screen): a failed launch's evidence. */
+export function coreScreens(core: Core): unknown {
+  try {
+    return liveTerminals(core).map((terminal) => ({
+      terminal: coreCall(core, "terminal.get", { terminal }),
+      screen: (coreCall(core, "terminal.read", { terminal, lines: 0 }) as { text?: unknown }).text,
+    }));
+  } catch (error) {
+    return String(error);
+  }
+}
+
 /** The core's process and its terminal holders' (which run the shells), as `server.status` names them. */
 export function corePids(core: Core): number[] {
   const status = coreCall(core, "server.status", {}) as { pid?: unknown; holders?: { pid?: unknown }[] };
   const pids = [status.pid, ...(status.holders ?? []).map((holder) => holder.pid)];
   return [...new Set(pids.filter((pid): pid is number => typeof pid === "number"))];
+}
+
+/** Ends the core's terminals and the core: it outlives the app, and a terminal's holder would outlive the core. */
+export function stopCore(core: Core): void {
+  for (const terminal of liveTerminals(core)) killTerminal(core, terminal);
+  coreCall(core, "server.stop", {});
 }

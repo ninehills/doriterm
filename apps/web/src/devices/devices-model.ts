@@ -5,7 +5,7 @@ import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
 import { meshLineHostId } from "../mesh/groups.ts";
 import { describeProblem, type Problem } from "../problems/problem.ts";
 import { directKindName, formatRtt } from "../settings/session-path.ts";
-import type { MachineEntry } from "../workspace/machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 import { formatAge } from "../workspace/model.ts";
 import { COUNTING, type ShownCount } from "./machine-counts.ts";
 
@@ -212,13 +212,17 @@ function countedDetail(count: Partial<Pick<ShownCount, "spaces" | "terminals">> 
   return parts.length === 0 ? t(COUNTING) : parts.join(" · ");
 }
 
-/** Machine rows in the order the sidebar lists them (`entries`), this machine first. */
+/**
+ * Machine rows in the order the sidebar lists them (`entries`), this machine first. `cutOff` says why this page reaches
+ * no machine now: each then reads connecting, with that reason, and Open still shows the space this page holds.
+ */
 export function machineRows(
   entries: readonly MachineEntry[],
   views: readonly MachineView[],
   counts: ReadonlyMap<string | null, Pick<ShownCount, "spaces" | "terminals" | "first">>,
   now: number,
   hostOf: (machine: string | null) => HostInfo | undefined = () => undefined,
+  cutOff: string | null = null,
   transportOf: (machine: string | null, memberId: string | undefined) => MachineTransportInfo | undefined = () =>
     undefined,
 ): MachineRow[] {
@@ -226,12 +230,13 @@ export function machineRows(
     const machine = entry.local ? null : entry.name;
     const view = entry.local ? undefined : views.find((each) => each.name === entry.name);
     const member = view === undefined ? undefined : meshLineHostId(view);
-    const state = machineStateOf(entry.state);
+    const heard = machineStateOf(entry.state);
+    const state = cutOff === null ? heard : "connecting";
     const count = counts.get(machine);
     const load = loadOf(view);
     const why = view?.why ?? null;
     const problem =
-      state === "connected" || why === null || why === ""
+      cutOff !== null || state === "connected" || why === null || why === ""
         ? undefined
         : describeProblem({
             why,
@@ -243,11 +248,13 @@ export function machineRows(
             ],
           });
     const detail =
-      state === "connected"
-        ? countedDetail(count, load)
-        : state === "unreachable" && problem !== undefined
-          ? problem.summary
-          : t(DETAIL_BY_STATE[state]);
+      cutOff !== null
+        ? cutOff
+        : state === "connected"
+          ? countedDetail(count, load)
+          : state === "unreachable" && problem !== undefined
+            ? problem.summary
+            : t(DETAIL_BY_STATE[state]);
     const resolved = routeOf(entry, view, transportOf(machine, member));
     return {
       id: entry.id,
@@ -257,7 +264,7 @@ export function machineRows(
       state,
       subline: sublineOf(entry, view, hostOf(machine), state, now, resolved),
       detail,
-      action: ACTION_OF[state],
+      action: ACTION_OF[heard],
       space: count?.first,
       route: resolved.route,
       ...(resolved.directKind === undefined ? {} : { directKind: resolved.directKind }),
@@ -270,12 +277,15 @@ export function machineRows(
   });
 }
 
-/** The sidebar entry's count: the machines that answer now, out of all listed. */
-export function reachableMachines(entries: readonly MachineEntry[]): {
+/** The sidebar entry's count: the machines that answer now, out of all listed; none while this page is cut off. */
+export function reachableMachines(
+  entries: readonly MachineEntry[],
+  cutOff: string | null,
+): {
   readonly value: number;
   readonly spoken: string;
 } {
-  const value = entries.filter((entry) => entry.state === "connected").length;
+  const value = cutOff === null ? entries.filter((entry) => entry.state === "connected").length : 0;
   return {
     value,
     spoken: t("{reachable} of {total} machines reachable", { reachable: value, total: entries.length }),

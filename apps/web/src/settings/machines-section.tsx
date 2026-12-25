@@ -1,3 +1,4 @@
+import { useMachineName } from "../connection/attached-name.ts";
 import { MachinesListError } from "../workspace/machines-list-error.tsx";
 import type { HcConnection } from "@doriface/client";
 import type { DirectTransport, MachineView, Terminal } from "@doriface/protocol";
@@ -12,11 +13,13 @@ import { useBrowserMembership } from "../mesh/membership-state.ts";
 import { useMeshRevoke } from "../mesh/use-mesh-revoke.ts";
 import { findMeshMember, useMeshStatus } from "../mesh/use-mesh-uplink.ts";
 import { ConnectDeviceSheet } from "../workspace/connect-device-dialog.tsx";
-import { machineCause } from "../workspace/machine-cause.ts";
+import { machineCause } from "../roster/machine-cause.ts";
+import { useMachines } from "../roster/use-machines.ts";
 import { formatAge } from "../workspace/model.ts";
-import { RemoveMachineButton, removable } from "../workspace/remove-machine.tsx";
+import { removable } from "../workspace/machine-removal.ts";
+import { RemoveMachineButton } from "../workspace/remove-machine.tsx";
 import { RetryButton } from "../workspace/retry-button.tsx";
-import { useMachines } from "../workspace/use-machines.ts";
+import { useMachineOrder } from "../workspace/use-machine-order.ts";
 import { useNow } from "../workspace/use-now.ts";
 import { AgentSkill, type SkillParts } from "./agent-skill-line.tsx";
 import { MembershipMachines } from "./membership-device.tsx";
@@ -123,9 +126,11 @@ export function AddedMachine({
 function MachineRows({ connection, onAdd }: { readonly connection: HcConnection; readonly onAdd: () => void }) {
   const tr = useT();
   const state = useConnection();
+  const attachedName = useMachineName(connection);
   const settings = useConnectionSettings();
   const ownComputer = desktopBridge() !== null && settings.mode === "loopback";
-  const { views, retry, remove, listError } = useMachines(connection, NO_TERMINALS);
+  const { views, retry, remove, listError, entries } = useMachines(connection, NO_TERMINALS);
+  const arranged = useMachineOrder(connection, entries).entries;
   const meshStatus = useMeshStatus(connection);
   const revoke = useMeshRevoke();
   const roundTrip = useHostRoundTrip(ownComputer ? null : connection);
@@ -140,49 +145,55 @@ function MachineRows({ connection, onAdd }: { readonly connection: HcConnection;
   return (
     <div className="flex flex-col gap-3">
       <ul aria-label={tr("Machines")} className="flex flex-col divide-y divide-border">
-        <AgentSkill connection={connection} machine={undefined} name={connection.hello.core.name}>
-          {(skill) => (
-            <li>
-              <SettingRow
-                id={AGENT_SKILL_ROW}
-                className="border-b-0"
-                title={title(<Monitor aria-hidden />, connection.hello.core.name)}
-                description={
-                  <>
-                    {ownComputer ? tr("This machine") : `${tr("Online")} · ${hostPathText}`}
-                    {skill.line}
-                  </>
-                }
-                control={skill.action}
-              />
-            </li>
-          )}
-        </AgentSkill>
-        {views.map((view) => {
-          const machineName = view.name;
-          const member = findMeshMember(meshStatus, machineName, meshLineHostId(view));
-          const disconnectControl =
-            !removable(view) && revoke !== null && member !== undefined ? (
-              <DisconnectMachineButton name={machineName} revoke={revoke} onDone={() => undefined} />
-            ) : null;
+        {arranged.map((entry) => {
+          // The machine the page reaches is one row among the others, in the person's order (#2531).
+          const view = views.find((each) => each.id === entry.core);
+          if (!entry.local && view !== undefined) {
+            const machineName = view.name;
+            const member = findMeshMember(meshStatus, machineName, meshLineHostId(view));
+            const disconnectControl =
+              !removable(view) && revoke !== null && member !== undefined ? (
+                <DisconnectMachineButton name={machineName} revoke={revoke} onDone={() => undefined} />
+              ) : null;
+            return (
+              <AgentSkill
+                key={entry.id}
+                connection={view.state === "connected" ? connection : null}
+                machine={machineName}
+                name={machineName}
+              >
+                {(skill) => (
+                  <AddedMachine
+                    view={view}
+                    now={now}
+                    onRetry={() => retry(machineName)}
+                    onRemove={remove}
+                    disconnectControl={disconnectControl}
+                    transport={member?.transport}
+                    directRttMs={member?.directRttMs}
+                    skill={skill}
+                  />
+                )}
+              </AgentSkill>
+            );
+          }
           return (
-            <AgentSkill
-              key={view.id}
-              connection={view.state === "connected" ? connection : null}
-              machine={machineName}
-              name={machineName}
-            >
+            <AgentSkill key={entry.id} connection={connection} machine={undefined} name={attachedName}>
               {(skill) => (
-                <AddedMachine
-                  view={view}
-                  now={now}
-                  onRetry={() => retry(machineName)}
-                  onRemove={remove}
-                  disconnectControl={disconnectControl}
-                  transport={member?.transport}
-                  directRttMs={member?.directRttMs}
-                  skill={skill}
-                />
+                <li>
+                  <SettingRow
+                    id={AGENT_SKILL_ROW}
+                    className="border-b-0"
+                    title={title(ownComputer ? <Monitor aria-hidden /> : <Server aria-hidden />, attachedName)}
+                    description={
+                      <>
+                        {ownComputer ? tr("This machine") : `${tr("Online")} · ${hostPathText}`}
+                        {skill.line}
+                      </>
+                    }
+                    control={skill.action}
+                  />
+                </li>
               )}
             </AgentSkill>
           );
@@ -199,7 +210,7 @@ function MachineRows({ connection, onAdd }: { readonly connection: HcConnection;
   );
 }
 
-/** Every machine this host reaches, this one first: its state, and when it was last seen and why when it is offline. */
+/** Every machine, in the person's order: its state, and when it was last seen and why when it is offline. */
 export function MachinesSection() {
   const tr = useT();
   const state = useConnection();

@@ -110,3 +110,31 @@ test("a line read down is dated from the first read that found it down, until it
   lines.heard(connection, [{ name: "rack", state: "connected" }]);
   expect(lines.downSince(connection, "rack")).toBeUndefined();
 });
+
+test("a drop is dated from when a view watches it again, not from a drop before the last view stopped (#2592)", () => {
+  let now = 1_000;
+  const roster = {
+    subscribe: () => () => undefined,
+    snapshot: { machines: { views: [{ name: "rack", state: "unreachable" }] } },
+    watchLines: () => () => undefined,
+  };
+  const lines = new MachineLines(
+    () => roster as never,
+    () => now,
+  );
+  const connection = {} as never;
+  const first = lines.watch(connection);
+  const second = lines.watch(connection);
+  expect(lines.downSince(connection, "rack")).toBe(1_000);
+  // Another view still watches, so the drop it saw keeps its date.
+  first();
+  now = 4_000;
+  lines.heard(connection, roster.snapshot.machines.views);
+  expect(lines.downSince(connection, "rack")).toBe(1_000);
+  second();
+  // Unwatched, the machine came back and dropped again; the next view counts its grace from its own first read.
+  now = 60_000;
+  const again = lines.watch(connection);
+  expect(lines.downSince(connection, "rack")).toBe(60_000);
+  again();
+});

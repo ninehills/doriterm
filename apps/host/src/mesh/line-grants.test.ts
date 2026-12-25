@@ -4,6 +4,7 @@ import { RelayCloseError } from "@doriface/relay-client";
 import { DialPolicy } from "./dial-policy.ts";
 import { LineGrants } from "./line-grants.ts";
 import { FakeClock, seededRandom } from "./testing/fake-clock.ts";
+import { heldLink, helloReply } from "./testing/held-link.ts";
 import { hostIdFor } from "./testing/hc-mesh.ts";
 import type { MemberEntry } from "./authorize-index.ts";
 import type { MeshView } from "./mesh-view.ts";
@@ -35,6 +36,40 @@ function lines(view: MeshView, dial: (member: MemberEntry) => Promise<ByteLink>)
   const policy = new DialPolicy({ clock: new FakeClock(), random: seededRandom(3), onDue: () => undefined });
   return { policy, lines: new LineGrants({ view: () => view, policy, dial, waitMs: 10 }) };
 }
+
+describe("the core a line reached (#1735)", () => {
+  test("bytes held before the caller listens all reach the caller, and the hello among them names the core", async () => {
+    const link = heldLink();
+    const { lines: grants } = lines({ members: [a, b], revoked: [] }, () => Promise.resolve(link));
+    const granted = await grants.grant(b.hostId);
+    if (!granted.ok) throw new Error(granted.reason);
+    link.arrive("banner\n");
+    link.arrive(helloReply("core-b"));
+
+    const read: string[] = [];
+    granted.link.onData((bytes) => read.push(new TextDecoder().decode(bytes)));
+
+    expect(read).toEqual(["banner\n", helloReply("core-b")]);
+    expect(grants.reachedCore(b.hostId)).toBe("core-b");
+  });
+
+  test("a later line whose hello is never read forgets the core an earlier line reached", async () => {
+    const [first, second] = [heldLink(), heldLink()];
+    const dials = [first, second];
+    const { lines: grants } = lines({ members: [a, b], revoked: [] }, () => Promise.resolve(dials.shift() ?? second));
+    const earlier = await grants.grant(b.hostId);
+    if (!earlier.ok) throw new Error(earlier.reason);
+    earlier.link.onData(() => undefined);
+    first.arrive(helloReply("core-b"));
+    expect(grants.reachedCore(b.hostId)).toBe("core-b");
+
+    const later = await grants.grant(b.hostId);
+    if (!later.ok) throw new Error(later.reason);
+    later.link.onData(() => undefined);
+
+    expect(grants.reachedCore(b.hostId)).toBeUndefined();
+  });
+});
 
 describe("line grants (section 7.2)", () => {
   test("a host that is not a member gets no line: 4401, and no dial", async () => {

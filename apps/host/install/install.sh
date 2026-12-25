@@ -4,7 +4,7 @@
 #   curl -fsSL https://dori.ninehills.tech | sh
 #
 # One step: downloads doriface-host for this OS and CPU from dori.ninehills.tech (falling back to REPO_RELEASES), checks
-# it against the release's SHA256SUMS.txt and has it check that file's Ed25519 signature (#1969), installs
+# it against the release's SHA256SUMS.txt, whose Ed25519 signature (#1969) it checks before any downloaded byte runs, installs
 # herdr-core when no `hc` is found, registers the host as a user service (systemd --user on Linux, a LaunchAgent on
 # macOS) so it starts at login and restarts if it stops, turns lingering on for the user on Linux so that it also
 # starts at boot, then waits for it and prints a pairing QR code, link and code.
@@ -15,6 +15,9 @@ set -eu
 
 REPO_RELEASES="${DORIFACE_GITHUB_RELEASES:-https://github.com/ninehills/doriterm/releases}"
 GET_ORIGIN="${DORIFACE_GET_ORIGIN:-https://dori.ninehills.tech}"
+# The Ed25519 keys a release is signed with, base64 of the 32 raw public-key bytes: exactly RELEASE_PUBLIC_KEYS in
+# packages/crypto/src/release-keys.ts, which install-signature.test.ts checks, so a key rotation reaches this script too.
+RELEASE_KEYS="t2MjvlLDogEj3TeBb6eIPih3372sxqZ3k+aIq50McT8="
 # The release workflow stamps its tag here, so a published install.sh installs the release it came with.
 release="__DORIFACE_RELEASE__"
 SERVICE_LABEL="dev.omo.doriface-host"
@@ -200,8 +203,10 @@ esac
 # A known version is fetched from GET_ORIGIN first; an unstamped script without --version resolves the latest version
 # from GET_ORIGIN/host/<channel>/manifest.json first, falling back to REPO_RELEASES only if GET_ORIGIN does not answer.
 fallback=""
+from_default=0
 if [ -z "$from" ]; then
-  if [ -z "$version" ]; then
+  from_default=1
+  if [ -z "$version" ] && { [ -z "${DORIFACE_GITHUB_RELEASES:-}" ] || [ -n "${DORIFACE_GET_ORIGIN:-}" ]; }; then
     manifest_channel="$auto_update"
     [ "$manifest_channel" = beta ] || manifest_channel=stable
     manifest_ver="$(curl -fsSL --retry 3 -A "doriterm-install ${DORIFACE_INSTALL_UA:-}" \
@@ -239,16 +244,217 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/doriface-install.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 trap 'exit 130' INT TERM
 
+# Ed25519 checks by tools a machine already has. Each `verify_<tool> <message> <signature> <key>...` exits 0 only when
+# the base64 signature in the second file is one key's signature over exactly the first file.
+verify_openssl() {
+  openssl base64 -d -A -in "$2" -out "${work}/sig.bin" 2>/dev/null || return 1
+  [ "$(wc -c <"${work}/sig.bin" | tr -d ' ')" = 64 ] || return 1
+  v_message="$1"
+  shift 2
+  for v_key in "$@"; do
+    # SubjectPublicKeyInfo of an Ed25519 key: a fixed 12-byte prefix, then the 32 key bytes (whole base64 groups).
+    printf '%s\n' "-----BEGIN PUBLIC KEY-----" "MCowBQYDK2VwAyEA${v_key}" "-----END PUBLIC KEY-----" >"${work}/key.pem"
+    openssl pkeyutl -verify -pubin -inkey "${work}/key.pem" -rawin -in "$v_message" -sigfile "${work}/sig.bin" \
+      >/dev/null 2>&1 && return 0
+  done
+  return 1
+}
+# The doriface-host an earlier run installed, and checked then; never the download. It trusts its own release keys.
+verify_host() { "$host_bin" verify-release "$1" "$2" >/dev/null 2>&1; }
+# RFC 8032 verification in plain Python and plain Perl, each in its default install (hashlib, Digest::SHA, Math::BigInt).
+verify_python3() {
+  cat >"${work}/ed25519.py" <<'EOF'
+import base64, binascii, hashlib, sys
+P = 2**255 - 19
+L = 2**252 + 27742317777372353535851937790883648493
+D = -121665 * pow(121666, P - 2, P) % P
+I = pow(2, (P - 1) // 4, P)
+def add(a, b):
+    x1, y1, z1, t1 = a
+    x2, y2, z2, t2 = b
+    pa = (y1 - x1) * (y2 - x2) % P
+    pb = (y1 + x1) * (y2 + x2) % P
+    pc = 2 * t1 * t2 * D % P
+    pd = 2 * z1 * z2 % P
+    e, f, g, h = pb - pa, pd - pc, pd + pc, pb + pa
+    return (e * f % P, g * h % P, f * g % P, e * h % P)
+def mul(s, a):
+    q = (0, 1, 1, 0)
+    while s:
+        if s & 1:
+            q = add(q, a)
+        a = add(a, a)
+        s >>= 1
+    return q
+def point(y, sign):
+    if y >= P:
+        return None
+    x2 = (y * y - 1) * pow(D * y * y + 1, P - 2, P) % P
+    x = pow(x2, (P + 3) // 8, P)
+    if (x * x - x2) % P:
+        x = x * I % P
+    if (x * x - x2) % P or (x == 0 and sign):
+        return None
+    if (x & 1) != sign:
+        x = P - x
+    return (x, y, 1, x * y % P)
+def decode(b):
+    y = int.from_bytes(b, "little")
+    return point(y & ((1 << 255) - 1), y >> 255)
+def same(a, b):
+    return (a[0] * b[2] - b[0] * a[2]) % P == 0 and (a[1] * b[2] - b[1] * a[2]) % P == 0
+BASE = point(4 * pow(5, P - 2, P) % P, 0)
+def verify(key, msg, sig):
+    a, r, s = decode(key), decode(sig[:32]), int.from_bytes(sig[32:], "little")
+    if a is None or r is None or s >= L:
+        return False
+    h = int.from_bytes(hashlib.sha512(sig[:32] + key + msg).digest(), "little") % L
+    return same(mul(s, BASE), add(r, mul(h, a)))
+def b64(text, n):
+    try:
+        raw = base64.b64decode(text.strip(), validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    return raw if len(raw) == n else None
+with open(sys.argv[1], "rb") as f:
+    msg = f.read()
+with open(sys.argv[2], "rb") as f:
+    sig = b64(f.read(), 64)
+keys = [k for k in (b64(arg, 32) for arg in sys.argv[3:]) if k]
+sys.exit(0 if sig and any(verify(k, msg, sig) for k in keys) else 1)
+EOF
+  python3 "${work}/ed25519.py" "$@" 2>/dev/null
+}
+verify_perl() {
+  cat >"${work}/ed25519.pl" <<'EOF'
+use strict;
+use warnings;
+use Math::BigInt try => 'GMP';
+use Digest::SHA qw(sha512);
+use MIME::Base64 qw(decode_base64);
+my $P = Math::BigInt->new(2)**255 - 19;
+my $L = Math::BigInt->new(2)**252 + Math::BigInt->new('27742317777372353535851937790883648493');
+sub inv { return $_[0]->copy->bmodpow($P - 2, $P); }
+my $D = (Math::BigInt->new(-121665) * inv(Math::BigInt->new(121666))) % $P;
+my $I = Math::BigInt->new(2)->bmodpow(($P - 1) / 4, $P);
+sub add {
+  my ($x1, $y1, $z1, $t1) = @{$_[0]};
+  my ($x2, $y2, $z2, $t2) = @{$_[1]};
+  my $pa = (($y1 - $x1) * ($y2 - $x2)) % $P;
+  my $pb = (($y1 + $x1) * ($y2 + $x2)) % $P;
+  my $pc = ($t1 * 2 * $t2 * $D) % $P;
+  my $pd = ($z1 * 2 * $z2) % $P;
+  my ($e, $f, $g, $h) = ($pb - $pa, $pd - $pc, $pd + $pc, $pb + $pa);
+  return [($e * $f) % $P, ($g * $h) % $P, ($f * $g) % $P, ($e * $h) % $P];
+}
+sub mul {
+  my ($s, $p) = ($_[0]->copy, $_[1]);
+  my $q = [map { Math::BigInt->new($_) } 0, 1, 1, 0];
+  while (!$s->is_zero) {
+    $q = add($q, $p) if $s->is_odd;
+    $p = add($p, $p);
+    $s->brsft(1);
+  }
+  return $q;
+}
+sub point {
+  my ($y, $sign) = @_;
+  return undef if $y >= $P;
+  my $x2 = (($y * $y - 1) * inv(($D * $y * $y + 1) % $P)) % $P;
+  my $x = $x2->copy->bmodpow(($P + 3) / 8, $P);
+  $x = ($x * $I) % $P unless (($x * $x - $x2) % $P)->is_zero;
+  return undef unless (($x * $x - $x2) % $P)->is_zero;
+  return undef if $x->is_zero && $sign;
+  $x = $P - $x if ($x->is_odd ? 1 : 0) != $sign;
+  return [$x, $y, Math::BigInt->new(1), ($x * $y) % $P];
+}
+sub number { return Math::BigInt->new('0x' . unpack('H*', scalar reverse $_[0])); }
+sub decode {
+  my $y = number($_[0]);
+  my $top = Math::BigInt->new(2)**255;
+  return point($y % $top, $y >= $top ? 1 : 0);
+}
+sub same {
+  my ($u, $v) = @_;
+  return (($u->[0] * $v->[2] - $v->[0] * $u->[2]) % $P)->is_zero
+    && (($u->[1] * $v->[2] - $v->[1] * $u->[2]) % $P)->is_zero;
+}
+my $BASE = point((Math::BigInt->new(4) * inv(Math::BigInt->new(5))) % $P, 0);
+sub verify {
+  my ($key, $msg, $sig) = @_;
+  my ($pk, $r, $s) = (decode($key), decode(substr($sig, 0, 32)), number(substr($sig, 32)));
+  return 0 unless $pk && $r && $s < $L;
+  my $h = number(sha512(substr($sig, 0, 32) . $key . $msg)) % $L;
+  return same(mul($s, $BASE), add($r, mul($h, $pk)));
+}
+sub b64 {
+  my ($text, $n) = @_;
+  $text =~ s/^\s+|\s+$//g;
+  return undef unless $text =~ m{^[A-Za-z0-9+/]+={0,2}$};
+  my $raw = decode_base64($text);
+  return length($raw) == $n ? $raw : undef;
+}
+sub slurp { open(my $fh, '<:raw', $_[0]) or exit 1; local $/; my $data = <$fh>; return defined $data ? $data : ''; }
+my ($message, $signature, @keys) = @ARGV;
+my $msg = slurp($message);
+my $sig = b64(slurp($signature), 64);
+exit 1 unless defined $sig;
+for my $key (@keys) {
+  my $raw = b64($key, 32);
+  exit 0 if defined $raw && verify($raw, $msg, $sig);
+}
+exit 1;
+EOF
+  perl "${work}/ed25519.pl" "$@" 2>/dev/null
+}
+# A tool is trusted only once it accepts this pair, signed by a key that exists for nothing else, and refuses the same
+# pair with one bit of the message flipped: one without Ed25519, or one that answers yes to everything, is passed over.
+SELF_TEST_KEY="ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ="
+SELF_TEST_SIG="OgcVnTSNLFrUJZlxztTh2wI8YM9m0X0IbpAsgHYadsAVzVITv5jPrb6VVBAE5CzJ6UsxQ3rA2MsJwk5gAZszBw=="
+self_tested() {
+  "verify_$1" "${work}/self-test" "${work}/self-test.sig" "$SELF_TEST_KEY" &&
+    ! "verify_$1" "${work}/self-test-flipped" "${work}/self-test.sig" "$SELF_TEST_KEY"
+}
+# Whether `verify_sums <SHA256SUMS.txt> <SHA256SUMS.txt.sig>` passes, judged by the first tool here that passes the
+# self-test: openssl, the installed host (which can only show that it refuses the self-test pair, as it trusts release
+# keys alone), python3, then perl. With none, nothing can be checked and nothing is installed.
+verify_sums() {
+  printf 'Doriterm release-key self-test\n' >"${work}/self-test"
+  printf 'Doriterm release-key self-tesT\n' >"${work}/self-test-flipped"
+  printf '%s\n' "$SELF_TEST_SIG" >"${work}/self-test.sig"
+  for tool in openssl host python3 perl; do
+    case "$tool" in
+      host)
+        [ -x "$host_bin" ] || continue
+        case "$("$host_bin" --help 2>/dev/null)" in *verify-release*) ;; *) continue ;; esac
+        verify_host "${work}/self-test" "${work}/self-test.sig" && continue
+        ;;
+      *)
+        have "$tool" || continue
+        # A Mac without the developer tools has only Apple's python3 stand-in, which asks to install them.
+        if [ "$tool" = python3 ] && [ "$os" = mac ] && ! xcode-select -p >/dev/null 2>&1; then continue; fi
+        self_tested "$tool" || continue
+        ;;
+    esac
+    # shellcheck disable=SC2086 # base64 keys hold no spaces or glob characters
+    "verify_$tool" "$1" "$2" $RELEASE_KEYS
+    return
+  done
+  fail "no tool here can check SHA256SUMS.txt's signature: install openssl (with Ed25519), python3 or perl; nothing was installed"
+}
 # Whether the release named (stamped, or given with --version) is one of the signed ones, v0.1.18 and later; a stamped
-# script names its release even with --from (#2297). Releases before #1969 carry no signature, and the unstamped
-# repository copy without --version names none, so for those the absence is only said (#1983).
+# script names its release even with --from (#2297). The latest release from the default base is always signed. Releases
+# before #1969 carry no signature, and a base named with --from and no version names none, so for those the absence is
+# only said (#1983).
 signed_release() {
-  [ -n "$version" ] || return 1
+  if [ -z "$version" ]; then
+    [ "$from_default" -eq 1 ]
+    return
+  fi
   printf '%s\n' "${version#v}" | awk -F '[.-]' '{ exit !($1 > 0 || $2 > 1 || ($2 == 1 && $3 >= 18)) }'
 }
-
 # Fetch the small checksums and optional signature first, so an already up-to-date binary can skip downloading the large
-# executable while still verifying both its SHA-256 and Ed25519 release signature.
+# executable while still verifying both its SHA-256 and Ed25519 release signature before anything downloaded runs.
 fetch_sums() {
   rm -f "${work}/SHA256SUMS.txt" "${work}/SHA256SUMS.txt.sig"
   curl -fsSL --compressed --retry 3 -A "doriterm-install ${DORIFACE_INSTALL_UA:-}" -o "${work}/SHA256SUMS.txt" "$1/SHA256SUMS.txt"
@@ -274,6 +480,32 @@ parse_expected_sha() {
   awk -v name="$asset" '{ file = $2; sub(/^\*/, "", file); if (file == name) print $1 }' "${work}/SHA256SUMS.txt"
 }
 
+# The signature is checked by this script, against RELEASE_KEYS, with a tool this machine already has, so nothing that
+# came with the download judges the download. A signed release without its signature installs nothing; for an older one
+# the absence is said, not fatal; a signature that does not verify never installs.
+sig_status=""
+check_sig() {
+  if [ "$has_sig" -eq 1 ]; then
+    if ! verify_sums "${work}/SHA256SUMS.txt" "${work}/SHA256SUMS.txt.sig"; then
+      echo "SHA256SUMS.txt is NOT signed by a Doriterm release key"
+      fail "SHA256SUMS.txt is not signed by a Doriterm release key; nothing was installed"
+    fi
+    sig_status="verified"
+  elif signed_release; then
+    fail "${version:-the latest release} is signed, but no SHA256SUMS.txt.sig came with it; nothing was installed"
+  else
+    sig_status="unsigned"
+  fi
+}
+
+print_sig_status() {
+  if [ "$sig_status" = verified ]; then
+    echo "SHA256SUMS.txt is signed by a Doriterm release key"
+  else
+    say "this release carries no SHA256SUMS.txt.sig; checked against SHA256SUMS.txt only"
+  fi
+}
+
 if ! fetch_sums "$from"; then
   [ -n "$fallback" ] || fail "could not download ${from}/SHA256SUMS.txt"
   say "${from} did not answer; using ${fallback}"
@@ -286,26 +518,18 @@ expected="$(parse_expected_sha)"
 
 has_sig=0
 fetch_sig "$from"
-if [ "$has_sig" -eq 0 ] && signed_release; then
-  fail "${version} is signed, but no SHA256SUMS.txt.sig came with it; nothing was installed"
-fi
+check_sig
 
 need_download=1
 if [ -f "$host_bin" ] && [ -x "$host_bin" ]; then
   local_sha="$(sha256 "$host_bin")"
   if [ "$local_sha" = "$expected" ]; then
-    if [ "$has_sig" -eq 1 ]; then
-      if "$host_bin" verify-release "${work}/SHA256SUMS.txt" "${work}/SHA256SUMS.txt.sig" >/dev/null 2>&1; then
-        need_download=0
-      fi
-    else
-      say "this release carries no SHA256SUMS.txt.sig; checked against SHA256SUMS.txt only"
-      need_download=0
-    fi
+    need_download=0
   fi
 fi
 
 if [ "$need_download" -eq 0 ]; then
+  print_sig_status
   say "doriface-host${version:+ ${version}} is already up to date (checksum matched), skipping download"
 else
   if ! fetch_binary "$from"; then
@@ -317,23 +541,13 @@ else
     expected="$(parse_expected_sha)"
     [ -n "$expected" ] || fail "SHA256SUMS.txt names no ${asset}"
     fetch_sig "$from"
-    if [ "$has_sig" -eq 0 ] && signed_release; then
-      fail "${version} is signed, but no SHA256SUMS.txt.sig came with it; nothing was installed"
-    fi
+    check_sig
     fetch_binary "$from" || fail "could not download ${from}/${asset}"
   fi
   actual="$(sha256 "${work}/${asset}")"
   [ "$expected" = "$actual" ] || fail "${asset} does not match SHA256SUMS.txt (expected ${expected}, got ${actual}); nothing was installed"
+  print_sig_status
   chmod 755 "${work}/${asset}"
-  # The binary just checked holds the release's public key; it checks the checksums' signature. A signed release without
-  # its signature installs nothing; for an older one the absence is said, not fatal; a signature that does not verify
-  # never installs.
-  if [ "$has_sig" -eq 1 ]; then
-    "${work}/${asset}" verify-release "${work}/SHA256SUMS.txt" "${work}/SHA256SUMS.txt.sig" ||
-      fail "SHA256SUMS.txt is not signed by a Doriterm release key; nothing was installed"
-  else
-    say "this release carries no SHA256SUMS.txt.sig; checked against SHA256SUMS.txt only"
-  fi
 
   mkdir -p "$bin_dir"
   # Same directory, then rename: a running service keeps its old binary until the restart below.

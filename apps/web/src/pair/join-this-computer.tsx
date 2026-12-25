@@ -75,7 +75,7 @@ export function JoinThisComputer({
           "Its terminals become reachable from every machine and device in the mesh. Join only on an invite from a computer you own.",
         )}
       </p>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+      <dl data-selectable className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
         <dt className="text-muted-foreground">{t("Inviting host")}</dt>
         <dd className="font-mono break-all">{offer.hostId}</dd>
         <dt className="text-muted-foreground">{t("Host key")}</dt>

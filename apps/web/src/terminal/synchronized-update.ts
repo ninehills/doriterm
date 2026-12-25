@@ -49,19 +49,22 @@ export class SynchronizedUpdate {
     const bytes = carried === 0 ? chunk : join(this.#carry, chunk);
     this.#carry = new Uint8Array(0);
     this.#opened = false;
-    for (let index = 0; index < bytes.length; index++) {
-      if (bytes[index] !== ESC) continue;
+    // The bytes between escapes are skipped by the engine's search rather than read one by one here.
+    for (let index = bytes.indexOf(ESC); index !== -1;) {
       const [mode, end] = read(bytes, index);
       if (end === -1) {
         if (bytes.length - index <= MAX_CARRY) this.#carry = bytes.slice(index);
         return chunk.length;
       }
-      if (mode === null) continue;
+      if (mode === null) {
+        index = bytes.indexOf(ESC, index + 1);
+        continue;
+      }
       const wasOpen = this.#open;
       this.#open = mode;
       if (mode && !wasOpen) this.#opened = true;
       if (wasOpen && !mode) return Math.max(0, end - carried);
-      index = end - 1;
+      index = bytes.indexOf(ESC, end);
     }
     return chunk.length;
   }
@@ -85,17 +88,17 @@ function read(bytes: Uint8Array, at: number): [boolean | null, number] {
   if (next !== CSI) return [null, at + 1];
   if (bytes[at + 2] === undefined) return [null, -1];
   if (bytes[at + 2] !== QUESTION) return [null, at + 2];
-  const params: number[] = [];
+  let synchronized = false;
   let value = 0;
   for (let index = at + 3; index < bytes.length; index++) {
     const byte = bytes[index] ?? 0;
     if (byte >= ZERO && byte <= NINE) value = value * 10 + (byte - ZERO);
     else if (byte === SEMICOLON) {
-      params.push(value);
+      if (value === SYNCHRONIZED_OUTPUT) synchronized = true;
       value = 0;
     } else {
-      params.push(value);
-      if ((byte !== H && byte !== L) || !params.includes(SYNCHRONIZED_OUTPUT)) return [null, index + 1];
+      if (byte !== H && byte !== L) return [null, index + 1];
+      if (!synchronized && value !== SYNCHRONIZED_OUTPUT) return [null, index + 1];
       return [byte === H, index + 1];
     }
   }

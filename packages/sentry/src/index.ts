@@ -13,3 +13,4 @@ export {
   uncaughtExceptionHandlers,
 } from "./reporter.ts";
 export { scrubBreadcrumb, scrubEvent, scrubFrameText, scrubText, type SentrySurface } from "./scrub.ts";
+export { ingestOrigin } from "./ingest-origin.ts";

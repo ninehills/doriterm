@@ -143,10 +143,94 @@ describe("copies on two machines", () => {
     expect(Object.keys(ab.devices)).toHaveLength(2);
   });
 
+  // Regression from @pratik340 (#3828).
+  test("two devices writing the same new name concurrently converge on one entry, not same-name duplicates", async () => {
+    const [laptop, phone] = [await testDevice(), await testDevice()];
+    const members = [laptop, phone];
+    // Both devices fully joined (each announced and holding a wrap: laptop joins, phone announces, laptop
+    // wraps the tier key to phone), then both synced to the same copy and wrote the new name before either
+    // saw the other's write.
+    const joined = await maintain(
+      await maintain(await maintain(EMPTY_VAULT, contextOf(laptop, members)), contextOf(phone, members)),
+      contextOf(laptop, members),
+    );
+    const onA = await writeEntry(joined, contextOf(laptop, members), SONIOX, fields("sk-1"));
+    const onB = await writeEntry(joined, contextOf(phone, members), SONIOX, fields("sk-2"));
+    const merged = mergeVaults(onA, onB, MESH);
+    expect(merged).toEqual(mergeVaults(onB, onA, MESH));
+    // The merge holds no key, so it settles nothing by name, and stores nothing name-derived.
+    expect(JSON.stringify(merged)).not.toContain(SONIOX);
+
+    // Every device reads the same one entry by name, whichever order it merged the copies in.
+    const [onLaptop, onPhone] = [
+      await readEntry(merged, contextOf(laptop, members), SONIOX),
+      await readEntry(mergeVaults(onB, onA, MESH), contextOf(phone, members), SONIOX),
+    ];
+    expect(onLaptop.kind).toBe("open");
+    expect(onPhone).toEqual(onLaptop);
+
+    // The next write rotates that one entry in place and retires the twin, and a stale copy cannot bring it back.
+    const rotated = await writeEntry(merged, contextOf(laptop, members), SONIOX, fields("sk-3"));
+    expect(JSON.stringify(rotated)).not.toContain(SONIOX);
+    const after = await readEntry(mergeVaults(onB, rotated, MESH), contextOf(phone, members), SONIOX);
+    if (after.kind !== "open" || onLaptop.kind !== "open") throw new Error("entry should open");
+    expect([after.id, after.rev, after.payload.fields["$default"]]).toEqual([
+      onLaptop.id,
+      2,
+      { type: "secret", value: "sk-3" },
+    ]);
+  });
+
   test("a malformed document reads as empty and a malformed item is dropped", () => {
     expect(parseVaultDoc("nope")).toEqual(EMPTY_VAULT);
     expect(parseVaultDoc({ v: 1, devices: { x: { body: 1 } }, tiers: {}, wraps: {}, entries: { y: {} } })).toEqual(
       EMPTY_VAULT,
     );
+  });
+});
+
+async function signerAndHolderRemoved() {
+  const [laptop, phone, a, d] = [await testDevice(), await testDevice(), await testDevice(), await testDevice()];
+  const all = [laptop, phone, a, d];
+  let doc = await maintain(EMPTY_VAULT, contextOf(laptop, all));
+  doc = await maintain(doc, contextOf(a, all));
+  doc = await maintain(doc, contextOf(laptop, all));
+  doc = await maintain(doc, contextOf(phone, all));
+  doc = await maintain(doc, contextOf(laptop, all));
+  const seen = doc;
+  doc = await maintain(doc, contextOf(d, all));
+  doc = await maintain(doc, contextOf(a, all));
+  expect(doc.wraps[resolveVault(doc, contextOf(a, all)).tier?.id ?? ""]?.[d.signPub]).toBeDefined();
+  const remaining = [laptop, phone];
+  const after = (device: typeof laptop) => ({
+    ...contextOf(device, remaining),
+    removed: new Set([a.signPub, d.signPub]),
+  });
+  return {
+    laptop,
+    phone,
+    d,
+    all,
+    doc: mergeVaults(seen, doc, MESH),
+    before: resolveVault(seen, contextOf(laptop, all)).tier?.gen ?? 0,
+    after,
+  };
+}
+
+describe("a signer and its holder removed together (#2826)", () => {
+  test("the next maintain on a remaining member starts a generation the unseen holder cannot open", async () => {
+    const { laptop, d, doc: start, before, after } = await signerAndHolderRemoved();
+    const doc = await maintain(start, after(laptop));
+    const tier = resolveVault(doc, after(laptop)).tier;
+    expect(tier?.gen).toBe(before + 1);
+    expect(tier === undefined ? undefined : doc.wraps[tier.id]?.[d.signPub]).toBeUndefined();
+  });
+
+  test("rotates once: later maintains on either remaining member keep that generation", async () => {
+    const { laptop, phone, doc: start, before, after } = await signerAndHolderRemoved();
+    let doc = await maintain(start, after(laptop));
+    // oxlint-disable-next-line no-await-in-loop -- each maintain reads the copy the previous one wrote
+    for (const device of [phone, laptop, phone, laptop]) doc = await maintain(doc, after(device));
+    expect(resolveVault(doc, after(laptop)).tier?.gen).toBe(before + 1);
   });
 });

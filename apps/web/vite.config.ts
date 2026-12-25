@@ -1,10 +1,13 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import { VitePWA, type ManifestOptions } from "vite-plugin-pwa";
 import { BUILTIN_PALETTES, resolveTheme } from "../../packages/ui/src/theme/index.ts";
+import { cspSentryOrigin } from "./src/build/csp-sentry-origin.ts";
 import { CODE_CHUNKS, isCodeChunk } from "./src/pwa/code-chunks.ts";
 
 /** The theme a fresh install opens in (DEFAULT_APPEARANCE: dark mode, the Nord pick, #3121). */
@@ -13,12 +16,15 @@ const launchTheme = resolveTheme(BUILTIN_PALETTES.nord);
 /**
  * The version this build is (#1556): DORIFACE_BUILD_VERSION when a build is given one (release.yml's desktop job sets
  * it to the version .github/scripts/release-version.ts resolved, prerelease included), else apps/desktop/package.json's,
- * which every release tag must match. The host picks its HOST_VERSION the same way (apps/host/src/host-types.ts).
+ * which every release tag must match. The host picks its HOST_VERSION the same way (apps/host/src/host-types.ts). A
+ * deploy names its commit and no version: it is dev after that release, so it says X.Y.Z-dev and not the release (#4697).
  */
+const declaredVersion = (
+  JSON.parse(readFileSync(new URL("../desktop/package.json", import.meta.url), "utf8")) as { version: string }
+).version;
 const buildVersion: string =
   process.env["DORIFACE_BUILD_VERSION"] ||
-  (JSON.parse(readFileSync(new URL("../desktop/package.json", import.meta.url), "utf8")) as { version: string })
-    .version;
+  (process.env["DORIFACE_BUILD_COMMIT"] ? `${declaredVersion}-dev` : declaredVersion);
 
 /**
  * The web app manifest. `version` is not a standard member, so browsers ignore it, but the manifest already ships with
@@ -80,6 +86,39 @@ const buildInfo: Plugin = {
   },
 };
 
+// Discovery clients read both names. Emit the legacy path from the same document on every platform.
+const catalogAlias: Plugin = {
+  name: "doriface-catalog-alias",
+  generateBundle() {
+    this.emitFile({
+      type: "asset",
+      fileName: ".well-known/ard.json",
+      source: readFileSync(new URL("./public/.well-known/ai-catalog.json", import.meta.url)),
+    });
+  },
+};
+
+/**
+ * Names index.html's hash in the worker's precache list, so the browser refuses to install a worker with the page of
+ * another build. While a deploy reaches the edge, sw.js and index.html can come from two builds, and a worker that
+ * kept the mix would serve that page until the next release, after its files are gone (#4995).
+ */
+let outDir = "";
+const readOutDir: Plugin = {
+  name: "doriface-out-dir",
+  configResolved(config) {
+    outDir = resolve(config.root, config.build.outDir);
+  },
+};
+const pinPage = (url: string): { readonly integrity?: string } =>
+  url === "index.html"
+    ? {
+        integrity: `sha384-${createHash("sha384")
+          .update(readFileSync(join(outDir, url)))
+          .digest("base64")}`,
+      }
+    : {};
+
 export default defineConfig({
   // Settings > This device > Build names the bundle a Home Screen app runs, the same version and commit as /build.json.
   define: {
@@ -92,8 +131,11 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    readOutDir,
     themeColor,
     buildInfo,
+    catalogAlias,
+    cspSentryOrigin(process.env),
     tailwindcss(),
     VitePWA({
       // A new worker waits for Reload to update in Settings (src/sw.ts takes SKIP_WAITING from updateSW).
@@ -105,6 +147,8 @@ export default defineConfig({
       includeAssets: ["icon.svg", "favicon.svg", "favicon-16.png", "favicon-32.png", "apple-touch-icon.png"],
       manifest,
       injectManifest: {
+        // Register a classic worker with all imports bundled into sw.js.
+        rollupFormat: "iife",
         globPatterns: ["**/*.{js,css,html,svg,png,wasm,woff2}"],
         // Shiki's grammars and themes (hundreds of chunks, one per language) are not precached: sw.ts keeps each the
         // first time a file in that language opens (src/pwa/code-chunks.ts).
@@ -112,6 +156,9 @@ export default defineConfig({
         // The Nerd Font icons (1.2 MB) are listed but not precached: sw.ts fetches them the first time a page draws one,
         // keeps them, and drops the copies of earlier builds (#967).
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+        manifestTransforms: [
+          (entries) => ({ manifest: entries.map((entry) => ({ ...entry, ...pinPage(entry.url) })), warnings: [] }),
+        ],
       },
     }),
   ],

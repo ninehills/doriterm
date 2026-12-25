@@ -2,8 +2,8 @@ const E2EE_PATH = "/v1/e2ee";
 const SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
 
 /**
- * The address this shell may forward to, normalised to `ws(s)://host:port/v1/e2ee`, or undefined when the value names
- * anything else. The shell reads the page's saved setting and checks it here itself, so no request can choose a target.
+ * A direct address normalised to `ws(s)://host:port/v1/e2ee`, or undefined when the value names anything else. The form
+ * alone admits nothing: the forwarder dials a normalised address only when it equals one the shell resolved itself.
  */
 export function forwardedTarget(value: string): string | undefined {
   const trimmed = value.trim();

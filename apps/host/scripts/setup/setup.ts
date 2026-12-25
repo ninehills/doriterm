@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
+import { linkInFile } from "../../src/mesh/link-file.ts";
 import { profileSetupOptions } from "../../src/state/profile.ts";
 import {
   INSTALLER_LABEL,
@@ -133,7 +134,7 @@ async function must(context: SetupContext, step: string, command: readonly strin
 }
 
 export function checkBun(context: SetupContext, version: string = Bun.version): void {
-  if (!bunMeetsFloor(version)) throw new SetupError("bun", `bun ${version} is older than 1.4.5; run: bun upgrade`);
+  if (!bunMeetsFloor(version)) throw new SetupError("bun", `bun ${version} is older than 1.5.0; run: bun upgrade`);
   context.report("bun", "ok", `bun ${version} at ${process.execPath}`);
 }
 
@@ -519,8 +520,9 @@ export async function invite(context: SetupContext, paths: SetupPaths, out: stri
 
 /** Joins the mesh named by the link in `from`, then deletes the spent link. The link never reaches the output. */
 export async function joinMesh(context: SetupContext, paths: SetupPaths, from: string): Promise<void> {
-  const link = readFileSync(from, "utf8").trim();
-  if (link === "") throw new SetupError("join", `${from} is empty`);
+  // The same line `mesh join --from-file` joins with, so the empty check and the hiding below match it (#1917).
+  const link = linkInFile(from);
+  if (link === "") throw new SetupError("join", `${from} holds no mesh pairing link or code`);
   // The host reads the link from the file: on the command line, other local users could read it from /proc (#821).
   const ran = await context.run([
     paths.bun,

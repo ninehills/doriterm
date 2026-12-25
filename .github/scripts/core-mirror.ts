@@ -7,7 +7,8 @@
  *      <upstream>/core/<version>/, with a sha256: no other name, so none can dodge core-mirror.yml's codesign check of
  *      the macOS archives or land on the mirror's own files
  *   2. every downloaded archive matches its sha256 (core-mirror.yml has already checked both macOS archives, by name,
- *      against herdr's codesign requirement)
+ *      against herdr's codesign requirement), and the sha256 a reviewed change pinned for it in .github/core-pins.json;
+ *      a production run also requires the sha256 in the manifest staging signed, so it mirrors only what staging did
  *   3. the signing key is one the shipped builds trust
  *   4. each archive is uploaded to core/v<version>/, created once, then read back and hashed again
  *   5. core/v<version>/manifest.json is written once, naming the archives on Doriterm's origin; its .sig is the
@@ -29,6 +30,8 @@ export const CORE_TARGETS = [
   "windows-x86_64",
 ] as const;
 export const HERDR_RELEASES = "https://releases.herdr.dev";
+/** The origin hosts install from; a run for it mirrors only what staging signed (core-mirror.yml). */
+export const PRODUCTION_ORIGIN = "https://dori.ninehills.tech";
 
 type CoreTarget = (typeof CORE_TARGETS)[number];
 
@@ -80,6 +83,30 @@ export function parseUpstreamCore(text: string, version: string, upstream = HERD
   };
 }
 
+/** The digests a reviewed change pinned for each target of one version, from .github/core-pins.json. */
+export type CorePins = Readonly<Record<string, string>>;
+
+/** `version`'s entry in core-pins.json's text (`{ "<version>": { "<target>": "<sha256>" } }`), if the file has one. */
+export function pinsFor(text: string, version: string): CorePins | undefined {
+  const entry = field(JSON.parse(text), version);
+  if (entry === undefined) return undefined;
+  if (typeof entry !== "object" || entry === null) throw new Error(`core-pins.json: ${version} holds no digests`);
+  return Object.fromEntries(
+    Object.entries(entry).map(([target, sha256]) => {
+      if (typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256)) {
+        throw new Error(`core-pins.json: ${version} ${target} is not a sha256`);
+      }
+      return [target, sha256];
+    }),
+  );
+}
+
+/** The manifest and signature staging serves for a version, which a production run must match. */
+export interface StagedCore {
+  readonly manifest: string;
+  readonly signature: string;
+}
+
 async function get(url: string): Promise<Uint8Array> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url} answered HTTP ${response.status}`);
@@ -100,6 +127,17 @@ export async function fetchUpstreamCore(version: string, dir: string, upstream =
       await Bun.write(`${dir}/${file}`, await get(`${upstream}/core/${version}/${file}`));
     }),
   );
+}
+
+/** What `stagedOrigin` (staging's Worker) serves for `version`: the manifest it signed and that signature. */
+export async function fetchStagedCore(stagedOrigin: string, version: string): Promise<StagedCore> {
+  const text = async (file: string) =>
+    new TextDecoder().decode(
+      await get(`${stagedOrigin}/core/${version}/${file}`).catch((error: unknown) => {
+        throw new Error(`staging does not serve herdr-core ${version} (${String(error)}); mirror it to staging first`);
+      }),
+    );
+  return { manifest: await text("manifest.json"), signature: await text("manifest.json.sig") };
 }
 
 /** The manifest hosts read at <origin>/core/<version>/manifest.json: herdr's shape, the archives on Doriterm's origin. */
@@ -125,6 +163,52 @@ export interface CoreMirrorPlan {
   readonly dir: string;
   readonly secretKey: Uint8Array;
   readonly trustedKeys: readonly string[];
+  /** The version's entry in .github/core-pins.json; a version with none is never mirrored. */
+  readonly pins: CorePins | undefined;
+  /** Production only: what staging signed for the version; every archive must be the one it names. */
+  readonly staged?: StagedCore;
+}
+
+/** Each archive whose sha256 is not the one `source` names for its target, with both digests. */
+function differing(
+  core: UpstreamCore,
+  hashes: readonly string[],
+  source: string,
+  expected: (target: CoreTarget) => unknown,
+): string[] {
+  return CORE_TARGETS.flatMap((target, i) => {
+    const want = expected(target);
+    const { file } = core.targets[target];
+    return want === hashes[i] ? [] : [`${file}: sha256 ${hashes[i] ?? "none"} is not ${source} ${String(want)}`];
+  });
+}
+
+/** The archives are the ones a reviewed change pinned and, for production, the ones staging signed. */
+function assertVouched(plan: CoreMirrorPlan, core: UpstreamCore, hashes: readonly string[]): void {
+  const { pins, staged, version } = plan;
+  if (pins === undefined) {
+    throw new Error(`no digests are pinned for herdr-core ${version} in .github/core-pins.json; nothing uploaded`);
+  }
+  const unpinned = CORE_TARGETS.filter((target) => pins[target] === undefined);
+  if (unpinned.length > 0) throw new Error(`${unpinned.join(", ")}: no digest is pinned; nothing uploaded`);
+  const notPinned = differing(core, hashes, "the pinned", (target) => pins[target]);
+  if (notPinned.length > 0) throw new Error(`${notPinned.join("; ")}; nothing uploaded`);
+  if (staged === undefined && plan.origin === PRODUCTION_ORIGIN) {
+    throw new Error(
+      `a run for ${PRODUCTION_ORIGIN} needs the manifest staging signed (--staged-origin); nothing uploaded`,
+    );
+  }
+  if (staged === undefined) return;
+  if (!verifyRelease(new TextEncoder().encode(staged.manifest), staged.signature, plan.trustedKeys)) {
+    throw new Error(`staging's manifest for ${version} is not signed by a trusted key; nothing uploaded`);
+  }
+  const manifest: unknown = JSON.parse(staged.manifest);
+  if (field(manifest, "version") !== version)
+    throw new Error(`staging's manifest is not for ${version}; nothing uploaded`);
+  const unstaged = differing(core, hashes, "what staging signed,", (target) =>
+    field(field(field(manifest, "targets"), target), "sha256"),
+  );
+  if (unstaged.length > 0) throw new Error(`${unstaged.join("; ")}; nothing uploaded`);
 }
 
 /**
@@ -158,7 +242,10 @@ export async function mirrorCore(store: ObjectStore, plan: CoreMirrorPlan, log: 
   const hashes = await Promise.all(builds.map((build) => fileSha256(`${plan.dir}/${build.file}`)));
   const damaged = builds.filter((build, i) => hashes[i] !== build.sha256).map((build) => build.file);
   if (damaged.length > 0) throw new Error(`do not match the upstream sha256: ${damaged.join(", ")}; nothing uploaded`);
-  log(`checked ${builds.length} archives against herdr's manifest`);
+  assertVouched(plan, core, hashes);
+  log(
+    `checked ${builds.length} archives against herdr's manifest and the pinned digests${plan.staged ? " and what staging signed" : ""}`,
+  );
   assertTrustedSigner(plan.secretKey, plan.trustedKeys);
 
   for (const build of builds) {

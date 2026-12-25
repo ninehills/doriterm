@@ -23,9 +23,9 @@ import type { BrowserEndpoint } from "@doriface/protocol/panels";
 import { CHANGES_MOD } from "../changes/changes-kind.ts";
 import { FilesView } from "../files/files-view.tsx";
 import { fileName, viewerKindOfMod } from "../viewer/viewer-kind.ts";
-import { ViewerNamesFile } from "../viewer/viewer-header.tsx";
+import { ViewerNamesFile } from "../viewer/viewer-context.ts";
 import { panelOn } from "./panel-on.ts";
-import type { Panels } from "./use-panels.ts";
+import type { Panels } from "../panels/use-panels.ts";
 import type { PaneSends } from "./pane-sends.ts";
 
 // Off the initial graph (budget B10): non-terminal pane views load on demand when a pane of that kind is shown.
@@ -197,8 +197,10 @@ const browser: PaneKind = {
     <Suspense fallback={null}>
       <BrowserPane
         id={`${ctx.tab}/${ctx.pane}`}
+        core={ctx.connection.hello.core.id}
         url={text(ctx.props, "url") ?? ""}
         via={text(ctx.props, "via")}
+        home={text(ctx.props, "core")}
         zoom={readBrowserZoom(ctx.props?.["zoom"])}
         shown={ctx.shown}
         onNavigated={(url) => setProps(ctx)({ url })}

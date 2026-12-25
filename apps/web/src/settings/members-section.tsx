@@ -5,6 +5,8 @@ import type { MemberEntry } from "../connection/mesh-connections.ts";
 import { connectionStore, useConnectionSettings, useMeshMembers } from "../connection/store.ts";
 import { showMachine } from "../mesh/membership-state.ts";
 import { RetryButton } from "../workspace/retry-button.tsx";
+import { memberProblem, rowAction, summarizeMembers } from "./member-row.ts";
+import { ResumeReason } from "./resume-reason.tsx";
 
 const WORDS: Readonly<Record<MemberEntry["state"]["phase"], string>> = {
   open: "Connected",
@@ -13,27 +15,6 @@ const WORDS: Readonly<Record<MemberEntry["state"]["phase"], string>> = {
   "host-failed": "Did not start",
   failed: "Offline",
 };
-
-const PROBLEMS = new Set(["failed", "host-failed"]);
-
-export interface MembersSummary {
-  readonly listed: boolean;
-  readonly total: number;
-  readonly open: number;
-}
-
-export function summarizeMembers(entries: readonly MemberEntry[]): MembersSummary {
-  return {
-    listed: entries.length >= 2,
-    total: entries.length,
-    open: entries.filter((entry) => entry.state.phase === "open").length,
-  };
-}
-
-export function rowAction(entry: MemberEntry, selectedHostId: string): "retry" | "switch" | null {
-  if (PROBLEMS.has(entry.state.phase)) return "retry";
-  return entry.target.hostId === selectedHostId ? null : "switch";
-}
 
 function title(icon: ReactNode, name: string) {
   return (
@@ -48,10 +29,13 @@ function title(icon: ReactNode, name: string) {
 
 function stateLine(entry: MemberEntry, tr: ReturnType<typeof useT>): ReactNode {
   const { state } = entry;
-  const problem = PROBLEMS.has(state.phase);
+  const problem = memberProblem(state.phase);
+  // A session being carried on over a new socket is not connected yet: the row says what the status bar says (#2424).
+  const word = state.phase === "open" && state.resuming === true ? "Reconnecting" : WORDS[state.phase];
   return (
     <>
-      <span className={cn(problem && "text-status-blocked-text")}>{tr(WORDS[state.phase])}</span>
+      <span className={cn(problem && "text-status-blocked-text")}>{tr(word)}</span>
+      <ResumeReason state={state} />
       {state.phase === "failed" ? (
         <TechnicalDetails details={state.error.message} label={entry.target.hostName || entry.target.hostId} />
       ) : null}
@@ -75,7 +59,7 @@ export function MemberConnections({
     // Named so a screen reader can tell this list from the Machines list under it (#1170).
     <ul aria-label={tr("Connections")} className="flex flex-col divide-y divide-border">
       {members.map((entry) => {
-        const action = rowAction(entry, selectedHostId);
+        const action = rowAction(entry.target.hostId, entry.state.phase, selectedHostId);
         return (
           <li key={entry.target.hostId}>
             <SettingRow

@@ -1,10 +1,12 @@
 import type { HcConnection } from "@doriface/client";
 import type { Terminal } from "@doriface/protocol";
-import { Button, Dialog, Notice, useT } from "@doriface/ui";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { Button, Dialog, Notice, useCommittedRef, useT } from "@doriface/ui";
+import { useMemo, useState, type ReactNode } from "react";
+import { useCutOff } from "../roster/line-wait.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
 import type { ListedSpace } from "./model.ts";
 import { NotNowLine } from "./not-now-line.tsx";
-import { closeCounts, closeRefusal, closeSpace, type SpaceCloseDrops } from "./space-close.ts";
+import { closeCounts, closeRefusal, closeSpace, type SpaceCloseDrops, spaceWaiting } from "./space-close.ts";
 import { SpaceCloseContext, type SpaceClosing } from "./space-close-context.ts";
 import { sessionCalls } from "./session-actions.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
@@ -57,12 +59,17 @@ export function SpaceClose({
     setError(null);
   }
   // Read when the close runs, so a question opened before the latest lists still closes the space as it is now.
-  const latest = useRef({ terminals, layouts, spaces });
-  latest.current = { terminals, layouts, spaces };
+  const latest = useCommittedRef({ terminals, layouts, spaces });
+  const { views } = useMachinesContext();
+  const cutOff = useCutOff() !== null;
   // From this render's layouts, so the menu's Close follows the machine going and coming back.
   const closing = useMemo<SpaceClosing>(
-    () => ({ ask: onAsk, refusal: (id) => closeRefusal(layouts, id) }),
-    [onAsk, layouts],
+    () => ({
+      ask: onAsk,
+      refusal: (id) => closeRefusal(layouts, id),
+      waiting: (id) => spaceWaiting(layouts, views, id, cutOff),
+    }),
+    [onAsk, layouts, views, cutOff],
   );
   // A question opened before the machine went away cannot close it now: Close waits, disabled, and comes back by itself.
   const refused = ask === null || busy ? null : closeRefusal(layouts, ask);

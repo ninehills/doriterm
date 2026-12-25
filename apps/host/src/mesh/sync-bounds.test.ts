@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { base64urlEncode } from "@doriface/crypto";
-import { hashOf, MAX_RECORDS, type Signed } from "@doriface/mesh";
+import { hashOf, MAX_RECORDS, MAX_STORED_RECORDS, REMOVAL_OVERFLOW, type Signed } from "@doriface/mesh";
 import type { MeshLine } from "./lines.ts";
 import { headsOfRecords, meshOf, peer, Signer } from "./testing/mesh-peers.ts";
 import { sessionAtB } from "./testing/scripted.ts";
@@ -41,12 +41,14 @@ describe("sync lines carry the contract's shapes, checked as they are parsed (ab
 });
 
 describe("what one sync session holds for a peer is bounded (abuse, section 5.2)", () => {
-  test("records past 4096 before done close the session 4400, and nothing is merged", async () => {
+  test("records past 4352 before done close the session 4400, and nothing is merged", async () => {
     const peerA = sessionAtB();
     for (let line = 0; line < 4; line++) peerA.receive({ t: "records", records: junk(line * 1024, 1024) });
     await peerA.settled();
+    peerA.receive({ t: "records", records: junk(MAX_RECORDS, REMOVAL_OVERFLOW) });
+    await peerA.settled();
     expect(peerA.closedWith()).toBeUndefined();
-    peerA.receive({ t: "records", records: junk(MAX_RECORDS, 1) });
+    peerA.receive({ t: "records", records: junk(MAX_STORED_RECORDS, 1) });
     await peerA.settled();
     expect(peerA.closedWith()).toBe(4400);
     expect(peerA.batchSizes).toEqual([]);

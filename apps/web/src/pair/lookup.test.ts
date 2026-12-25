@@ -3,7 +3,7 @@ import { generateHostIdentity, generateX25519, PAIRING_TTL_MS } from "@doriface/
 import { PAIR_OFFER_TTL_MS, pairSlotRefusal, UNSIGNED_SLOT_REASON } from "@doriface/relay-client";
 import { pairSlotStatement, toBase64Url } from "@doriface/relay-client/wire";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { lookupCode } from "./lookup.ts";
+import { lookupCode, lookupSlot } from "./lookup.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -71,4 +71,32 @@ test("an answer whose signed expiry is past the clock allowance is refused (#22)
 
 test("relay-client's offer TTL is the crypto package's PAIRING_TTL_MS", () => {
   expect(PAIR_OFFER_TTL_MS).toBe(PAIRING_TTL_MS);
+});
+
+test("only the relay's 404 is a refusal; an unreachable relay and other statuses are not (#1795)", async () => {
+  globalThis.fetch = Object.assign(async () => new Response(null, { status: 404 }), {
+    preconnect: realFetch.preconnect,
+  });
+  expect(await lookupSlot("AB3", "wss://relay.example")).toMatchObject({ ok: false, refused: true });
+  globalThis.fetch = Object.assign(async () => new Response(null, { status: 503 }), {
+    preconnect: realFetch.preconnect,
+  });
+  expect(await lookupSlot("AB3", "wss://relay.example")).not.toHaveProperty("refused");
+  globalThis.fetch = Object.assign(
+    async () => {
+      throw new TypeError("network down");
+    },
+    { preconnect: realFetch.preconnect },
+  );
+  expect(await lookupSlot("AB3", "wss://relay.example")).not.toHaveProperty("refused");
+});
+
+test("a refusal reaches Pair as its reason alone (#1795)", async () => {
+  globalThis.fetch = Object.assign(async () => new Response(null, { status: 404 }), {
+    preconnect: realFetch.preconnect,
+  });
+  expect(await lookupCode("AB3K9XQZ", "wss://relay.example")).toEqual({
+    ok: false,
+    reason: "No host is pairing with this code. It may have expired.",
+  });
 });

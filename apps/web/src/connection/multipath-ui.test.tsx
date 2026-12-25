@@ -17,7 +17,7 @@ import { pairAndRemember, type RememberedHost } from "../pair/handshake.ts";
 import { AddedMachine } from "../settings/machines-section.tsx";
 import { MeshMachineList } from "../settings/mesh-device.tsx";
 import { memoryStore } from "../storage/idb.ts";
-import type { MachineEntry } from "../workspace/machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 import { SessionPlace } from "../workspace/phone-session-sheet.tsx";
 import { ConnectionPathItem } from "../workspace/reconnect-status.tsx";
 import { RouteChip } from "../workspace/route-chip.tsx";
@@ -402,6 +402,7 @@ describe("Transport display across status bar, phone header, settings, and devic
       new Map(),
       1_800_000_000_000,
       () => ({ v: 1, os: "linux", arch: "x86_64" }),
+      null,
       (machine) => {
         if (machine === null) return { transport: "local" };
         if (machine === "build-box") return { transport: "tailscale", rttMs: 4 };

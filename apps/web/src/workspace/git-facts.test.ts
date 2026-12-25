@@ -77,6 +77,7 @@ describe("nextDocs: a round of reads", () => {
 const terminal = (address: string, space: string, cwd: string, foreground?: string): Terminal =>
   ({
     address,
+    argv: ["sh"],
     cwd,
     state: "live",
     labels: { space },

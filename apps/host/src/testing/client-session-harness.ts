@@ -69,6 +69,7 @@ export async function connectClient(
   const pipe = recordingPipe();
   const [hostEnd, clientEnd] = memoryLinkPair(true);
   const gateway = createGateway({
+    hostNames: new Set(),
     token: "t".repeat(32),
     hostVersion: "0",
     hcVersion: "0",

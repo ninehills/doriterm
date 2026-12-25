@@ -1,9 +1,10 @@
 import {
   eventAddress,
   type HcEvent,
+  machineMuted,
   type NoticeEvent,
-  noticeMachineId,
   type PushPrefs,
+  type RouteCores,
   type Status,
   type Terminal,
 } from "@doriface/protocol";
@@ -80,10 +81,16 @@ export class NoticeTrigger {
     const last = this.#last.get(terminal);
     if (last !== undefined && last.kind === kind && now - last.at < REPEAT_MS) return undefined;
     this.#last.set(terminal, { kind, at: now });
-    return { terminal, machine: event.machine, kind };
+    // The machine is read off the address: hc leaves `machine` out of a status event from an added machine (#2567).
+    return { terminal, machine: machineOf(terminal), kind };
   }
 }
 
-/** Whether a hit is one this device asked to hear: its kind on, its machine not muted, its pane not the one in view. */
-export const wanted = (hit: Trigger, prefs: PushPrefs, shown: string | null): boolean =>
-  prefs.events[hit.kind] && !prefs.muted.includes(noticeMachineId(hit.machine)) && hit.terminal !== shown;
+/**
+ * Whether a hit is one this device asked to hear: its kind on, its machine not muted, its pane not the one in view.
+ * `cores` resolve the hit's machine to the core id mutes are kept by; before they are read, no machine is muted.
+ */
+export const wanted = (hit: Trigger, prefs: PushPrefs, shown: string | null, cores: RouteCores | undefined): boolean =>
+  prefs.events[hit.kind] &&
+  !(cores !== undefined && machineMuted(prefs.muted, hit.machine, cores)) &&
+  hit.terminal !== shown;

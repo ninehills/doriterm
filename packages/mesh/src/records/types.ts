@@ -75,9 +75,18 @@ export const MAX_REVOKE_SUBJECTS = 16;
 export const MAX_RECORDS = 4096;
 /**
  * Records of any kind fit below this; the last 256 slots up to MAX_RECORDS take only the removal of another member
- * (a `revoke` for `revoke` or `compromised`), so removing a machine always fits.
+ * (a `revoke` for `revoke` or `compromised`), shared by invitation lineage (`RESERVE_PER_LINEAGE`). Past MAX_RECORDS
+ * the removal overflow takes removals of admitted members, so removing a member always fits.
  */
 export const MAX_OPEN_RECORDS = MAX_RECORDS - 256;
+/** The most reserve slots (MAX_OPEN_RECORDS..MAX_RECORDS - 1) one top-level invitation lineage can use. */
+export const RESERVE_PER_LINEAGE = 32;
+/** Past MAX_RECORDS, up to this many more records fit, each a removal of members its past admitted (`overflow.ts`). */
+export const REMOVAL_OVERFLOW = 256;
+/** The most records a mesh can hold: MAX_RECORDS plus the removal overflow. */
+export const MAX_STORED_RECORDS = MAX_RECORDS + REMOVAL_OVERFLOW;
+/** The most overflow records one signer can use. */
+export const OVERFLOW_PER_SIGNER = 16;
 /** A healthy mesh stays far below this; past it, status warns that the log is filling. */
 export const LOG_WARN_RECORDS = MAX_RECORDS / 2;
 export const MAX_DANGLING = 256;

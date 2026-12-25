@@ -1,9 +1,21 @@
+import { useMachineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
-import { cn, IconButton, Menu, MenuItem, NeedsYouPill, useT, useToastManager, type WorkspaceTab } from "@doriface/ui";
+import {
+  cn,
+  IconButton,
+  Menu,
+  MenuItem,
+  NeedsYouPill,
+  useT,
+  useToastManager,
+  type WorkspaceTab,
+  type Waiting,
+} from "@doriface/ui";
 import { Columns2, PanelLeft, PanelRight, Rows2 } from "lucide-react";
 import { registerChangesTab } from "../changes/register.tsx";
 import { FILES_TAB } from "../files/files-tab.tsx";
 import { desktopBrowser } from "../browser/browser-bridge.ts";
+import { desktopTakesWindowOpacity } from "../desktop/bridge.ts";
 import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { InspectorColumn } from "../inspector/inspector-column.tsx";
 import { InspectorDrawer } from "../inspector/inspector-drawer.tsx";
@@ -25,6 +37,7 @@ import { NewTabMenu } from "./new-tab-menu.tsx";
 import { FirstRunGuideCard } from "../pair/first-run-guide-card.tsx";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
+import { LayoutUnread } from "./layout-unread.tsx";
 import { NoTerminal } from "./no-terminal.tsx";
 import { QuietBusy } from "../terminal/quiet-busy.tsx";
 import { usePaneSends } from "./pane-sends.ts";
@@ -41,7 +54,7 @@ import { Sidebar } from "./sidebar.tsx";
 import { BRAND_BUTTON } from "./titlebar-brand.tsx";
 import { useSidebarSlide } from "./use-sidebar-slide.ts";
 import { SidebarDrawer } from "./sidebar-drawer.tsx";
-import { sidebarFilter } from "./sidebar-filter-field.tsx";
+import { sidebarFilter } from "./sidebar-filter-store.ts";
 import { SkipLinks } from "./skip-links.tsx";
 import { Titled } from "./tab-live.tsx";
 import { useShown } from "./use-shown.ts";
@@ -49,10 +62,10 @@ import { tabEntry } from "./tab-entry.ts";
 import { useAppActions, type SessionVerb } from "./use-app-actions.ts";
 import { useArrivalReady, workspaceSettled } from "./use-arrival-ready.ts";
 import { behindModal, useFocusSidebar } from "./use-focus-sidebar.ts";
-import { focusInPlace } from "./focus-targets.ts";
+import { focusInPlace, SIDEBAR_TARGET, TERMINAL_TARGET } from "./focus-targets.ts";
 import { useSidebarShown, useSidebarSize } from "./layout-store.ts";
 import { findTerminal } from "./layout-model.ts";
-import type { MachineIds } from "./tab-keys.ts";
+import type { MachineIds } from "../layout/tab-keys.ts";
 import { readDisplay } from "../terminal/display.ts";
 import { attachAhead, openingCallsOf } from "../terminal/opening-attach.ts";
 import type { Axis } from "@doriface/protocol/layout";
@@ -61,6 +74,7 @@ import type { TerminalEnd } from "../terminal/terminal-end.ts";
 import { SpaceDragProvider } from "./space-drop.tsx";
 import { TerminalDragProvider } from "./terminal-drag.tsx";
 import { WorkspaceTabBar } from "./workspace-tab-bar.tsx";
+import { UpdateBannerSlot } from "../update/update-banner-slot.tsx";
 
 /** The tab whose button has keyboard focus, which Move tab left/right moves instead of the active one. */
 const focusedTab = (): string | null =>
@@ -82,8 +96,8 @@ export interface DesktopShellProps {
   readonly spaceKeys: readonly string[];
   readonly onSelectSpace: (key: string) => void;
   readonly onNew: () => void;
-  /** New tab cannot start a terminal now (its machine is unreachable or its layout takes no edits). */
-  readonly newDisabled: boolean;
+  /** What New tab and the splits wait for: the line to the machine in view; null while they can run. */
+  readonly newWaiting: Waiting | null;
   /** Starts an hc template (an agent) as a new tab, from the New tab menu. */
   readonly onNewAgent: (template: string) => void;
   readonly onNewSpace: () => void;
@@ -94,7 +108,7 @@ export interface DesktopShellProps {
   readonly onClosePane: (address: string) => void;
   /** The terminal whose close waits for its tab to be placed: its tab shows the close as taken (#2913). */
   readonly closeWaiting?: string | null;
-  readonly onEnd: (address: string, end: TerminalEnd) => void;
+  readonly onEnd: (address: string, end: TerminalEnd, started: boolean) => void;
   readonly onPalette: () => void;
   /** Lists the space's files (+ File, Open file) or its changed files (+ Diff) to open one as a pane. */
   readonly onQuickOpen: (mode: "files" | "changes") => void;
@@ -107,6 +121,7 @@ registerInspectorTab(FILES_TAB);
 registerInspectorTab(WORKTREES_TAB);
 
 export function DesktopShell(props: DesktopShellProps) {
+  const attachedName = useMachineName(props.connection);
   const {
     connection,
     terminals,
@@ -137,12 +152,8 @@ export function DesktopShell(props: DesktopShellProps) {
   const medium = tier === "medium";
   const railed = medium || rail;
   const shown = medium || sidebar;
-  const [drawer, setDrawer] = useState(false);
   const shell = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!medium) setDrawer(false);
-  }, [medium]);
   const sidebarKeys = useActionKeys("layout.toggle:sidebar");
   const newTabKeys = useActionKeys("tab.new");
   const openFileKeys = useActionKeys("app.open_file");
@@ -154,9 +165,10 @@ export function DesktopShell(props: DesktopShellProps) {
   const voice = useDictation();
   const sends = usePaneSends();
   const mic = useRef<HTMLButtonElement>(null);
-  // A dictation belongs to the pane it started in: moving focus to another tab or pane ends it, typing nothing.
+  // A dictation belongs to the terminal it started in: moving focus to another tab or pane ends it, typing nothing. The
+  // keys of a tab and a pane do not say that: a new tab gets others when the layout is saved.
   const { dictation } = voice;
-  useEffect(() => dictation.close(), [dictation, layout.active?.key, layout.focused?.id]);
+  useEffect(() => dictation.close(), [dictation, focusedAddress]);
   // Views that showed their program had already ended (a restarted program has a new pid, so its view counts afresh).
   const [endedViews, setEndedViews] = useState<ReadonlySet<string>>(() => new Set());
   const onEnded = useCallback((address: string, pid: number | null) => {
@@ -178,50 +190,26 @@ export function DesktopShell(props: DesktopShellProps) {
     (address, name) => renameTerminalAndTab(sessionCalls(connection), layout, address, name),
     (address) => terminals.find((terminal) => terminal.address === address)?.labels[TITLE_LABEL] ?? "",
   );
-  const focusedMachine =
-    (focusedAddress === null ? undefined : machineOf(focusedAddress)) ?? connection.hello.core.name;
+  // With nothing focused the bar names no machine: the core this page goes through is not the person's (#2531).
+  const focusedMachine = focusedAddress === null ? undefined : (machineOf(focusedAddress) ?? attachedName);
   const focusedTerminal = focusedAddress === null ? undefined : byAddress.get(focusedAddress);
   const inspector = useInspector({
     layout,
     connection,
     folder: focusedTerminal === undefined ? null : (focusedTerminal.foreground?.cwd ?? focusedTerminal.cwd),
   });
-  const inspectorOpen = inspector?.context.state.open === true;
-  const panels = resolveMediumPanels({ medium, sidebarDrawerOpen: drawer, inspectorOpen });
-  // Strict mutual exclusion in medium tier (600-1023 px): opening the inspector closes the left sidebar drawer,
-  // and opening the left sidebar drawer closes the inspector so they never overlap or squeeze the terminal.
-  const prevInspectorOpen = useRef(inspectorOpen);
-  useEffect(() => {
-    const opened = !prevInspectorOpen.current && inspectorOpen;
-    prevInspectorOpen.current = inspectorOpen;
-    if (medium && opened) setDrawer(false);
-  }, [medium, inspectorOpen]);
-  useEffect(() => {
-    if (!medium || (!drawer && !inspectorOpen)) return undefined;
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape" || event.defaultPrevented || behindModal()) return;
-      event.preventDefault();
-      if (drawer) setDrawer(false);
-      else inspector?.close();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [medium, drawer, inspectorOpen, inspector]);
-  const openDrawer = (): void => {
-    inspector?.close();
-    setDrawer(true);
-  };
+  const { drawer, openDrawer, closeDrawer, inspectorOpen, panels } = useDesktopDrawers(medium, inspector);
   const toggleSidebar = (): void => {
     if (medium) {
-      if (drawer) setDrawer(false);
+      if (drawer) closeDrawer();
       else openDrawer();
     } else {
       setSidebar((open) => !open);
     }
   };
   const toggleInspector = (): void => {
-    if (inspector === null) return;
-    if (medium && !inspectorOpen) setDrawer(false);
+    if (inspector === null || inspector.refused()) return;
+    if (medium && !inspectorOpen) closeDrawer();
     inspector.toggle();
   };
   // The filter key shows the whole sidebar (out of hiding, off the rail) with its field focused. Behind a modal dialog
@@ -314,7 +302,7 @@ export function DesktopShell(props: DesktopShellProps) {
   };
   const openFromDrawer = (address: string): void => {
     openTerminal(address);
-    setDrawer(false);
+    closeDrawer();
   };
   useRenameMigration(loaded && layout.restored, layout.tabs, terminals, connection);
   useArrivalReady(
@@ -322,17 +310,20 @@ export function DesktopShell(props: DesktopShellProps) {
   );
   const splitRightKeys = useActionKeys("pane.split:right");
   const splitDownKeys = useActionKeys("pane.split:down");
-  const cannotSplit = focusedTerminal === undefined || layout.active?.readOnly != null;
+  const splitWaiting = focusedTerminal === undefined ? null : props.newWaiting;
+  const cannotSplit = focusedTerminal === undefined || (splitWaiting === null && layout.active?.readOnly != null);
   const split = medium ? (
     <Menu
       align="end"
       disabled={cannotSplit}
-      trigger={<IconButton label={t("Split pane")} icon={<Columns2 />} disabled={cannotSplit} />}
+      refuse={splitWaiting === null ? undefined : () => onSplit("row")}
+      trigger={<IconButton label={t("Split pane")} icon={<Columns2 />} disabled={cannotSplit} waiting={splitWaiting} />}
     >
       <MenuItem
         icon={<Columns2 />}
         {...(splitRightKeys === undefined ? {} : { keys: splitRightKeys })}
         disabled={cannotSplit}
+        waiting={splitWaiting}
         onClick={() => onSplit("row")}
       >
         {t("Split right")}
@@ -341,6 +332,7 @@ export function DesktopShell(props: DesktopShellProps) {
         icon={<Rows2 />}
         {...(splitDownKeys === undefined ? {} : { keys: splitDownKeys })}
         disabled={cannotSplit}
+        waiting={splitWaiting}
         onClick={() => onSplit("column")}
       >
         {t("Split down")}
@@ -353,6 +345,7 @@ export function DesktopShell(props: DesktopShellProps) {
         {...(splitRightKeys === undefined ? {} : { keys: splitRightKeys })}
         icon={<Columns2 />}
         disabled={cannotSplit}
+        waiting={splitWaiting}
         onClick={() => onSplit("row")}
       />
       <IconButton
@@ -360,6 +353,7 @@ export function DesktopShell(props: DesktopShellProps) {
         {...(splitDownKeys === undefined ? {} : { keys: splitDownKeys })}
         icon={<Rows2 />}
         disabled={cannotSplit}
+        waiting={splitWaiting}
         onClick={() => onSplit("column")}
       />
     </>
@@ -374,6 +368,7 @@ export function DesktopShell(props: DesktopShellProps) {
   const sidebarToggle = (
     <IconButton
       label={toggleExpanded ? t("Hide sidebar") : t("Show sidebar")}
+      id={shown ? undefined : SIDEBAR_TARGET}
       aria-expanded={toggleExpanded}
       {...(sidebarKeys === undefined ? {} : { keys: sidebarKeys })}
       icon={<PanelLeft />}
@@ -402,8 +397,11 @@ export function DesktopShell(props: DesktopShellProps) {
   return (
     // --titlebar-leading: where a titlebar row's own content starts, past the window buttons, the sidebar toggle and
     // herdr-app's 12 px gap.
+    // data-window-backdrop: the desktop shell may clear this backdrop and the content column (data-window-content) so a
+    // system material shows through the sidebar, tab bar, status bar and terminals (#3459 U7, window-material.ts).
     <div
       ref={shell}
+      data-window-backdrop
       data-keyboard-mode={coarse ? (extKeyboard.detected ? "external" : "touch") : "desktop"}
       className={cn(
         "relative flex h-dvh overflow-hidden bg-background pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left) [--titlebar-leading:calc(var(--titlebar-inset-start,0.5rem)+var(--control-sm)+0.75rem)]",
@@ -419,6 +417,7 @@ export function DesktopShell(props: DesktopShellProps) {
             live={terminals.filter((terminal) => terminal.state === "live").map((terminal) => terminal.address)}
             ids={ids}
             onNew={onNew}
+            waiting={props.newWaiting}
           />
           {shown ? (
             // While the drawer covers the rail, the drawer is the one Workspace landmark: the rail takes no focus or reading.
@@ -428,6 +427,7 @@ export function DesktopShell(props: DesktopShellProps) {
               aria-hidden={panels.showSidebarDrawer ? true : undefined}
             >
               <Sidebar
+                target={panels.showSidebarDrawer ? undefined : SIDEBAR_TARGET}
                 terminals={terminals}
                 active={focusedAddress}
                 onOpen={openTerminal}
@@ -438,11 +438,12 @@ export function DesktopShell(props: DesktopShellProps) {
           ) : null}
           {panels.showSidebarDrawer ? (
             <SidebarDrawer
+              target={SIDEBAR_TARGET}
               terminals={terminals}
               active={focusedAddress}
               onOpen={openFromDrawer}
               onPalette={onPalette}
-              onClose={() => setDrawer(false)}
+              onClose={closeDrawer}
             />
           ) : null}
           {panels.showInspectorDrawer && inspector !== null ? (
@@ -483,7 +484,15 @@ export function DesktopShell(props: DesktopShellProps) {
           >
             {sidebarToggle}
           </div>
-          <div ref={content} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <div
+            ref={content}
+            data-window-content
+            className={cn(
+              "relative flex min-h-0 min-w-0 flex-1 flex-col bg-background",
+              // The GPU reads its palette at first draw, possibly before the desktop stylesheet arrives.
+              desktopTakesWindowOpacity() && "[--term-bg-alpha:0]",
+            )}
+          >
             <div
               aria-hidden
               className="pointer-events-none absolute inset-x-0 top-0 hidden h-(--tabbar-height) border-b border-border bg-chrome [[data-sidebar-sliding]_&]:block"
@@ -506,7 +515,7 @@ export function DesktopShell(props: DesktopShellProps) {
               }
               onCloseSet={(key, which) => onCloseTabs(layout.closeSetOf(key, which))}
               onNew={onNew}
-              newDisabled={props.newDisabled}
+              newWaiting={props.newWaiting}
               newMenu={
                 <NewTabMenu
                   connection={connection}
@@ -554,7 +563,8 @@ export function DesktopShell(props: DesktopShellProps) {
                       aria-expanded={inspectorOpen}
                       {...(inspectorKeys === undefined ? {} : { keys: inspectorKeys })}
                       icon={<PanelRight />}
-                      disabled={inspector.readOnly !== null}
+                      disabled={inspector.waiting === null && inspector.readOnly !== null}
+                      waiting={inspector.waiting}
                       onClick={toggleInspector}
                     />
                   )}
@@ -565,10 +575,13 @@ export function DesktopShell(props: DesktopShellProps) {
               }
             />
             {tabRename.dialog}
+            <UpdateBannerSlot />
             {/* The page's one main landmark: the panes, between the tab strip and the status bar (#1378). */}
-            <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-              {layout.tabs.length > 0 ? null : nothingOpen ? (
-                <NoTerminal onNew={onNew} />
+            <main id={TERMINAL_TARGET} className="flex min-h-0 min-w-0 flex-1 flex-col">
+              {layout.tabs.length > 0 ? null : layout.unread !== null ? (
+                <LayoutUnread reason={layout.unread} />
+              ) : nothingOpen ? (
+                <NoTerminal onNew={onNew} waiting={props.newWaiting} />
               ) : (
                 <QuietBusy label={t("Restoring your tabs")} text={t("Restoring your tabs…")} className="flex-1" />
               )}
@@ -648,4 +661,33 @@ export function DesktopShell(props: DesktopShellProps) {
       </TerminalDragProvider>
     </div>
   );
+}
+
+/** Opening the sidebar can precede the saved inspector close. Only a later inspector opening dismisses the sidebar. */
+function useDesktopDrawers(medium: boolean, inspector: ReturnType<typeof useInspector>) {
+  const inspectorOpen = inspector?.context.state.open === true;
+  const [sidebar, setSidebar] = useState<"closed" | "closing-inspector" | "open">("closed");
+  if (!medium && sidebar !== "closed") setSidebar("closed");
+  else if (sidebar === "closing-inspector" && !inspectorOpen) setSidebar("open");
+  else if (sidebar === "open" && inspectorOpen) setSidebar("closed");
+
+  const drawer = medium && sidebar !== "closed";
+  const panels = resolveMediumPanels({ medium, sidebarDrawerOpen: drawer, inspectorOpen });
+  const closeDrawer = (): void => setSidebar("closed");
+  const openDrawer = (): void => {
+    inspector?.close();
+    setSidebar(inspectorOpen ? "closing-inspector" : "open");
+  };
+  useEffect(() => {
+    if (!medium || (!drawer && !inspectorOpen)) return undefined;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || event.defaultPrevented || behindModal()) return;
+      event.preventDefault();
+      if (drawer) setSidebar("closed");
+      else inspector?.close();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [medium, drawer, inspectorOpen, inspector]);
+  return { drawer, openDrawer, closeDrawer, inspectorOpen, panels };
 }

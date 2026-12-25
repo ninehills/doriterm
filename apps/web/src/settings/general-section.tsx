@@ -11,16 +11,20 @@ import {
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { desktopBackgroundSetting } from "../desktop/bridge.ts";
-import { desktopUpdateSetting } from "../desktop/update-setting.ts";
+import { coreUpdateSetting } from "../desktop/core-update-setting.ts";
+import { desktopAutoInstallSetting, desktopUpdateSetting } from "../desktop/update-setting.ts";
 import { install, isIos, useInstallOffer } from "../device/install.ts";
 import { keepAwakeStore, screenWakeLock, useKeepAwake } from "../device/keep-awake.ts";
+import { nativeSurfacesStore, useNativeSurfaces } from "../dsp/native-surfaces.ts";
 import { useBrowserMembership } from "../mesh/membership-state.ts";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { setEdgeProbe, useEdgeProbe } from "../pwa/edge-probe.ts";
 import { trackOnboardingStep } from "../telemetry/track.ts";
 import { usePendingUpdate } from "../update/update-store.ts";
+import { AutoInstallRow } from "./auto-install-row.tsx";
 import { BackgroundRow } from "./background-row.tsx";
 import { BrowserInvite } from "./browser-invite.tsx";
+import { CoreUpdateRow } from "./core-update-row.tsx";
 import { SectionHeader, SettingsCard } from "./settings-layout.tsx";
 import { StorageRow } from "./storage-row.tsx";
 import { UpdateChannelRow } from "./update-channel-row.tsx";
@@ -41,11 +45,14 @@ export function GeneralSection() {
   const tr = useT();
   const preference = useLocalePreference();
   const keepAwake = useKeepAwake();
+  const nativeSurfaces = useNativeSurfaces();
   const offer = useInstallOffer();
   const mesh = useBrowserMembership();
   const update = usePendingUpdate();
   const [background] = useState(() => desktopBackgroundSetting());
   const [updates] = useState(() => desktopUpdateSetting());
+  const [autoInstall] = useState(() => desktopAutoInstallSetting());
+  const [coreUpdates] = useState(() => coreUpdateSetting());
   const edgeProbe = useEdgeProbe();
   const offered = offer !== null;
 
@@ -101,6 +108,21 @@ export function GeneralSection() {
             />
           ) : null}
           {background === null ? null : <BackgroundRow setting={background} />}
+          <SettingRow
+            id="setting-native-surfaces"
+            inline
+            title={tr("Draw omo natively")}
+            description={tr(
+              "Shows omo's conversation as native text and panels instead of terminal cells. Takes effect the next time omo starts.",
+            )}
+            control={
+              <Switch
+                aria-label={tr("Draw omo natively")}
+                checked={nativeSurfaces}
+                onCheckedChange={(checked) => nativeSurfacesStore.set(checked)}
+              />
+            }
+          />
           {offer?.kind === "prompt" ? (
             <SettingRow
               id="setting-install"
@@ -139,6 +161,8 @@ export function GeneralSection() {
         <SectionHeader title={tr("Updates & About")} />
         <SettingsCard>
           {updates === null ? null : <UpdateChannelRow setting={updates} />}
+          {autoInstall === null ? null : <AutoInstallRow setting={autoInstall} />}
+          {coreUpdates === null ? null : <CoreUpdateRow setting={coreUpdates} />}
           {update === null ? null : <UpdateRow update={update} />}
           <SettingRow id="setting-build" title={tr("Build")} description={buildStamp(tr)} control={null} />
           <SettingRow

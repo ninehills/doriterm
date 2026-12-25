@@ -119,7 +119,7 @@ doriface-host telemetry forget     # 删除服务端记录并重置本地标识
 #### 1. 环境要求
 
 - Linux 服务器，已安装 **Docker** 与 **Docker Compose**
-- 构建机安装 **Bun >= 1.4.5**（用于构建前端、编译 `doriface-host` 与签发发布包）
+- 构建机安装 **Bun >= 1.5.0**（用于构建前端、编译 `doriface-host` 与签发发布包）
 - 可选：构建机安装 `herdr-core` (`hc`)（或准备好各平台 `hc` 归档目录），用于同步签发自托管 `hc` 镜像
 - 一个已解析到服务器的自有域名，以及支持 HTTPS 与 WebSocket 的反向代理（如 Caddy、Cloudflare Proxy）
 
@@ -324,7 +324,7 @@ doriface-host telemetry forget         # delete server records and reset local i
 #### 1. Prerequisites
 
 - A Linux server with **Docker** and **Docker Compose**
-- **Bun >= 1.4.5** on the build host (to build the web app, compile `doriface-host`, and sign releases)
+- **Bun >= 1.5.0** on the build host (to build the web app, compile `doriface-host`, and sign releases)
 - Optional: `herdr-core` (`hc`) binary (or prebuilt archives directory) on the build host to populate the signed `/core` mirror
 - Your own domain behind an HTTPS reverse proxy with WebSocket support (e.g., Caddy and/or Cloudflare Proxy)
 

@@ -24,7 +24,8 @@ export const rowDetail = (name: string, terminal: Session): string =>
  * finished while a sibling is still live, and the tab is then still listed, under the sibling's address.
  */
 export function nextAfterClosing(tabs: readonly (readonly string[])[], closing: readonly string[]): string | null {
-  const at = tabs.findIndex((panes) => panes.some((address) => closing.includes(address)));
+  const leaving = new Set(closing);
+  const at = tabs.findIndex((panes) => panes.some((address) => leaving.has(address)));
   if (at === -1) return null;
   const kept = tabs.filter((_, index) => index !== at);
   return (kept[at] ?? kept.at(-1))?.[0] ?? null;
@@ -109,6 +110,13 @@ export function switchTabRows(
     closes: twins(name) ? t("{name}, tab {index}", { name, index: at + 1 }) : name,
   }));
 }
+
+/**
+ * The switch sheet's Needs you count: the rows that segment lists, from the same rows, so a split tab with two panes
+ * waiting is one and a terminal in no space is none (#1800).
+ */
+export const needsYouRowCount = (spaces: readonly ListedSpace[], terminals: readonly Session[]): number =>
+  spaces.reduce((sum, space) => sum + switchTabRows(space, terminals, "", true).length, 0);
 
 /**
  * The space screen's subtitle: where it runs, how many tabs it lists (`listed`: those with a running terminal or a pane

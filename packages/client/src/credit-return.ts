@@ -1,9 +1,11 @@
 import { encodeCredit } from "@doriface/protocol";
 import { HcConnectionClosedError } from "./errors.ts";
 
-// Return a quarter of hc's 256 KiB window at a time. A quiet channel gets its remaining credit back too.
+// Return a quarter of hc's 256 KiB window at a time. A channel that stays quiet for QUIET_MS gets the rest back.
+// Holding less than a step never stalls the sender: it still has three quarters of its window.
 const STEP = 64 * 1024;
-const MAX_WAIT_MS = 100;
+// Above the host's 75 ms idle-output flush (#3572), so a stream that is still printing is not taken for a quiet one.
+const QUIET_MS = 1_000;
 
 export class CreditReturn {
   #pending = 0;
@@ -19,8 +21,9 @@ export class CreditReturn {
   add(bytes: number): void {
     if (bytes === 0) return;
     this.#pending += bytes;
+    clearTimeout(this.#timer);
     if (this.#pending >= STEP) this.#flush();
-    else this.#timer ??= setTimeout(() => this.#flush(), MAX_WAIT_MS);
+    else this.#timer = setTimeout(() => this.#flush(), QUIET_MS);
   }
 
   discard(): void {

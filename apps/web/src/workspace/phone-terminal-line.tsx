@@ -5,11 +5,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { dismissHistoryGap, useHistoryGap } from "../terminal/history-gap-notice.ts";
 import { unsentInput } from "../terminal/unsent-notice.ts";
-import { GAP_DETAIL } from "./history-gap-status.tsx";
-import { useMachineLine } from "../terminal/use-machine-line.ts";
+import { type ConnectionNotice, GAP_DETAIL } from "./connection-notices.ts";
 import { useHostDownWhy, useHostNeedsPerson } from "./host-down.ts";
 import { useMachineDownWhy } from "./machine-down.tsx";
-import { type ConnectionNotice, useAwayShown, useConnectionNotice } from "./reconnect-status.tsx";
+import { type MachineAway, useConnectionNotice, useMachineAway } from "./reconnect-status.tsx";
 
 /** Which of the link's states the line says; also the attribute a spec finds it by. */
 type Kind = "reconnecting" | "offline" | "host-down" | "machine-away" | "history-gap" | "unsent";
@@ -131,17 +130,22 @@ function GapOr({ address, fallback }: { readonly address: string; readonly fallb
   const tr = useT();
   const cause = useHistoryGap(address);
   const unsent = unsentInput.use(address);
-  if (unsent !== null)
+  if (unsent !== null) {
+    const suffix = ". Type it again.";
+    const detail = unsent.detail.endsWith(suffix)
+      ? tr("{reason}. Type it again.", { reason: unsent.detail.slice(0, -suffix.length) })
+      : tr(unsent.detail);
     return (
       <LineView
         line={{
           kind: "unsent",
-          label: tr("Typed input was not sent"),
-          detail: tr("{reason}. Type it again.", { reason: unsent }),
+          label: tr(unsent.label),
+          detail,
           action: { label: tr("Dismiss"), run: () => unsentInput.dismiss(address) },
         }}
       />
     );
+  }
   if (cause === null) return fallback;
   return (
     <LineView
@@ -155,11 +159,19 @@ function GapOr({ address, fallback }: { readonly address: string; readonly fallb
   );
 }
 
-function MachineAway({ connection, machine }: { readonly connection: HcConnection; readonly machine: string }) {
+function MachineAwayLine({ connection, away }: { readonly connection: HcConnection; readonly away: MachineAway }) {
   const tr = useT();
+  const { machine } = away;
   const why =
     useMachineDownWhy(connection, machine) ??
     tr("Reconnecting to {name}. Your typing will be sent.", { name: machine });
+  // Its line needs the network even when the workspace's own link does not, so a lost network is said as Offline (#2283).
+  if (away.offline) {
+    const detail = tr("Offline. Reconnects to {name} when the network is back. Your typing will be sent.", {
+      name: machine,
+    });
+    return <LineView line={{ kind: "offline", label: tr("Offline"), detail }} />;
+  }
   return (
     <LineView line={{ kind: "machine-away", label: tr("Reconnecting to {name}", { name: machine }), detail: why }} />
   );
@@ -170,9 +182,9 @@ function MachineOrGap(props: {
   readonly address: string;
   readonly fallback: ReactNode;
 }) {
-  const away = useAwayShown(useMachineLine(props.connection, props.address, true));
+  const away = useMachineAway(props.connection, props.address, true);
   if (away === null) return <GapOr address={props.address} fallback={props.fallback} />;
-  return <MachineAway connection={props.connection} machine={away} />;
+  return <MachineAwayLine connection={props.connection} away={away} />;
 }
 
 /**

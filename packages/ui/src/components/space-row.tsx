@@ -1,56 +1,13 @@
 import { ChevronRight, Folder } from "lucide-react";
 import { useRef } from "react";
-import { t, useT } from "../i18n.ts";
+import { useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import { ROW_FEEL } from "../lib/row-feel.ts";
 import { useRowFloors } from "./row-floors.ts";
-import { SpaceAvatar, type AvatarColor } from "./space-avatar.tsx";
+import { SpaceAvatar } from "./space-avatar.tsx";
+import { type AvatarColor, type SpaceGit, gitHead, gitCounts, gitText, gitWords } from "./space-details.ts";
 import { StatusIndicator, type AgentStatus } from "./status.tsx";
-
-/** A space's git state, given only when it is unusual (another branch, detached, ahead or behind, uncommitted). */
-export interface SpaceGit {
-  /** Absent when HEAD is detached. */
-  readonly branch?: string;
-  readonly detached: boolean;
-  readonly ahead: number;
-  readonly behind: number;
-  readonly dirty: boolean;
-}
-
-/** The branch, or "detached": the part that shrinks to an ellipsis. */
-function gitHead(git: SpaceGit): string {
-  return git.detached || git.branch === undefined ? t("detached") : git.branch;
-}
-
-/** The star for uncommitted changes, then ahead and behind: these always show whole. */
-function gitCounts(git: SpaceGit): string {
-  return `${git.dirty ? "*" : ""}${git.ahead > 0 ? ` \u2191${git.ahead}` : ""}${git.behind > 0 ? ` \u2193${git.behind}` : ""}`;
-}
-
-/** `feat/x* \u21912 \u21931`: the branch (or "detached"), a star for uncommitted changes, then ahead and behind. */
-export function gitText(git: SpaceGit): string {
-  return gitHead(git) + gitCounts(git);
-}
-
-/** The same in words, for the tooltip and the accessible name. */
-export function gitWords(git: SpaceGit): string {
-  return [
-    git.detached || git.branch === undefined ? t("Detached HEAD") : t("On {branch}", { branch: git.branch }),
-    git.ahead > 0
-      ? git.ahead === 1
-        ? t("1 commit ahead")
-        : t("{count} commits ahead", { count: git.ahead })
-      : undefined,
-    git.behind > 0
-      ? git.behind === 1
-        ? t("1 commit behind")
-        : t("{count} commits behind", { count: git.behind })
-      : undefined,
-    git.dirty ? t("uncommitted changes") : undefined,
-  ]
-    .filter((part) => part !== undefined)
-    .join(", ");
-}
+import { Tooltip } from "./tooltip.tsx";
 
 export interface Space {
   readonly id: string;
@@ -104,12 +61,12 @@ export function SpaceRow({
       // keeps its name on the same column as a folder-led row's.
       <SpaceAvatar name={space.name} color={space.color} {...(rail ? {} : { className: "-mr-0.5" })} />
     );
-  return (
+  const button = (
     <button
       ref={row}
       type="button"
       aria-current={selected ? "true" : undefined}
-      {...(rail ? { "aria-label": space.name, title: space.name } : {})}
+      {...(rail ? { "aria-label": space.name } : {})}
       onClick={() => onSelect?.(space.id)}
       className={cn(
         "flex h-(--row) w-full min-w-0 items-center gap-2.5 rounded-md text-left text-sm text-foreground outline-none",
@@ -122,45 +79,59 @@ export function SpaceRow({
       )}
     >
       {mark}
-      {rail ? null : (
-        <>
-          <span title={space.name} data-floor="name" className="min-w-0 flex-1 truncate">
-            {space.name}
-          </span>
-          {git === undefined || space.git === undefined ? null : (
-            <span
-              data-git
-              data-floor="detail"
-              title={gitWords(space.git)}
-              aria-label={gitWords(space.git)}
-              className="flex min-w-0 max-w-[40%] text-2xs whitespace-pre text-muted-foreground"
-            >
-              <span className="min-w-0 truncate">{gitHead(space.git)}</span>
-              <span className="shrink-0">{gitCounts(space.git)}</span>
-            </span>
-          )}
-          {machine === undefined ? null : (
-            <span
-              title={machine}
-              data-floor="machine"
-              className="min-w-0 max-w-[35%] truncate text-2xs text-muted-foreground"
-            >
-              {machine}
-            </span>
-          )}
-          <span data-row-meta className="flex shrink-0 items-center gap-2.5">
-            {space.attention === undefined ? null : <StatusIndicator status={space.attention} className="size-3" />}
-            <span
-              data-numeric
-              aria-label={tr("{count} tabs", { count: space.tabs })}
-              className="min-w-4 text-right text-xs whitespace-nowrap text-muted-foreground"
-            >
-              {space.tabs}
-            </span>
-            {chevron ? <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" /> : null}
-          </span>
-        </>
-      )}
+      {rail ? null : rowText(space, machine, chevron, tr)}
     </button>
+  );
+  // On the rail the name shows in our own tooltip to the right of the avatar. A native title tooltip is an OS window
+  // at the pointer: on macOS it covered the window buttons above the rail's first avatar.
+  return rail ? (
+    <Tooltip label={space.name} side="right">
+      {button}
+    </Tooltip>
+  ) : (
+    button
+  );
+}
+
+function rowText(space: Space, machine: string | undefined, chevron: boolean, tr: ReturnType<typeof useT>) {
+  const gitLabel = space.git === undefined ? undefined : gitWords(space.git);
+  return (
+    <>
+      <span title={space.name} data-floor="name" className="min-w-0 flex-1 truncate">
+        {space.name}
+      </span>
+      {space.git === undefined ? null : (
+        <span
+          data-git
+          data-floor="detail"
+          title={gitLabel}
+          aria-label={gitLabel}
+          className="flex min-w-0 max-w-[40%] text-2xs whitespace-pre text-muted-foreground"
+        >
+          <span className="min-w-0 truncate">{gitHead(space.git)}</span>
+          <span className="shrink-0">{gitCounts(space.git)}</span>
+        </span>
+      )}
+      {machine === undefined ? null : (
+        <span
+          title={machine}
+          data-floor="machine"
+          className="min-w-0 max-w-[35%] truncate text-2xs text-muted-foreground"
+        >
+          {machine}
+        </span>
+      )}
+      <span data-row-meta className="flex shrink-0 items-center gap-2.5">
+        {space.attention === undefined ? null : <StatusIndicator status={space.attention} className="size-3" />}
+        <span
+          data-numeric
+          aria-label={tr("{count} tabs", { count: space.tabs })}
+          className="min-w-4 text-right text-xs whitespace-nowrap text-muted-foreground"
+        >
+          {space.tabs}
+        </span>
+        {chevron ? <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" /> : null}
+      </span>
+    </>
   );
 }

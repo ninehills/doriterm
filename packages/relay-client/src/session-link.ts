@@ -13,16 +13,21 @@ import { SendWindow } from "./send-window.ts";
 import {
   ACK_INTERVAL_BYTES,
   CloseCode,
+  CREDIT_STEP_BYTES,
   encodeClose,
   encodeCredit,
   encodeData,
   MAX_UNACKED_BYTES,
+  SESSION_WINDOW_BYTES,
 } from "./wire/index.ts";
 
 /** What a session needs from the uplink socket it is multiplexed over. */
 export interface SessionTransport {
-  /** False when the uplink socket can no longer carry the frame. */
-  sendFrame(frame: Uint8Array<ArrayBuffer>): boolean;
+  /**
+   * Hands one frame to the uplink: "sent" when the socket took it, "held" while a batch owns it — `settled` then
+   * reports whether the socket actually took it — and "refused" when the uplink can no longer carry frames at all.
+   */
+  sendFrame(frame: Uint8Array<ArrayBuffer>, settled?: (delivered: boolean) => void): "sent" | "held" | "refused";
   release(sessionId: number): void;
   /** Whether this pending session may become active: false once the host's active-session cap is full for its class. */
   answer(sessionId: number, sessionClass: SessionClass | undefined): boolean;
@@ -41,7 +46,8 @@ export class SessionLink implements ByteLink {
   readonly #transport: SessionTransport;
   readonly #inbox: Inbox;
   readonly #closed = new CloseSignal();
-  readonly #window = new SendWindow();
+  /** The client credits this host through its acks, so what it leaves uncredited follows the ack interval. */
+  readonly #window = new SendWindow(SESSION_WINDOW_BYTES, ACK_INTERVAL_BYTES);
   #backlog = 0;
   #creditFlows = false;
   #uncredited = 0;
@@ -90,8 +96,12 @@ export class SessionLink implements ByteLink {
     }
     const { promise, resolve, reject } = Promise.withResolvers<void>();
     const go = (): void => {
-      if (this.#transport.sendFrame(encodeData(this.sessionId, bytes))) resolve();
-      else reject(new LinkClosedError(`the uplink carrying session ${this.sessionId} is closed`));
+      const lost = new LinkClosedError(`the uplink carrying session ${this.sessionId} is closed`);
+      const verdict = this.#transport.sendFrame(encodeData(this.sessionId, bytes), (delivered) =>
+        delivered ? resolve() : reject(lost),
+      );
+      if (verdict === "sent") resolve();
+      else if (verdict === "refused") reject(lost);
     };
     this.#window.admit(bytes.byteLength, go, reject);
     return promise;
@@ -145,7 +155,7 @@ export class SessionLink implements ByteLink {
   }
 
   #reportCredit(): void {
-    if (!this.#creditFlows || this.#closed.fired || this.#uncredited < ACK_INTERVAL_BYTES) return;
+    if (!this.#creditFlows || this.#closed.fired || this.#uncredited < CREDIT_STEP_BYTES) return;
     this.#transport.sendFrame(encodeCredit(this.sessionId, this.#uncredited));
     this.#uncredited = 0;
   }

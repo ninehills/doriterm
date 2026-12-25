@@ -224,7 +224,7 @@ export async function mirrorRelease(store: ObjectStore, plan: MirrorPlan, log: (
   await writeHostManifest(
     store,
     plan.channel,
-    hostManifest(plan.origin, plan.channel, record, plan.rollout),
+    hostManifest(plan.origin, plan.channel, record, plan.rollout, plan.now),
     plan.secretKey,
   );
   log(`wrote the signed ${plan.channel} host manifest`);

@@ -3,7 +3,7 @@ import { t } from "../i18n.ts";
 /**
  * Why a dictation ended without a transcript. `mic-system`, `speech-system`, `device-mac` and `dictation-mac` come
  * only from the macOS desktop app, whose recognizer is the system's own (#726); `mic-windows` and `device-windows` only from the Windows
- * app, which dictates through SAPI on the device (#749).
+ * app, which dictates through SAPI on the device (#749). `start-failed` is either app's recognizer failing to start.
  */
 export type VoiceError =
   | "permission"
@@ -18,6 +18,7 @@ export type VoiceError =
   | "speech-system"
   | "device-mac"
   | "dictation-mac"
+  | "start-failed"
   | "mic-windows"
   | "device-windows";
 
@@ -121,6 +122,15 @@ export const VOICE_ERROR_COPY: Readonly<Record<VoiceError, ErrorCopy>> = {
       ),
     retry: true,
   },
+  "start-failed": {
+    tone: "error",
+    title: () => t("Dictation didn't start"),
+    body: () =>
+      t(
+        "The speech recognizer on this computer failed to start. Nothing was typed. Try again. If it fails again, report the message below.",
+      ),
+    retry: true,
+  },
   "mic-windows": {
     tone: "error",
     title: () => t("Microphone access is off"),
@@ -132,10 +142,11 @@ export const VOICE_ERROR_COPY: Readonly<Record<VoiceError, ErrorCopy>> = {
   },
   "device-windows": {
     tone: "warning",
-    title: (language) => t("{language} has no installed SAPI recognizer", { language }),
-    body: () =>
+    title: (language) => t("Dictation in {language} doesn't work on this PC", { language }),
+    body: (language) =>
       t(
-        "Windows needs an installed SAPI 5 desktop speech recognizer for this language. Pick an installed language in Settings > Voice input, or type instead. Audio never goes to an online speech service.",
+        "Windows has no offline speech recognizer for {language} here. You can dictate in English: choose English (United States) in Settings > Voice input. If English is missing too, add its speech pack in Windows Settings. No audio left this PC.",
+        { language },
       ),
     retry: true,
   },

@@ -2,8 +2,9 @@ name: Mirror a herdr-core release
 
 # Vouches for one herdr-core release (#2945). herdr's release server publishes no signature, so hosts install only a
 # herdr-core whose manifest the Doriterm release key signed. A maintainer dispatches this for a version after
-# reading its release notes: it downloads herdr's manifest and archives, checks each archive against herdr's sha256 and
-# the macOS ones against herdr's codesign requirement, then mirrors them into the release bucket behind
+# reading its release notes and committing the archives' sha256 to .github/core-pins.json in a reviewed pull request: it
+# downloads herdr's manifest and archives, checks each archive against herdr's sha256, the pinned sha256 and (for
+# production) the manifest staging signed, and the macOS ones against herdr's codesign requirement, then mirrors them into the release bucket behind
 # dori.ninehills.tech and signs core/<version>/manifest.json; core/latest moves only forward
 # (.github/scripts/core-mirror.ts). Nothing downloaded is ever run. It starts only from dev. Two jobs (#3832): verify
 # fetches and checks on a Mac and holds no secret; mirror, on a GitHub-hosted Linux runner in the target's environment
@@ -30,7 +31,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  BUN_VERSION: 1.4.5
+  BUN_VERSION: 1.5.0
 
 jobs:
   verify:
@@ -60,6 +61,7 @@ jobs:
           fi
           case "$TARGET" in staging | production) ;; *) echo "::error title=Core mirror::unknown target $TARGET"; exit 1 ;; esac
       # Staging first: production takes only a version staging already serves, so a release's first run is never production.
+      # This is the cheap early stop; the mirror step then takes only the archives the manifest staging signed names.
       - name: Production takes only a version staging serves
         if: inputs.target == 'production'
         run: |
@@ -130,6 +132,9 @@ jobs:
       BUCKET: ${{ inputs.target == 'production' && 'doriterm-releases' || 'doriterm-releases-staging' }}
       ORIGIN: ${{ inputs.target == 'production' && 'https://dori.ninehills.tech' || 'https://staging.dori.ninehills.tech' }}
       HANDED: ${{ needs.verify.outputs.sha256 }}
+      # Staging first: production mirrors only the archives named in the manifest staging signed for the version, so a
+      # release's first run is never production and production never signs bytes staging did not.
+      STAGED_ORIGIN: ${{ inputs.target == 'production' && 'https://staging.dori.ninehills.tech' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,7 +160,7 @@ jobs:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: >-
           bun .github/scripts/release-r2.ts core-mirror --bucket "$BUCKET" --origin "$ORIGIN"
-          --version "$VERSION" --dir "$RUNNER_TEMP/core"
+          --version "$VERSION" --dir "$RUNNER_TEMP/core" ${STAGED_ORIGIN:+--staged-origin "$STAGED_ORIGIN"}
       - name: The origin serves the signed manifest
         run: |
           curl -fsS "$ORIGIN/core/$VERSION/manifest.json" -o /dev/null

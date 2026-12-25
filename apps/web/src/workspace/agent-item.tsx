@@ -2,6 +2,7 @@ import {
   AgentCard,
   AgentFold,
   AgentRow,
+  drawnDepth,
   IconButton,
   Menu,
   MenuItem,
@@ -143,7 +144,8 @@ export const AgentItem = memo(function AgentItem({
     />
   );
   // The rail has no room for the hover actions or tree controls, but its right-click opens the same menu (#699).
-  if (rail) return <RowWithActions row={row} actions={null} menu={<AgentMenuItems agent={agent} />} />;
+  const nested = drawnDepth(agent.depth, depthCap) > 0;
+  if (rail) return <RowWithActions row={row} actions={null} menu={<AgentMenuItems agent={agent} />} nested={nested} />;
   const leading =
     foldCount > 0 ? (
       <AgentFold
@@ -164,6 +166,7 @@ export const AgentItem = memo(function AgentItem({
       actions={<AgentActions agent={agent} />}
       menu={<AgentMenuItems agent={agent} />}
       coarseActions
+      nested={nested}
     />
   );
 });

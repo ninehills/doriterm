@@ -1,6 +1,6 @@
 import { base64urlEncode } from "@doriface/crypto";
 import { checkName } from "@doriface/mesh";
-import { Button, Field, Input, Notice, useT } from "@doriface/ui";
+import { Button, buttonVariants, Field, Input, Notice, useT } from "@doriface/ui";
 import { useState } from "react";
 import { desktopMeshJoin } from "../desktop/mesh-join.ts";
 import { isIos, runsInstalled } from "../device/install.ts";
@@ -21,7 +21,6 @@ export function MeshInvite({ offer }: { readonly offer?: PairingOffer }) {
   const [name, setName] = useState(() => meshNameOf(`${deviceName()}${installed ? "-app" : ""}`));
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string>();
-  const state = flow.state;
   // A typed code from `doriface-host pair` opens a device pairing: the same code pairs this browser with that host.
   if (flow.device !== undefined) return <VerifyStep offer={flow.device} />;
   const transfer = async (): Promise<void> => {
@@ -41,59 +40,10 @@ export function MeshInvite({ offer }: { readonly offer?: PairingOffer }) {
       setCopyError(error instanceof Error ? error.message : String(error));
     }
   };
-  const inviter = t(flow.inviter);
+  const status = joinStatus(flow, installed, t);
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-4 py-10 md:px-6">
-      {state?.phase === "comparing" || state?.phase === "waiting" ? (
-        <>
-          <h1 className="text-2xl font-semibold text-balance">
-            {state.phase === "comparing"
-              ? t("Does {inviter} show this code?", { inviter })
-              : t("Waiting for approval on {inviter}", { inviter })}
-          </h1>
-          <p aria-label={t("Join code")} className="text-center text-4xl font-semibold tracking-widest tabular-nums">
-            {state.code}
-          </p>
-          <p className="max-w-measure text-base text-muted-foreground">
-            {t(
-              "Look at {inviter}'s screen, or ask the person who sent the invite by a call or in person, not in the chat that carried the link. If it shows no code or another one, the invite is not from your mesh.",
-              { inviter },
-            )}
-          </p>
-          {installed && isIos() ? (
-            <p className="text-prose text-muted-foreground">{t("Switch to Safari to approve, then come back.")}</p>
-          ) : null}
-          {state.phase === "comparing" ? (
-            <div className="flex flex-col gap-2">
-              <Button variant="primary" size="lg" onClick={() => flow.answer(true)}>
-                {t("The codes match")}
-              </Button>
-              <Button size="lg" onClick={() => flow.answer(false)}>
-                {t("The codes differ")}
-              </Button>
-            </div>
-          ) : null}
-        </>
-      ) : state?.phase === "mismatch" ? (
-        <Notice title={t("Not joined")} tone="warning">
-          {t(
-            "This invite may not come from your mesh. Ask for a new one from a machine you can see. No bundle and no membership were stored.",
-          )}
-        </Notice>
-      ) : state?.phase === "refused" || flow.failure !== undefined ? (
-        <>
-          <Notice title={t("Not joined")} tone="error">
-            {t("{reason} This invite did not add a membership.", {
-              reason: state?.phase === "refused" ? state.reason : (flow.failure ?? ""),
-            })}
-          </Notice>
-          <Button render={<a href="/join" />}>{t("Join again")}</Button>
-        </>
-      ) : state?.phase === "interrupted" ? (
-        <Notice title={t("Resuming this join")}>
-          {t("The session dropped. This browser will continue the same invite and show the same code.")}
-        </Notice>
-      ) : (
+      {status ?? (
         <>
           <h1 className="text-2xl font-semibold text-balance">{t("Join this mesh")}</h1>
           {machineJoin === null || offer === undefined ? null : <JoinThisComputer offer={offer} join={machineJoin} />}
@@ -140,11 +90,91 @@ export function MeshInvite({ offer }: { readonly offer?: PairingOffer }) {
           </details>
         </>
       )}
-      {state?.phase === "mismatch" ? (
-        <>
-          <Button render={<a href="/join" />}>{t("Ask for a new invite")}</Button>
-        </>
-      ) : null}
     </main>
+  );
+}
+
+type JoinFlow = ReturnType<typeof useBrowserJoin>;
+
+function joinStatus(flow: JoinFlow, installed: boolean, t: ReturnType<typeof useT>) {
+  const state = flow.state;
+  if (state?.phase === "comparing" || state?.phase === "waiting")
+    return <JoinConfirmation state={state} inviter={flow.inviter} answer={flow.answer} installed={installed} />;
+  if (state?.phase === "mismatch")
+    return (
+      <>
+        <Notice title={t("Not joined")} tone="warning">
+          {t(
+            "This invite may not come from your mesh. Ask for a new one from a machine you can see. No bundle and no membership were stored.",
+          )}
+        </Notice>
+        <a className={buttonVariants()} href="/join">
+          {t("Ask for a new invite")}
+        </a>
+      </>
+    );
+  if (state?.phase === "refused" || flow.failure !== undefined)
+    return (
+      <>
+        <Notice title={t("Not joined")} tone="error">
+          {t("{reason} This invite did not add a membership.", {
+            reason: state?.phase === "refused" ? state.reason : (flow.failure ?? ""),
+          })}
+        </Notice>
+        <a className={buttonVariants()} href="/join">
+          {t("Join again")}
+        </a>
+      </>
+    );
+  if (state?.phase === "interrupted")
+    return (
+      <Notice title={t("Resuming this join")}>
+        {t("The session dropped. This browser will continue the same invite and show the same code.")}
+      </Notice>
+    );
+  return null;
+}
+
+function JoinConfirmation({
+  state,
+  inviter,
+  answer,
+  installed,
+}: Pick<JoinFlow, "inviter" | "answer"> & {
+  readonly state: Extract<JoinFlow["state"], { phase: "comparing" | "waiting" }>;
+  readonly installed: boolean;
+}) {
+  const t = useT();
+  const inviterLabel = t(inviter);
+  return (
+    <>
+      <h1 className="text-2xl font-semibold text-balance">
+        {state.phase === "comparing"
+          ? t("Does {inviter} show this code?", { inviter: inviterLabel })
+          : t("Waiting for approval on {inviter}", { inviter: inviterLabel })}
+      </h1>
+      <p aria-label={t("Join code")} className="text-center text-4xl font-semibold tracking-widest tabular-nums">
+        {state.code}
+      </p>
+      <p className="max-w-measure text-base text-muted-foreground">
+        {t(
+          "Look at {inviter}'s screen, or ask the person who sent the invite by a call or in person, not in the chat that carried the link. If it shows no code or another one, the invite is not from your mesh.",
+          { inviter: inviterLabel },
+        )}
+      </p>
+      {installed && isIos() ? (
+        <p className="text-prose text-muted-foreground">{t("Switch to Safari to approve, then come back.")}</p>
+      ) : null}
+      {state.phase === "comparing" ? (
+        <div className="flex flex-col gap-2">
+          <Button variant="primary" size="lg" onClick={() => answer(true)}>
+            {t("The codes match")}
+          </Button>
+          <Button size="lg" onClick={() => answer(false)}>
+            {t("The codes differ")}
+          </Button>
+        </div>
+      ) : null}
+    </>
   );
 }

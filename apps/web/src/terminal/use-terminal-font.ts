@@ -14,26 +14,42 @@ export function useTerminalFont(wt: WTerm | null, config: TerminalConfig): void 
   useEffect(() => {
     if (wt === null) return undefined;
     let measured = false;
+    let measuredDpr = 0;
+    const preview = (): string => wt.element.style.getPropertyValue("--term-font-pixels");
+    let measuredPreview = "";
     const apply = (): void => {
       measured = applyFontMetrics(wt.element);
+      measuredDpr = window.devicePixelRatio;
+      measuredPreview = preview();
       fitGrid(wt);
       wt.setWideGlyphScale(wideGlyphScaler(wt.element));
+    };
+    // wterm already fits the box in its ResizeObserver. A display change can change pixel rounding
+    // and a pinch can override the font before its size reaches the config.
+    const checkDisplay = (): void => {
+      if (window.devicePixelRatio !== measuredDpr || preview() !== measuredPreview) apply();
     };
     const shown = new ResizeObserver(() => {
       if (!measured && wt.element.getBoundingClientRect().width > 0) apply();
     });
     shown.observe(wt.element);
-    // The config's stylesheet applies before the next frame.
-    const frame = requestAnimationFrame(apply);
-    // face-scales.ts drops its measurements on the same event, from a listener added before any view's, so this
-    // re-applies with fresh ones.
-    document.fonts.addEventListener("loadingdone", apply);
-    window.addEventListener("resize", apply);
+    // A font can finish after the viewport changes but before resize pins the old box (#2475).
+    // Measure once next frame, after the pin, the config stylesheet and the cache reset in face-scales.ts.
+    let frame: number | null = null;
+    const schedule = (): void => {
+      frame ??= requestAnimationFrame(() => {
+        frame = null;
+        apply();
+      });
+    };
+    schedule();
+    document.fonts.addEventListener("loadingdone", schedule);
+    window.addEventListener("resize", checkDisplay);
     return () => {
       shown.disconnect();
-      cancelAnimationFrame(frame);
-      document.fonts.removeEventListener("loadingdone", apply);
-      window.removeEventListener("resize", apply);
+      if (frame !== null) cancelAnimationFrame(frame);
+      document.fonts.removeEventListener("loadingdone", schedule);
+      window.removeEventListener("resize", checkDisplay);
     };
   }, [wt, config]);
 }

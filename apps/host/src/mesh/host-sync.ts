@@ -40,6 +40,7 @@ import { type HostRuntime, startHostRuntime } from "./host-runtime.ts";
 import { machinesOf, meshViewOf } from "./mesh-view.ts";
 import { dialMember, dialMemberRelayLink } from "./member-dial.ts";
 import { NoUplinkError } from "./no-uplink.ts";
+import { Round, ROUND_MACHINES } from "./round.ts";
 import type { MeshRuntime } from "./runtime.ts";
 import { StoredMesh } from "./stored-mesh.ts";
 import { liveFactsOf, NOT_RUNNING, type SyncFacts } from "./live-facts.ts";
@@ -90,6 +91,8 @@ export class HostSync {
   readonly #endpoints = new PeerEndpointBook();
   readonly #linePaths = new Map<string, Map<SecureSession, PathChangeEvent>>();
   readonly #controllers = new Set<MultipathController>();
+  /** Members' sessions wait for it: this host serves them from the mesh's current records. */
+  readonly round: Round;
   #droppedAt: number | undefined;
   #running: HostRuntime | undefined;
   #stopped = false;
@@ -99,6 +102,10 @@ export class HostSync {
     this.#options = options;
     this.#formats = new FormatAnswers({ path: join(options.stateDir, FORMATS_FILE), log: options.log });
     this.#pins = new SuitePins(options.stateDir);
+    this.round = new Round(this.#clock(), options.random ?? Math.random);
+    if (options.relay.url !== undefined && options.mesh.read() !== undefined) {
+      if (machinesOf(new StoredMesh(options.mesh).view()).length <= ROUND_MACHINES) this.round.await();
+    }
     this.#stopPasses = options.relay.proofs?.onPass(() => this.#running?.runtime.policy.passRenewed()) ?? (() => {});
   }
 
@@ -247,11 +254,19 @@ export class HostSync {
     this.#droppedAt ??= this.#clock().now();
   }
 
-  /** The uplink answered again: the misses seen while it was down go, and a long drop sweeps (section 5.1). */
+  /**
+   * The uplink answered: a round asks the other machines for what this host lacks. One that runs while the mesh changes
+   * ends as it began.
+   * After a drop, the misses seen while it was down go too, and a long drop sweeps (section 5.1).
+   */
   uplinkAnswered(): void {
     const since = this.#droppedAt;
     this.#droppedAt = undefined;
-    if (since !== undefined) this.gossip?.uplinkReturned(this.#clock().now() - since);
+    const { gossip } = this;
+    if (gossip === undefined || this.#stopped) return;
+    // The round first: a sweep to the same member then shares its dial.
+    this.round.run(gossip.toAsk(), (member) => gossip.ask(member));
+    if (since !== undefined) gossip.uplinkReturned(this.#clock().now() - since);
   }
 
   /** A member's line to a machine attached to this core (#2997): served by the running mesh, refused without one. */
@@ -268,7 +283,7 @@ export class HostSync {
   /** Any authenticated session from a current member, an hc line included, is its presence (section 8.2). */
   presence(secure: SecureLink): void {
     const member = this.#memberOf(secure);
-    if (member !== undefined) this.#running?.runtime.presence(member.signPub);
+    if (member !== undefined) this.#running?.runtime.presence(member.signPub, secure.stream);
   }
 
   async stop(): Promise<void> {
@@ -277,6 +292,7 @@ export class HostSync {
     for (const controller of this.#controllers) controller.stop();
     this.#controllers.clear();
     this.#linePaths.clear();
+    this.round.stop();
     await this.#running?.stop();
   }
 

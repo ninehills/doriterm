@@ -16,6 +16,9 @@ const order = (value: JsonObject | null, pins: ReadonlySet<string>): string[] =>
     ? []
     : tabsOf(value, pins).flatMap((each) => (each.space === "s1" ? [`${each.id}${each.pinned ? "*" : ""}`] : []));
 
+/** The document's own tab order, with no pins brought forward. */
+const raw = (value: JsonObject | null): string[] => order(value, pinsOf());
+
 /** Pins tab `id` as the app does: placed in the herdr-app document, named in the pins document. */
 function pin(
   layout: JsonObject,
@@ -109,6 +112,26 @@ describe("a move keeps pinned tabs in front (#1561)", () => {
   test("an unpinned tab moves only among the unpinned ones", () => {
     expect(order(moveTab(four, "u2", 0, pins), pins)).toEqual(["p1*", "p2*", "u2", "u1"]);
     expect(moveTab(four, "u1", 1, pins)).toBeNull();
+  });
+});
+
+describe("pinned tabs read first even when the document has them further on (#1916)", () => {
+  // Written by an older client, or by herdr-app after a tab was added past a pinned one.
+  const middle = doc(tab("a"), tab("b"), tab("c"));
+  test("a pinned tab reads in front, and the others keep their order", () => {
+    expect(order(middle, pinsOf("b"))).toEqual(["b*", "a", "c"]);
+  });
+  test("a move is placed in the order as read and writes the pinned tab in front", () => {
+    expect(raw(moveTab(middle, "c", 1, pinsOf("b")))).toEqual(["b", "c", "a"]);
+    expect(moveTab(middle, "b", 2, pinsOf("b"))).toBeNull();
+  });
+  test("close to the right of the pinned tab takes the tabs shown after it", () => {
+    expect(closeSet(middle, "b", "right", pinsOf("b"))).toEqual(["a", "c"]);
+  });
+  test("a tab pinned next lands after it, and a new tab never before it", () => {
+    expect(raw(placePinned(middle, "c", pinsOf("b")))).toEqual(["b", "c", "a"]);
+    const space = { id: "s1", folder: "/a" };
+    expect(raw(addTab(middle, space, tab("n"), "b", pinsOf("b")))).toEqual(["b", "n", "a", "c"]);
   });
 });
 

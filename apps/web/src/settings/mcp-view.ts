@@ -23,3 +23,15 @@ export function turnOffLine(count: number): string {
     ? t("1 session closes. Paired devices stay paired.")
     : t("{count} sessions close. Paired devices stay paired.", { count });
 }
+
+/**
+ * A browser that reaches a host as its own device lists that host's terminals over MCP here. The desktop app has its own
+ * MCP section (`desktopMcp`), and a browser that is a mesh member has no paired host of its own to ask.
+ */
+export function mcpSurface(place: {
+  readonly joinedBrowser: boolean;
+  readonly desktop: boolean;
+}): "desktop" | "browser" | null {
+  if (place.joinedBrowser) return null;
+  return place.desktop ? "desktop" : "browser";
+}

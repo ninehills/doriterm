@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { LIVE_LINES_MS, Reconciler } from "./reconciler.ts";
+import { LIVE_LINES_MS } from "./listed-lines.ts";
+import { Reconciler } from "./reconciler.ts";
 import { FakeClock } from "./testing/fake-clock.ts";
 import { FakeMachines, hcError } from "./testing/fake-machines.ts";
 import { hostIdFor } from "./testing/hc-mesh.ts";

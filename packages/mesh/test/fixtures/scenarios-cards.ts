@@ -105,6 +105,18 @@ export const cardScenarios: readonly Scenario[] = [
     expectRevoked: ["C"],
   },
   {
+    id: "A14",
+    title: "an admit whose card reuses another inviter's nonce refuses nothing: both admissions hold",
+    records: [
+      found("F", "A"),
+      admit("aB", "A", "B", ["F"]),
+      admitWithCard("aC", "A", card("C", "A", "C-key", "nShared"), ["aB"]),
+      admitWithCard("aX_byB", "B", card("X", "B", "X-key", "nShared"), ["aB"]),
+    ],
+    expectMembers: ["A", "B", "C", "X"],
+    expectRevoked: [],
+  },
+  {
     id: "A13",
     title:
       "partition heal past twelve: both sides of a partition admitted six, and all fourteen are members everywhere",

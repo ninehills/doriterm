@@ -69,7 +69,8 @@ export function MapStats({
         {t("of {machines} machines reachable", { machines })}
       </span>
       <span>
-        <b className="font-semibold text-foreground tabular-nums">{terminals}</b> {t("terminals")}
+        <b className="font-semibold text-foreground tabular-nums">{terminals}</b>{" "}
+        {terminals === 1 ? t("terminal") : t("terminals")}
       </span>
       <span className="inline-flex items-center gap-1">
         <Lock aria-hidden className="size-3" />

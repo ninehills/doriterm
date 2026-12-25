@@ -1,9 +1,11 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import electronBinary from "electron";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { release, tmpdir } from "node:os";
 import { join } from "node:path";
+import { windowMaterial } from "../src/config/window-material.ts";
+import type { DesktopPlatform } from "../src/shared/bridge.ts";
 import { scratchHcSession } from "./hc-session.ts";
 import { appArgs, launchOptions, packagedExecutable } from "./launch.ts";
 
@@ -51,6 +53,12 @@ test.afterAll(async () => {
 const running = (): ElectronApplication => {
   if (launched === undefined) throw new Error("the app did not launch");
   return launched;
+};
+
+/** The background the app recorded for its next launch (main.ts window-background.json), once it has written one. */
+const savedBackground = (): unknown => {
+  const file = join(scratch?.profile ?? "", "window-background.json");
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).background : undefined;
 };
 
 const windowCount = (): Promise<number> =>
@@ -176,6 +184,16 @@ test("the window paints the in-app theme's background, not only the system's", a
     getComputedStyle(document.documentElement).getPropertyValue("--background").trim().toLowerCase(),
   );
   expect(expected).toBe("#131518");
+  // The next launch paints the window in this colour before the page loads, material or not.
+  await expect.poll(savedBackground).toBe(expected);
+  // A window over a system material (macOS vibrancy, Windows 11 Mica) keeps a see-through background so the material
+  // shows through the sidebar (#3977); only a window without one takes the theme's colour as its own.
+  const { reduceTransparency, forcedColors } = await running().evaluate(({ nativeTheme }) => ({
+    reduceTransparency: nativeTheme.prefersReducedTransparency,
+    forcedColors: nativeTheme.inForcedColorsMode,
+  }));
+  const platform = process.platform as DesktopPlatform;
+  if (windowMaterial({ platform, release: release(), reduceTransparency, forcedColors }) !== undefined) return;
   await expect
     .poll(() =>
       running().evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getBackgroundColor().toLowerCase()),

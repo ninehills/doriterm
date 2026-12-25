@@ -3,6 +3,7 @@ import release from "../../desktop/package.json" with { type: "json" };
 import { generateToken, SUBPROTOCOL } from "./auth.ts";
 import { type Host, startHost } from "./host.ts";
 import { createHcSession, HELLO, type HcSession, rpcFrame } from "./testing/hc-session.ts";
+import { processTable } from "./testing/process-table.ts";
 import { openWsClient } from "./testing/ws-client.ts";
 
 const decoder = new TextDecoder();
@@ -11,12 +12,11 @@ let session: HcSession;
 let host: Host;
 const token = generateToken();
 
-/** Live `hc connect` processes for a session, read from full argv (pgrep -l prints only the name on Linux). */
-const hcConnectsOf = (name: string): string[] =>
-  Bun.spawnSync(["ps", "-axo", "pid=,args="], { stdout: "pipe" })
-    .stdout.toString()
-    .split("\n")
-    .filter((line) => line.includes(" connect ") && line.includes(name));
+/** Live `hc connect` processes for a session, read from full argv (from /proc on Linux: no `ps` needed). */
+const hcConnectsOf = async (name: string): Promise<string[]> =>
+  (await processTable()).rows
+    .map((row) => row.command)
+    .filter((command) => command.includes(" connect ") && command.includes(name));
 
 beforeAll(async () => {
   session = createHcSession("doriface-host-test");
@@ -84,11 +84,11 @@ describe("doriface-host against a real hc", () => {
       `byte-identical: hello reply ${helloViaHost.byteLength} B, terminal.list frame ${listViaHost.byteLength} B`,
     );
 
-    // This client's own child, and the one the host watches its core over (it removes Ended terminals). The one-shot
-    // child that writes the host's OS on its first pipe, and each git-facts tick's child (#440), are counted only until
-    // they exit, so wait for both first; the next tick waits on a timer, which cannot run before the count below.
+    // Three long-lived children: this client's pipe, the end sweeper watching the core, and the git-facts publisher
+    // reusing its own persistent connection across ticks (#3664). The one-shot child that writes host info exits once
+    // settled, so wait for both writers before counting.
     await Promise.all([host.hostInfoSettled(), host.gitFactsSettled()]);
-    expect(hcConnectsOf(session.name)).toHaveLength(2);
+    expect(await hcConnectsOf(session.name)).toHaveLength(3);
     client.socket.close();
   });
 
@@ -97,9 +97,9 @@ describe("doriface-host against a real hc", () => {
     client.socket.send(HELLO);
     await client.reader.line();
     // The previous test's child may still be exiting, so only require that one is alive.
-    expect(hcConnectsOf(session.name).length).toBeGreaterThan(0);
+    expect((await hcConnectsOf(session.name)).length).toBeGreaterThan(0);
     await host.stop();
-    expect(hcConnectsOf(session.name)).toEqual([]);
+    expect(await hcConnectsOf(session.name)).toEqual([]);
     await expect(client.reader.line()).rejects.toThrow("stream ended");
   });
 });

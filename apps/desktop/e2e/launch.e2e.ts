@@ -1,7 +1,12 @@
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { DorifaceBridge } from "../src/shared/bridge.ts";
+import { LAUNCH_TRACE_ENV, type LaunchTrace } from "../src/shared/launch-trace.ts";
+import { type DrivenApp, launchApp } from "./app-driver.ts";
+import { fileAppears } from "./file-appears.ts";
 import { scratchHcSession } from "./hc-session.ts";
-import { launchOptions } from "./launch.ts";
 
 declare global {
   interface Window {
@@ -10,20 +15,22 @@ declare global {
 }
 
 /** Playwright wants a string-only environment. */
-const launchEnv = (session: ReturnType<typeof scratchHcSession>): Record<string, string> =>
+const launchEnv = (session: ReturnType<typeof scratchHcSession>, trace: string): Record<string, string> =>
   Object.fromEntries(
-    Object.entries({ ...process.env, ...session.env }).filter(
+    Object.entries({ ...process.env, ...session.env, [LAUNCH_TRACE_ENV]: trace }).filter(
       (entry): entry is [string, string] => entry[1] !== undefined,
     ),
   );
 let hc: ReturnType<typeof scratchHcSession> | undefined;
-let launched: ElectronApplication | undefined;
+let launched: DrivenApp | undefined;
+let traceDir: string | undefined;
 
 test.beforeAll(async () => {
   // Made here, not at import, so --list and other specs' runs leave no scratch session behind.
   const session = scratchHcSession();
   hc = session;
-  launched = await electron.launch(await launchOptions([], { env: launchEnv(session) }));
+  traceDir = mkdtempSync(join(tmpdir(), "dd-launch-trace-"));
+  launched = await launchApp([], { env: launchEnv(session, join(traceDir, "trace.json")) });
 });
 
 test.afterAll(async () => {
@@ -31,10 +38,11 @@ test.afterAll(async () => {
     await launched?.close();
   } finally {
     await hc?.dispose();
+    if (traceDir !== undefined) rmSync(traceDir, { recursive: true, force: true });
   }
 });
 
-const running = (): ElectronApplication => {
+const running = (): DrivenApp => {
   if (launched === undefined) throw new Error("the app did not launch");
   return launched;
 };
@@ -51,12 +59,11 @@ test("the window opens locked down and reaches a local host", async () => {
   await page.waitForSelector("#root > *");
   expect(page.url()).toMatch(/^app:\/\/doriface\//);
 
-  // getLastWebPreferences is bound on every WebContents but missing from electron.d.ts.
-  const prefs = await app.evaluate(({ BrowserWindow }) => {
-    const contents = BrowserWindow.getAllWindows()[0]?.webContents;
-    const read: unknown = contents === undefined ? undefined : Reflect.get(contents, "getLastWebPreferences");
-    return typeof read === "function" ? Reflect.apply(read, contents, []) : null;
-  });
+  // The app's launch trace records the window's web preferences once its page loaded, so no driver needs the main process.
+  if (traceDir === undefined) throw new Error("the launch trace has no folder");
+  const traceFile = join(traceDir, "trace.json");
+  await fileAppears(traceFile, 30_000);
+  const prefs = (JSON.parse(readFileSync(traceFile, "utf8")) as LaunchTrace).webPreferences;
   console.log(`webPreferences ${JSON.stringify(prefs, null, 2)}`);
   expect(prefs).toMatchObject({
     contextIsolation: true,

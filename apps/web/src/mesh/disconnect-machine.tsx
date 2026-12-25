@@ -1,8 +1,6 @@
-import { Button, Dialog, Notice, Skeleton, t, useT } from "@doriface/ui";
+import { Button, Dialog, Notice, Skeleton, useT } from "@doriface/ui";
 import { useEffect, useState } from "react";
 import type { MeshRevoke, RevokeRef } from "../desktop/mesh-revoke.ts";
-
-export const disconnectLabel = (name: string): string => t("Disconnect {name}\u2026", { name });
 
 type Step =
   | { readonly kind: "previewing" }
@@ -126,7 +124,7 @@ export function DisconnectMachineButton({ name, member, revoke, onDone, size = "
         variant="ghost"
         size={size}
         className="text-destructive"
-        aria-label={disconnectLabel(name)}
+        aria-label={translate("Disconnect {name}…", { name })}
         onClick={() => setAsking(true)}
       >
         {translate("Disconnect…")}

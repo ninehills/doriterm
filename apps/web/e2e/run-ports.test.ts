@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { BAD_PORTS } from "./bad-ports.ts";
 import { bandOutside, ephemeralRange, IANA_DYNAMIC, parsePortRange } from "./ephemeral-range.ts";
 import { HOST_BLOCK } from "./port-block.ts";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -57,6 +58,34 @@ test("a second run that picks the block a live run holds is refused, naming that
     expect(pickAs("c", { band, claims })).toBe(first);
   } finally {
     releaseClaims(ownerFor("c"), claims);
+    rmSync(claims, { recursive: true, force: true });
+    [...NAMES, E2E_RUN_ID_ENV].forEach((name, index) => {
+      const value = saved[index];
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    });
+  }
+});
+
+// Chromium refuses to load a page from 10080, a Fetch standard bad port: a web server or host given it fails every
+// page.goto in its worker with net::ERR_UNSAFE_PORT (#3810). In this band every block but the one above 10080 holds it.
+test("no port of the run's blocks is one a browser refuses to load from", () => {
+  const saved = [...NAMES, E2E_RUN_ID_ENV].map((name) => process.env[name]);
+  const claims = mkdtempSync(join(tmpdir(), "run-ports-claims-"));
+  const need = HOST_BLOCK + 2;
+  const band = { first: 10080 - need + 1, last: 10080 + need };
+  try {
+    for (const run of ["r1", "r2", "r3", "r4", "r5"]) {
+      const host = pickAs(run, { band, claims });
+      const ports = [
+        ...Array.from({ length: HOST_BLOCK }, (_, slot) => host + slot),
+        ...["E2E_WEB_PORT", "E2E_LAYOUT_PORT"].map((name) => Number(process.env[name])),
+      ];
+      expect(ports.filter((port) => BAD_PORTS.includes(port))).toEqual([]);
+      expect(host).toBe(10081);
+      releaseClaims(ownerFor(run), claims);
+    }
+  } finally {
     rmSync(claims, { recursive: true, force: true });
     [...NAMES, E2E_RUN_ID_ENV].forEach((name, index) => {
       const value = saved[index];

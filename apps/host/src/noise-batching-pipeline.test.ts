@@ -51,7 +51,7 @@ async function runBulkPipeline(options: {
           }
         });
       }
-      return true;
+      return "sent";
     },
     release: () => undefined,
     answer: () => true,

@@ -19,7 +19,9 @@ export function hcTarget(platform: NodeJS.Platform, arch: string): HcTarget | un
   return undefined;
 }
 
-export type HcInstallPhase = "manifest" | "signature" | "download" | "verify" | "extract" | "check" | "install";
+/** The steps of an install, in order. `target` is the choice of a build: it fails where herdr-core has none (#4744). */
+export type HcInstallPhase =
+  "target" | "manifest" | "signature" | "download" | "verify" | "extract" | "check" | "install";
 
 export class HcInstallError extends Error {
   override readonly name = "HcInstallError";
@@ -81,10 +83,15 @@ export function hcReleasesUrl(env: Readonly<Record<string, string | undefined>>)
   return (given === undefined || given === "" ? DEFAULT_RELEASES_URL : given).replace(/\/+$/, "");
 }
 
-export async function fetchOk(url: string, phase: HcInstallPhase, what: string): Promise<Response> {
+export async function fetchOk(
+  url: string,
+  phase: HcInstallPhase,
+  what: string,
+  signal?: AbortSignal,
+): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(url, { redirect: "follow" });
+    response = await fetch(url, { redirect: "follow", signal: signal ?? null });
   } catch (error) {
     throw new HcInstallError(phase, `cannot reach ${what} (${url})`, { cause: error });
   }
@@ -99,6 +106,7 @@ export interface ReleaseQuery {
   readonly target: HcTarget;
   readonly trustedKeys: readonly string[] | undefined;
   readonly phase: (next: HcInstallPhase) => void;
+  readonly signal?: AbortSignal;
 }
 
 /**
@@ -113,11 +121,12 @@ export async function signedRelease({
   target,
   trustedKeys,
   phase,
-}: ReleaseQuery): Promise<HcRelease> {
+  signal,
+}: ReleaseQuery): Promise<HcRelease & { readonly generation: unknown }> {
   phase("manifest");
   const path = pinned === undefined || pinned === "" ? "latest.json" : `${pinned}/manifest.json`;
   const manifest = new Uint8Array(
-    await (await fetchOk(`${releases}/core/${path}`, "manifest", "the release server")).arrayBuffer(),
+    await (await fetchOk(`${releases}/core/${path}`, "manifest", "the release server", signal)).arrayBuffer(),
   );
 
   phase("signature");
@@ -126,19 +135,23 @@ export async function signedRelease({
     throw new HcInstallError("manifest", "the release manifest names no version");
   }
   const signatureUrl = `${releases}/core/${named}/manifest.json.sig`;
-  const signature = await (await fetchOk(signatureUrl, "signature", "the release server")).text();
+  const signature = await (await fetchOk(signatureUrl, "signature", "the release server", signal)).text();
   if (!verifyRelease(manifest, signature, trustedKeys ?? RELEASE_PUBLIC_KEYS)) {
     throw new HcInstallError(
       "signature",
       "the core manifest's signature is not one this host trusts; nothing was downloaded",
     );
   }
-  const release = parseHcManifest(new TextDecoder().decode(manifest), target);
+  const text = new TextDecoder().decode(manifest);
+  const release = parseHcManifest(text, target);
+  if (release.version !== named) {
+    throw new HcInstallError("manifest", "the signed release differs from the version requested");
+  }
   if (!meetsHcFloor(release.version)) {
     throw new HcInstallError(
       "manifest",
       `herdr-core ${release.version} is older than ${HC_VERSION_FLOOR}, which Doriterm needs`,
     );
   }
-  return release;
+  return { ...release, generation: field(JSON.parse(text), "generation") };
 }

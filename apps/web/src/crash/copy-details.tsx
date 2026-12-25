@@ -52,7 +52,7 @@ export function CopyDetails({ error, size = "md" }: CopyDetailsProps) {
         <summary className="cursor-pointer text-muted-foreground">{t("Details")}</summary>
         <pre
           ref={block}
-          className="mt-2 max-h-64 overflow-auto rounded-md bg-raised p-3 font-mono text-xs whitespace-pre-wrap select-text"
+          className="mt-2 max-h-64 overflow-auto rounded-md bg-raised p-3 font-mono text-xs whitespace-pre-wrap"
         >
           {details}
         </pre>

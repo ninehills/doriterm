@@ -14,6 +14,9 @@ function rig(disk: Readonly<Record<string, PathFacts>>, gesture = true, failure 
   const handler = openPathHandler({
     origin: ORIGIN,
     takeGesture: () => gesture,
+    platform: "darwin",
+    resolve: async (path) => (disk[path] ? path : null),
+    mimeType: async () => null,
     stat: async (path) => {
       stats.push(path);
       return disk[path] ?? null;

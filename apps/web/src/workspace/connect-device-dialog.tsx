@@ -9,13 +9,12 @@ import { qrModules } from "../pair/qr.ts";
 import { AgentInvite } from "../settings/agent-invite.tsx";
 import { JoinCommandBlock } from "./join-command-block.tsx";
 import { useJoinOffer, webInviteLink } from "./join-command.ts";
-import type { MachineEntry } from "./machines.ts";
-import { useMachines } from "./use-machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
+import { useMachines } from "../roster/use-machines.ts";
 import { useWidthTier } from "../layout/width-tier.ts";
+import type { ConnectDeviceTab } from "../roster/use-machines.ts";
 
 const NO_TERMINALS: readonly Terminal[] = [];
-
-export type ConnectDeviceTab = "phone" | "computer" | "agent";
 
 export interface ConnectDeviceDialogProps {
   readonly open: boolean;
@@ -77,8 +76,9 @@ function PhoneInvite({ connection, open }: { readonly connection: HcConnection; 
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <p className="text-prose text-foreground">{t("Scan it, or open this link on the phone or in the browser.")}</p>
         <code
+          data-selectable="all"
           aria-label={t("Invite link")}
-          className="block truncate rounded-md border border-border bg-surface px-2.5 py-2 font-mono text-sm select-all"
+          className="block truncate rounded-md border border-border bg-surface px-2.5 py-2 font-mono text-sm"
         >
           {link}
         </code>

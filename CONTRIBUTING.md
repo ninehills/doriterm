@@ -1,6 +1,8 @@
 # Contributing
 
 Changes land on `dev` through a pull request, and `dev` requires three checks: `Check`, `Relay e2e` and `Web e2e`.
+A pull request lands as a merge commit (`gh pr merge <n> --merge`); squash and rebase merges are off. A maintainer may
+force a merge with `gh pr merge <n> --merge --admin`.
 
 ## From zero
 
@@ -10,10 +12,10 @@ x86_64, and the `From zero` workflow runs these blocks exactly as written, in or
 take the herdr-core archive for your machine from the same release (`herdr-core-macos-aarch64.tar.gz` or
 `herdr-core-macos-x86_64.tar.gz`) and check it with `shasum -a 256`. You need `git`, `curl`, `tar` and `unzip` first.
 
-Install Bun 1.4.5:
+Install Bun 1.5.0:
 
 ```sh from-zero
-curl -fsSL https://bun.sh/install | bash -s bun-v1.4.5
+curl -fsSL https://bun.sh/install | bash -s bun-v1.5.0
 export PATH="$HOME/.bun/bin:$PATH"
 bun --version
 ```

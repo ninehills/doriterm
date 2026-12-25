@@ -19,7 +19,7 @@ export interface PaneActions extends PanelActions {
   readonly split: (axis: Axis, tab: string, pane: string) => void;
   readonly zoom: (tab: string, pane: string) => void;
   readonly close: (address: string) => void;
-  readonly end: (address: string, end: TerminalEnd) => void;
+  readonly end: (address: string, end: TerminalEnd, started: boolean) => void;
   readonly ended: (address: string, pid: number | null) => void;
 }
 
@@ -110,7 +110,7 @@ function PaneSlot(props: PaneSlotProps) {
         data-focused={focused}
         tabIndex={-1}
         onFocus={onFocus}
-        className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center rounded-lg border border-border bg-card p-4 text-center text-sm text-muted-foreground"
+        className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center rounded-workspace border border-border bg-card p-4 text-center text-sm text-muted-foreground"
       >
         <p className="max-w-measure">{t("Waiting for this terminal to start…")}</p>
       </section>

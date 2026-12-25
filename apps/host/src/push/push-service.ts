@@ -2,14 +2,12 @@ import {
   answerApproval,
   binaryReply,
   type ApprovalCore,
-  type ApprovalMark,
   type HcEvent,
   type HeldSubscription,
   MAX_NOTICE_LABEL,
   MAX_NOTICE_OPTIONS,
-  type NoticeContext,
-  noticeContextOf,
-  noticeMachineId,
+  coreOfMachine,
+  machineMuted,
   type NoticeKind,
   type NoticePrompt,
   type PromptReply,
@@ -18,19 +16,24 @@ import {
   type PushNotice,
   type PushPrefs,
   type PushSubscriptionKeys,
-  readApproval,
+  type RouteCores,
   type Terminal,
 } from "@doriface/protocol";
-import { hostname } from "node:os";
 import { deliverPush, type PushFetch, pushEndpointAllowed } from "./deliver.ts";
+import { readNotice, type Schedule } from "./notice-read.ts";
 import { type NoticeEntry, NoticeBook } from "./notices.ts";
 import { LOOPBACK_OWNER, type StoredSubscription, type SubscriptionStore } from "./subscriptions.ts";
 import { NoticeTrigger, type Trigger } from "./trigger.ts";
 import type { VapidKey } from "./web-push.ts";
 import type { UsageRecorder } from "../telemetry/usage-counts.ts";
 
-/** The host's own hc line, as the push service reads and answers terminals through it (the calls #192's banner uses). */
-export type PushCore = ApprovalCore;
+/**
+ * The host's own hc line, as the push service reads and answers terminals through it (the calls #192's banner uses),
+ * and the permanent core ids behind the machine names its events carry, which mutes are kept by (#2567).
+ */
+export interface PushCore extends ApprovalCore {
+  cores(): Promise<RouteCores>;
+}
 
 export interface PushServiceOptions {
   readonly hostId: string;
@@ -50,6 +53,8 @@ export interface PushServiceOptions {
   /** Runs after a subscription is stored; its reply waits for it, so `ok` means the host watches the agents. */
   readonly onSubscribe?: (() => Promise<void>) | undefined;
   readonly now?: (() => number) | undefined;
+  /** Runs `step` after `ms` unless the returned cancel is called first; real timers by default. */
+  readonly schedule?: Schedule | undefined;
   /** Counts each notice a push service took, and each one it refused or that could not be posted. */
   readonly notices?: Pick<UsageRecorder, "count"> | undefined;
   readonly log: (line: string) => void;
@@ -71,6 +76,8 @@ export class PushService {
   readonly #notices = new NoticeBook();
   readonly #focus = new Map<string, Map<symbol, string | null>>();
   #core: PushCore | undefined;
+  /** The attached core's ids as last read; read again when a notice names a machine they do not list. */
+  #cores: RouteCores | undefined;
 
   constructor(options: PushServiceOptions) {
     this.#options = options;
@@ -83,6 +90,8 @@ export class PushService {
   /** The line to this host's core; undefined while it is down, when an answer is stale. */
   attach(core: PushCore | undefined): void {
     this.#core = core;
+    this.#cores = undefined;
+    if (core !== undefined) void this.#readCores(core);
   }
 
   baseline(terminals: readonly Terminal[]): void {
@@ -213,7 +222,11 @@ export class PushService {
   }
 
   async #notify(hit: Trigger): Promise<void> {
-    const machine = noticeMachineId(hit.machine);
+    const known = this.#cores;
+    const cores =
+      known !== undefined && coreOfMachine(hit.machine, known) !== undefined
+        ? known
+        : await this.#readCores(this.#core);
     const paired = this.#options.paired();
     const recipients = this.#options.subscriptions
       .list()
@@ -221,42 +234,32 @@ export class PushService {
         (entry) =>
           (entry.owner === LOOPBACK_OWNER || paired.has(entry.owner)) &&
           entry.prefs.events[hit.kind] &&
-          !entry.prefs.muted.includes(machine) &&
+          !(cores !== undefined && machineMuted(entry.prefs.muted, hit.machine, cores)) &&
           !this.#focused(entry.owner, hit.terminal) &&
           pushEndpointAllowed(entry.endpoint, this.#options.extraOrigins, this.#options.allowedServices),
       );
     if (recipients.length === 0) return;
-    // A permission or a question (an `input` notice) is marked as it stands now, so its answer is checked against it.
-    const mark = hit.kind === "permission" || hit.kind === "input" ? await this.#mark(hit.terminal) : undefined;
-    const context = await this.#context(hit, mark);
+    const { mark, context } = await readNotice(this.#core, hit, this.#options);
     const id = this.#notices.add({ terminal: hit.terminal, kind: hit.kind, at: this.#now(), mark, context });
     await Promise.all(recipients.map((entry) => this.#send(entry, this.#notice(id, hit.kind))));
   }
 
-  async #mark(terminal: string): Promise<ApprovalMark | undefined> {
-    const core = this.#core;
-    if (core === undefined) return undefined;
-    try {
-      return await readApproval(core, terminal);
-    } catch (error) {
-      this.#options.log(`push: could not read the prompt of ${terminal}: ${String(error)}`);
-      return undefined;
-    }
-  }
-
   /**
-   * What the notice is about, for a device that asks over the push stream (#1908): read when the notice is made, so it
-   * names the prompt the notice was for. A terminal the core cannot read is named by its machine alone.
+   * Reads the attached core's ids again (a notice named a machine they did not list); on a failed read, those last read
+   * stand, and before any read none do, so nothing is muted.
    */
-  async #context(hit: Trigger, mark: ApprovalMark | undefined): Promise<NoticeContext> {
-    const machine = hit.machine ?? this.#options.machineName ?? hostname().split(".")[0] ?? "";
-    const core = this.#core;
-    if (core === undefined) return { machine };
+  async #readCores(core: PushCore | undefined): Promise<RouteCores | undefined> {
+    const known = this.#cores;
+    if (core === undefined) return known;
     try {
-      return noticeContextOf(await core.terminal(hit.terminal), machine, mark?.prompt);
+      const read = await core.cores();
+      if (this.#core === core) this.#cores = read;
+      return read;
     } catch (error) {
-      this.#options.log(`push: could not read ${hit.terminal} to name it in a notice: ${String(error)}`);
-      return { machine };
+      this.#options.log(
+        `push: cannot read the core's machine ids; this notice is checked against the last ones read: ${String(error)}`,
+      );
+      return known;
     }
   }
 

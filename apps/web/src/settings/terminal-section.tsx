@@ -2,6 +2,7 @@ import {
   Badge,
   Button,
   IconButton,
+  Input,
   Notice,
   SegmentedControl,
   SettingRow,
@@ -12,15 +13,22 @@ import {
   type TerminalLine,
 } from "@doriface/ui";
 import { RotateCcw } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { EMPTY_CONFIG, effective, isDefault, withValues, withoutKey, type TerminalConfig } from "../ghostty/config.ts";
 import { terminalConfigStore, useTerminalConfig, useTerminalConfigError } from "../ghostty/config-store.ts";
 import { KEYS } from "../ghostty/keys.ts";
 import { GROUP_LABEL, type Group, type KeyDef } from "../ghostty/schema.ts";
 import { asSentence } from "../storage/sentence.ts";
+import {
+  HISTORY_LINES,
+  lineLoadingLimitStore,
+  parseLineLoadingLimit,
+  useLineLoadingLimit,
+} from "../terminal/line-loading-limit.ts";
 import type { DisplayMode } from "../terminal/prediction-display.ts";
 import { predictionModeStore, usePredictionMode } from "../terminal/prediction-mode.ts";
-import { SettingsCard, SettingsToolbar, Subgroup, sectionStackClass } from "./settings-layout.tsx";
+import { sectionStackClass } from "./row-classes.ts";
+import { SettingsCard, SettingsToolbar, Subgroup } from "./settings-layout.tsx";
 import { KeyControl } from "./terminal-control.tsx";
 import { ImportExport } from "./terminal-import.tsx";
 
@@ -170,14 +178,100 @@ function KeyRow({
   );
 }
 
+const LINE_LOADING_SEARCH_WORDS = ["line loading limit", "lineloading-limit", "history", "行加载", "回滚", "历史行"];
+
+function matchesLineLoadingLimit(query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return true;
+  const title = "Line loading limit";
+  const detail = "Maximum scrollback lines loaded at once per batch when opening a terminal.";
+  return (
+    title.toLowerCase().includes(needle) ||
+    t(title).toLowerCase().includes(needle) ||
+    detail.toLowerCase().includes(needle) ||
+    t(detail).toLowerCase().includes(needle) ||
+    LINE_LOADING_SEARCH_WORDS.some((word) => word.includes(needle))
+  );
+}
+
+function LineLoadingLimitRow() {
+  const tr = useT();
+  const stored = useLineLoadingLimit();
+  const value = String(stored ?? HISTORY_LINES);
+  const [draft, setDraft] = useState(value);
+  const [invalid, setInvalid] = useState<string | null>(null);
+  useEffect(() => {
+    setDraft(value);
+    setInvalid(null);
+  }, [value]);
+  const commit = (): void => {
+    if (draft === value) {
+      setInvalid(null);
+      return;
+    }
+    const parsed = parseLineLoadingLimit(draft);
+    if (!parsed.ok) {
+      setInvalid(parsed.reason);
+      return;
+    }
+    setInvalid(null);
+    lineLoadingLimitStore.set(parsed.value);
+  };
+  return (
+    <SettingRow
+      id="terminal-lineloading-limit"
+      className="items-start"
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          {tr("Line loading limit")}
+          <Badge>{tr("New terminals")}</Badge>
+          <IconButton
+            label={tr("Reset line loading limit")}
+            icon={<RotateCcw />}
+            className={cn("ml-auto", stored === null && "invisible")}
+            onClick={() => lineLoadingLimitStore.reset()}
+          />
+        </span>
+      }
+      description={
+        <>
+          {tr("Maximum scrollback lines loaded at once per batch when opening a terminal.")}
+          {invalid === null ? null : <span className="block text-destructive">{invalid}</span>}
+        </>
+      }
+      control={
+        <span className="relative flex w-full items-center sm:w-56">
+          <Input
+            aria-label={tr("Line loading limit")}
+            mono
+            spellCheck={false}
+            autoComplete="off"
+            invalid={invalid !== null}
+            value={draft}
+            onValueChange={setDraft}
+            onBlur={commit}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              commit();
+            }}
+          />
+        </span>
+      }
+    />
+  );
+}
+
 /** Live preview, predictive typing behavior, and every Ghostty key the renderer knows, grouped and searchable. */
 export function TerminalSection() {
   const tr = useT();
   const config = useTerminalConfig();
   const storageError = useTerminalConfigError();
+  const lineLoadingLimit = useLineLoadingLimit();
   const [query, setQuery] = useState("");
   const shown = KEYS.filter((def) => matches(def, query));
   const showPredict = matchesPredict(query);
+  const showLineLoading = matchesLineLoadingLimit(query);
   return (
     <div className={sectionStackClass}>
       {storageError === null ? null : (
@@ -205,8 +299,11 @@ export function TerminalSection() {
           <Button
             size="sm"
             variant="ghost"
-            disabled={config.size === 0 || storageError !== null}
-            onClick={() => void terminalConfigStore.update(() => EMPTY_CONFIG)}
+            disabled={(config.size === 0 && lineLoadingLimit === null) || storageError !== null}
+            onClick={() => {
+              void terminalConfigStore.update(() => EMPTY_CONFIG);
+              lineLoadingLimitStore.reset();
+            }}
           >
             {tr("Reset all")}
           </Button>
@@ -214,16 +311,21 @@ export function TerminalSection() {
       />
       {GROUPS.map((group) => {
         const defs = shown.filter((def) => def.group === group);
-        if (defs.length === 0) return null;
+        const includeLineLoading = group === "behavior" && showLineLoading;
+        if (defs.length === 0 && !includeLineLoading) return null;
         return (
           <Subgroup key={group} id={`terminal-group-${group}`} title={tr(GROUP_LABEL[group])}>
             {defs.map((def) => (
-              <KeyRow key={def.key} def={def} config={config} readOnly={storageError !== null} />
+              <Fragment key={def.key}>
+                <KeyRow def={def} config={config} readOnly={storageError !== null} />
+                {includeLineLoading && def.key === "scrollback-limit" ? <LineLoadingLimitRow /> : null}
+              </Fragment>
             ))}
+            {includeLineLoading && !defs.some((def) => def.key === "scrollback-limit") ? <LineLoadingLimitRow /> : null}
           </Subgroup>
         );
       })}
-      {shown.length === 0 && !showPredict ? (
+      {shown.length === 0 && !showPredict && !showLineLoading ? (
         <p className="text-prose text-muted-foreground">{tr("No setting matches “{query}”.", { query })}</p>
       ) : null}
     </div>

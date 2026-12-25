@@ -65,7 +65,7 @@ writeFileSync(
   JSON.stringify({ id: crypto.randomUUID().replace(/-/g, ""), name: "studio" }),
 );
 stage("session");
-const env = { ...hc.env, ...shellEnv(stateDir) };
+const env = { ...hc.env, DORIFACE_HC_AUTO_UPDATE: "0", ...shellEnv(stateDir) };
 let host: Awaited<ReturnType<typeof startHost>> | undefined;
 let stopMachine: (() => Promise<void>) | undefined;
 /** A second machine that joins this host's mesh (#668): its own core and host, on the same fake relay. */
@@ -86,7 +86,7 @@ async function joinWith(link: string): Promise<string> {
     token: `fake-relay-joiner-${crypto.randomUUID()}`,
     hc: session.hc,
     session: session.name,
-    env: { ...session.env, ...shellEnv(dir) },
+    env: { ...session.env, DORIFACE_HC_AUTO_UPDATE: "0", ...shellEnv(dir) },
     stateDir: dir,
     relay: { url: relay.url },
     log: () => {},
@@ -206,6 +206,11 @@ try {
         webOrigin,
       );
       say({ link: artifact.url, code: offer.code });
+    } else if (line.startsWith("rename-self ")) {
+      // As `doriface-host mesh rename` does: this host's own member takes a mesh name its hc core does not have (#1902).
+      const name = line.slice("rename-self ".length);
+      await requestControl(stateDir, { op: "mesh-rename", member: loadHostIdentity(stateDir).hostId, name });
+      say({ renamed: name });
     } else if (line === "members") {
       const status = await requestControl(stateDir, { op: "mesh-status" });
       // A host in no mesh answers null: since #1635 a first join that is refused or never completed leaves no mesh at all.

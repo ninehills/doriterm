@@ -89,6 +89,24 @@ test("yank stops every offer of a version, re-signs the manifest for the one bef
   expect(JSON.parse(await runOperation(ctx(bucket), { op: "head" }))).toMatchObject({ version: "0.1.17" });
 });
 
+test("resign signs the manifest for what the channel offers again, stamped with when, and moves nothing", async () => {
+  const bucket = await twoReleases();
+  const pointer = await runOperation(ctx(bucket), { op: "head" });
+  const later = { ...ctx(bucket), now: "2026-11-19T04:00:00Z" };
+  expect(await runOperation(later, { op: "resign" })).toBe(
+    "stable manifest for 0.1.17 signed again at 2026-11-19T04:00:00Z",
+  );
+  expect(await signedManifest(bucket)).toMatchObject({
+    version: "0.1.17",
+    rollout: 100,
+    issued: Date.parse(later.now) / 1000,
+  });
+  expect(await runOperation(ctx(bucket), { op: "head" })).toBe(pointer);
+  expect(await runOperation({ ...ctx(new MemoryBucket()), channel: "beta" }, { op: "resign" })).toBe(
+    "the beta channel has no pointer yet; nothing to sign",
+  );
+});
+
 test("a key the shipped builds do not trust re-signs nothing and moves nothing", async () => {
   const bucket = await twoReleases();
   const before = new Map(bucket.objects);

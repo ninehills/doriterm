@@ -444,18 +444,18 @@ describe("host multipath hot-switch and failover against real hc", () => {
       nextInput?.();
       nextInput = undefined;
     };
+    const readNext = async (): Promise<IteratorResult<Uint8Array>> => {
+      if (queue.length === 0) {
+        await new Promise<void>((resolve) => {
+          nextInput = resolve;
+        });
+        return readNext();
+      }
+      const item = queue.shift() ?? null;
+      return item === null ? { done: true, value: undefined } : { done: false, value: item };
+    };
     const input: AsyncIterable<Uint8Array> = {
       [Symbol.asyncIterator]() {
-        const readNext = async (): Promise<IteratorResult<Uint8Array>> => {
-          if (queue.length === 0) {
-            await new Promise<void>((resolve) => {
-              nextInput = resolve;
-            });
-            return readNext();
-          }
-          const item = queue.shift() ?? null;
-          return item === null ? { done: true, value: undefined } : { done: false, value: item };
-        };
         return { next: readNext };
       },
     };

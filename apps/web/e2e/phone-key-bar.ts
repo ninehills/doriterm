@@ -279,6 +279,28 @@ export async function seedKeyBar(page: Page, keys: readonly string[]): Promise<v
   );
 }
 
+/** The bar's keys as this device has them stored, once their write has committed; empty before the first save. */
+export async function storedKeyBar(page: Page): Promise<readonly string[]> {
+  return page.evaluate(
+    () =>
+      new Promise<string[]>((resolve, reject) => {
+        const open = indexedDB.open("doriface", 1);
+        open.addEventListener("upgradeneeded", () => open.result.createObjectStore("device"));
+        open.addEventListener("error", () => reject(open.error ?? new Error("cannot open IndexedDB")));
+        open.addEventListener("success", () => {
+          const read = open.result.transaction("device").objectStore("device").get("key-bar");
+          read.addEventListener("error", () => reject(read.error ?? new Error("get failed")));
+          read.addEventListener("success", () => {
+            open.result.close();
+            const stored: unknown = read.result;
+            const keys = typeof stored === "object" && stored !== null ? Reflect.get(stored, "keys") : undefined;
+            resolve(Array.isArray(keys) ? keys.filter((id): id is string => typeof id === "string") : []);
+          });
+        });
+      }),
+  );
+}
+
 export const keysBar = (page: Page) => page.getByRole("toolbar", { name: "Terminal keys" });
 export const key = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 

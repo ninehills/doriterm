@@ -1,3 +1,4 @@
+import { useLines } from "../roster/line-wait.ts";
 import type { HcConnection } from "@doriface/client";
 import { Button, EmptyState, ScrollArea, useT } from "@doriface/ui";
 import { ChevronLeft, SquareTerminal } from "lucide-react";
@@ -7,7 +8,7 @@ import { useShown } from "./use-shown.ts";
 import type { PhoneSection } from "./phone-route.ts";
 import { spaceSummary, spaceTabRows } from "./phone-space-rows.ts";
 import { TabMap } from "./phone-tab-map.tsx";
-import { keepPanes, shapePanes, type TabShape } from "./tab-shape.ts";
+import { keepPanes, shapeKey, shapePanes, type TabShape } from "./tab-shape.ts";
 import { usePaneTails } from "./use-pane-tails.ts";
 import { QuietBusy } from "../terminal/quiet-busy.tsx";
 import { TerminalsLoadError } from "./terminals-load-error.tsx";
@@ -16,7 +17,8 @@ import { useSpaceClosing } from "./space-close-context.ts";
 import { PushedScreen } from "./pushed-screen.tsx";
 import { useNow } from "./use-now.ts";
 import { useKeptScroll } from "./kept-scroll.ts";
-import { NotNowLine, notNowText } from "./not-now-line.tsx";
+import { notNowText } from "./connection-notices.ts";
+import { NotNowLine } from "./not-now-line.tsx";
 
 export interface PhoneSpaceProps {
   /** The connection the panes' last lines are read on. */
@@ -49,7 +51,7 @@ function liveMaps(space: ListedSpace, live: ReadonlyMap<string, Session>): reado
         : {
             kind: "split",
             axis: "row",
-            parts: panes.map((address) => ({ share: 1, shape: { kind: "pane", address } })),
+            parts: panes.map((address) => ({ key: address, share: 1, shape: { kind: "pane", address } })),
           });
     const shape = laid === null ? null : keepPanes(laid, (address) => live.has(address));
     return shape === null ? [] : [{ at, shape }];
@@ -83,9 +85,11 @@ export function PhoneSpace(props: PhoneSpaceProps) {
     connection,
     maps.flatMap(({ shape }) => shapePanes(shape).flatMap((address) => live.get(address) ?? [])),
   );
-  // A space whose layout takes no edits (its machine is offline) can take no new tab and no close: both wait, disabled,
-  // with why, and come back by themselves (#2455).
-  const waiting = closing.refusal(space.id);
+  // A space whose layout takes no edits can take no new tab and no close: both wait, with why, and come back by
+  // themselves (#2455). While the line is down New tab says the line's reason, and nothing is written of a short drop.
+  const refused = closing.refusal(space.id);
+  const line = useLines().of(space.machine ?? null);
+  const waiting = line === null ? refused : line.looksOff ? line.why : null;
   // Back from a terminal opened here mounts this screen anew: its tabs come back where they were (#1553).
   const tabsViewport = useKeptScroll(`space:${space.id}`, maps.length > 0);
   return (
@@ -105,10 +109,10 @@ export function PhoneSpace(props: PhoneSpaceProps) {
           }
           actions={
             <>
-              <Button variant="primary" disabled={waiting !== null} onClick={onNew}>
+              <Button variant="primary" disabled={line === null && refused !== null} waiting={line} onClick={onNew}>
                 {t("New tab here")}
               </Button>
-              <Button disabled={waiting !== null} onClick={() => closing.ask(space.id)}>
+              <Button disabled={refused !== null} onClick={() => closing.ask(space.id)}>
                 {t("Close space")}
               </Button>
             </>
@@ -120,7 +124,7 @@ export function PhoneSpace(props: PhoneSpaceProps) {
             <section aria-label={t("Tabs")} className="flex flex-col gap-3 px-4 pt-3 pb-3">
               {maps.map(({ at, shape }) => (
                 <TabMap
-                  key={at}
+                  key={space.tabKeys?.[at] || shapeKey(shape)}
                   name={space.tabNames[at] ?? ""}
                   shape={shape}
                   pinned={space.tabPins[at] === true}
@@ -144,27 +148,31 @@ export function PhoneSpace(props: PhoneSpaceProps) {
 }
 
 /**
- * A space the address names before the spaces are read (a cold open of `?s=`): its screen, saying what it waits for, or,
- * when the terminals could not be listed, why, with Try again (as the list says it).
+ * A space or a terminal the address names before the terminals are read (a cold open of `?s=` or `?t=`, #2532): its
+ * screen, saying what it waits for, or, when the terminals could not be listed, why, with Try again (as the list says it).
  */
 export function PhoneSpaceLoading(props: {
   readonly error: string | null;
   readonly onRetry: () => void;
   readonly from: PhoneSection;
   readonly onBack: () => void;
+  readonly terminal?: boolean;
 }) {
   const t = useT();
+  const [title, label, text] =
+    props.terminal === true
+      ? [t("Terminal"), t("Opening the terminal"), t("Opening the terminal…")]
+      : [t("Space"), t("Loading the space"), t("Loading the space…")];
   return (
-    <SpaceFrame
-      arrive={false}
-      from={props.from}
-      onBack={props.onBack}
-      title={<h1 className="sr-only">{t("Space")}</h1>}
-    >
+    <SpaceFrame arrive={false} from={props.from} onBack={props.onBack} title={<h1 className="sr-only">{title}</h1>}>
       {props.error === null ? (
-        <QuietBusy label={t("Loading the space")} text={t("Loading the space…")} className="h-full" />
+        <QuietBusy label={label} text={text} className="h-full" />
       ) : (
-        <TerminalsLoadError cause={props.error} onRetry={props.onRetry} />
+        <TerminalsLoadError
+          cause={props.error}
+          onRetry={props.onRetry}
+          title={props.terminal === true ? t("Could not open the terminal") : t("Could not load the space")}
+        />
       )}
     </SpaceFrame>
   );

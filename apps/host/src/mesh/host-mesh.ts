@@ -15,6 +15,7 @@ import type { LiveSessions } from "../e2ee/sessions.ts";
 import type { PairingSlots } from "../pairing-slots.ts";
 import type { MeshStore, OwnCard } from "../state/mesh.ts";
 import type { PendingPairing } from "../state/pairing.ts";
+import { DEFAULT_SCOPES, type Scope } from "../state/scopes.ts";
 import { type HcCore, type HcCoreOptions, hcCoreReader } from "./hc-core.ts";
 import { NOT_ASKED, type Readiness } from "./format-readiness.ts";
 import { serveJoin } from "./invite.ts";
@@ -25,7 +26,7 @@ import { PendingJoins } from "./pending-joins.ts";
 import { DeviceStore } from "../state/devices.ts";
 import { byDeadline, JoinRefused, ROSTER_EXPECTS } from "@doriface/mesh/join";
 import { serveRoster, type RosterDeps } from "./roster.ts";
-import { removedKey } from "./roster-removal.ts";
+import { REMOVED_READING, removedKey } from "./roster-removal.ts";
 import { sweepRoster } from "./roster-admits.ts";
 import { finishJoin, JoinResumes } from "./join-resumes.ts";
 import { LocalOnlyError } from "./local-only.ts";
@@ -92,6 +93,8 @@ export class HostMesh {
   readonly resumes = new JoinResumes();
   readonly #options: HostMeshOptions;
   readonly #core: () => Promise<HcCore>;
+  /** Removed keys reading their removal now: each holds one roster session at a time (#1493). */
+  readonly #removedReads = new Set<string>();
   #offerExpiresAt: number;
 
   constructor(options: HostMeshOptions) {
@@ -100,6 +103,11 @@ export class HostMesh {
     this.pending.onAdmitted(() => this.sweepRoster());
     const offer = new PairingStore(options.stateDir).read();
     this.#offerExpiresAt = offer?.mesh === true ? offer.expiresAt : 0;
+  }
+
+  /** Whether a removed member's key already holds its one roster session; the handshake refuses another. */
+  removedRosterHeld(key: string): boolean {
+    return this.#removedReads.has(key);
   }
 
   resumeKey(key: string): boolean {
@@ -122,9 +130,14 @@ export class HostMesh {
         });
       return;
     }
-    // A removed member's session is never live: it reads its removal and is closed by serveRoster (design 10.3).
-    const removed = removedKey(this.#options.mesh.authorizeIndex(), key);
-    if (!removed && !this.#options.sessions.add(secure)) return;
+    // A removed member's session is never live: it reads its removal and is closed by serveRoster (design 10.3). The
+    // plan's session limit does not count it, so each removed key holds one at a time, freed when it closes (#1493).
+    if (removedKey(this.#options.mesh.authorizeIndex(), key)) {
+      // Two handshakes can pass the gate in acceptE2ee before either session arrives here: the later one is closed.
+      if (this.#removedReads.has(key)) return secure.close(CloseCode.RateLimited, REMOVED_READING);
+      this.#removedReads.add(key);
+      secure.onClose(() => this.#removedReads.delete(key));
+    } else if (!this.#options.sessions.add(secure)) return;
     void serveRoster(new MeshLines(secure, ROSTER_EXPECTS), secure.remoteStatic, this.#rosterDeps()).catch(
       (error: unknown) =>
         this.#options.log(`mesh: roster refused: ${error instanceof Error ? error.message : String(error)}`),
@@ -162,15 +175,21 @@ export class HostMesh {
 
   /**
    * Opens a mesh offer (replacing any pending offer, whose pending joins expire with it); with `auto`, its joins are
-   * admitted without asking.
+   * admitted without asking. `check` throws when the offer pending by then must stay.
    */
-  async pair(auto: boolean): Promise<PendingPairing> {
+  async pair(auto: boolean, ttlMs?: number, scope?: string, check?: () => void): Promise<PendingPairing> {
+    if (ttlMs !== undefined && (!Number.isSafeInteger(ttlMs) || ttlMs < 1 || ttlMs > PAIRING_TTL_MS))
+      throw new Error(`mesh invite ttl must be between 1 and ${PAIRING_TTL_MS} milliseconds`);
+    if (scope !== undefined && (scope.length === 0 || scope.length > 128))
+      throw new Error("mesh invite scope must be 1 to 128 characters");
     this.#refuseLocalOnly();
     const unreadable = this.#options.mesh.unreadable();
     if (unreadable !== undefined) throw new JoinRefused(unreadable);
-    this.pending.expireAll();
-    this.resumes.clear();
-    const offer = await this.#options.slots.open(true);
+    const offer = await this.#options.slots.open(true, false, ttlMs, scope, () => {
+      check?.();
+      this.pending.expireAll();
+      this.resumes.clear();
+    });
     this.#offerExpiresAt = offer.expiresAt;
     this.pending.setAuto(auto ? offer.expiresAt : 0);
     return offer;
@@ -178,15 +197,23 @@ export class HostMesh {
 
   /**
    * Opens a device offer, which replaces any mesh offer: that offer's pending joins expire with it. An agent offer's
-   * device waits for an owner's approval before it is stored (#2939).
+   * device waits for an owner's approval before it is stored (#2939), and opens MCP only. `mcp` says what a device paired for
+   * MCP may do; an agent offer without it gives the default.
    */
-  pairDevice(agent = false): Promise<PendingPairing> {
+  pairDevice(agent = false, ttlMs?: number, mcp?: readonly Scope[]): Promise<PendingPairing> {
     this.#refuseLocalOnly();
     this.pending.expireAll();
     // The device offer replaces the mesh offer, and an --auto window ends with the offer it was opened for (#2993).
     this.pending.setAuto(0);
     this.resumes.clear();
-    return this.#options.slots.open(false, agent);
+    return this.#options.slots.open(
+      false,
+      agent,
+      ttlMs,
+      undefined,
+      undefined,
+      mcp ?? (agent ? DEFAULT_SCOPES : undefined),
+    );
   }
 
   /** A `mesh join` withdrew this host's mesh offer: its pending joins expire with it and its relay slot is released. */

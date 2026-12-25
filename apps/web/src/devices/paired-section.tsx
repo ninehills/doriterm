@@ -71,10 +71,14 @@ export function PairedSection({
         shown={shown}
         open={open}
         onClose={() => setOpen(false)}
-        onRevoke={(device) => {
-          setOpen(false);
-          paired.ask(device);
-        }}
+        onRevoke={
+          paired.canRevoke
+            ? (device) => {
+                setOpen(false);
+                paired.ask(device);
+              }
+            : null
+        }
       />
       {note === null ? null : (
         <p role="status" className="px-4 text-sm text-muted-foreground">
@@ -95,7 +99,8 @@ export function DeviceDialog({
   readonly shown: Shown | null;
   readonly open: boolean;
   readonly onClose: () => void;
-  readonly onRevoke: (device: DesktopPairedDevice) => void;
+  /** Null where this client cannot revoke (a client with no desktop shell, #2002): the dialog shows the facts only. */
+  readonly onRevoke: ((device: DesktopPairedDevice) => void) | null;
 }) {
   const t = useT();
   const facts = shown === null ? [] : [shown.row.subline, shown.row.detail, t(DEVICE_STATE_LABEL[shown.row.state])];
@@ -110,15 +115,17 @@ export function DeviceDialog({
       }}
       actions={
         <>
-          <Button
-            variant="ghost"
-            disabled={shown?.device === null}
-            onClick={() => {
-              if (shown?.device) onRevoke(shown.device);
-            }}
-          >
-            {t("Revoke…")}
-          </Button>
+          {onRevoke === null ? null : (
+            <Button
+              variant="ghost"
+              disabled={shown?.device === null}
+              onClick={() => {
+                if (shown?.device) onRevoke(shown.device);
+              }}
+            >
+              {t("Revoke…")}
+            </Button>
+          )}
           <Button variant="primary" onClick={onClose}>
             {t("Done")}
           </Button>

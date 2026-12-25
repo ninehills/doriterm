@@ -1,6 +1,7 @@
 import { Button, Dialog, useT } from "@doriface/ui";
 import type { DesktopPairAnswer, PairOfferRequest } from "../desktop/pair-bridge.ts";
-import { AgentInvite, usePairOffer } from "./agent-invite.tsx";
+import { AgentInvite } from "./agent-invite.tsx";
+import { usePairOffer } from "./use-pair-offer.ts";
 
 export interface McpConnectDialogProps {
   readonly open: boolean;
@@ -11,12 +12,12 @@ export interface McpConnectDialogProps {
 
 /**
  * Connects an MCP client to this computer in the two steps a person takes: pair the assistant's computer with the
- * host's own pairing offer, then paste the config that names this host. Nothing here is MCP-specific on the host: the
- * client is one more paired device.
+ * host's own pairing offer, then paste the config that names this host. The host pairs
+ * the client for MCP only, to list and read terminals.
  */
 export function McpConnectDialog({ open, onClose, pair }: McpConnectDialogProps) {
   const tr = useT();
-  const offer = usePairOffer(pair, open);
+  const offer = usePairOffer(pair, open, "open-agent");
   const { view, again } = offer;
   const close = (): void => {
     onClose(view.kind === "paired");
@@ -34,7 +35,7 @@ export function McpConnectDialog({ open, onClose, pair }: McpConnectDialogProps)
         view.kind === "paired"
           ? undefined
           : tr(
-              "It pairs like a phone and gets what a paired device gets on this computer: it can read and type into your terminals, run commands and write files.",
+              "It can list and read this computer's terminals. To let it do more, run doriface-host pair --mcp act in a terminal here instead, and give it the link that prints.",
             )
       }
       className="w-[min(30rem,calc(100%-2rem))]"

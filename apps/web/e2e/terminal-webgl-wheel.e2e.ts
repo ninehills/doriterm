@@ -41,7 +41,16 @@ test("a wheel into shell history reveals the correct DOM rows from a live GPU fr
   const terminal = await openNewTerminal(page);
   await terminal.getByRole("textbox").focus();
   await page.keyboard.type("seq 1 500\r");
-  await expect(terminal).toContainText(/\b500\b/);
+  // A WebGL frame that drew the output: the rows' text trails the frame (#2810), and the command's echo alone already
+  // holds "500", so text in the page says nothing of whether the history the wheel scrolls into exists yet.
+  await expect
+    .poll(() =>
+      terminal.evaluate((element) => {
+        const screens = Reflect.get(window, "__dorifaceTerminalScreens") as Record<string, () => string> | undefined;
+        return screens?.[element.getAttribute("data-terminal") ?? ""]?.() ?? "";
+      }),
+    )
+    .toMatch(/^500\s*$/m);
   await expect(terminal.locator(".term-gpu-canvas")).toBeVisible();
   await terminal.hover();
 

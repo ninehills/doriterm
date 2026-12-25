@@ -6,11 +6,11 @@ import { useTerminalConfig } from "../ghostty/config-store.ts";
 import { single } from "../ghostty/config.ts";
 import { terminalInput } from "./focus-targets.ts";
 import { borrowed, endedWith, type LayoutTab } from "./layout-model.ts";
-import { asksBeforeClosing } from "./model.ts";
+import { asksBeforeClosing, terminalTitle } from "./model.ts";
 import { titleAndProgram, useShown } from "./use-shown.ts";
 import { routedPendingEnds } from "./pending-ends.ts";
 import { recordedEnd } from "./resume-ends.ts";
-import { sessionCalls } from "./session-actions.ts";
+import { endedAnyway, endFailureNotice, sessionCalls } from "./session-actions.ts";
 
 export interface CloseTabDialogProps {
   readonly connection: HcConnection;
@@ -31,28 +31,6 @@ export interface CloseTabDialogProps {
 
 const countedTabs = (count: number): string => (count === 1 ? t("1 tab") : t("{count} tabs", { count }));
 const countedTerminals = (count: number): string => (count === 1 ? t("1 terminal") : t("{count} terminals", { count }));
-
-/**
- * Why the Ends that failed did not, and where the sessions they kept are shown again: the tab is gone as they fail, so
- * they run with no tab to show them until they are adopted again, a few seconds after End takes its mark off them
- * (#1278, #2122).
- */
-function endsFailed(failed: number, cause: unknown): { readonly title: string; readonly description: string } {
-  const why = (cause instanceof Error ? cause.message : String(cause)).replace(/\.$/, "");
-  return failed === 1
-    ? {
-        title: t("The session did not end"),
-        description: t("{reason}. It keeps running outside any tab, and opens as a tab again within a few seconds.", {
-          reason: why,
-        }),
-      }
-    : {
-        title: t("{count} sessions did not end", { count: failed }),
-        description: t("{reason}. They keep running outside any tab, and open as tabs again within a few seconds.", {
-          reason: why,
-        }),
-      };
-}
 
 /**
  * Closing a space's last tab closes the space, as herdr-app's `space.close` asks: "Close space?", naming its tabs and
@@ -107,7 +85,8 @@ export function CloseTabDialog({
           { address: terminal.address, pid: terminal.pid ?? null, created: terminal.created_ms, at: Date.now() },
           calls,
         ).catch((cause: unknown) => {
-          onKept(terminal.address);
+          // A session whose kill went through has ended: only its removal failed, and its pane stays dropped.
+          if (!endedAnyway(cause)) onKept(terminal.address);
           throw cause;
         }),
       ),
@@ -116,10 +95,14 @@ export function CloseTabDialog({
     onDone();
     const report = async (): Promise<void> => {
       const outcomes = await ending;
-      const failures = outcomes.flatMap((outcome) => (outcome.status === "rejected" ? [outcome.reason] : []));
+      const failures = outcomes.flatMap((outcome, index) => {
+        const terminal = live[index];
+        return outcome.status === "rejected" && terminal !== undefined
+          ? [{ name: terminalTitle(terminal), cause: outcome.reason }]
+          : [];
+      });
       if (failures.length === 0) return;
-      const [first] = failures;
-      toasts.add({ type: "error", ...endsFailed(failures.length, first) });
+      toasts.add({ type: "error", ...endFailureNotice(failures) });
     };
     void report();
   };

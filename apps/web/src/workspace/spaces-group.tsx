@@ -7,18 +7,20 @@ import {
   cn,
   type Space,
   useT,
+  type Waiting,
+  waitingProps,
 } from "@doriface/ui";
 import { Plus } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { use, useMemo, useRef, useState } from "react";
+import { CountsReadContext } from "../devices/use-machine-counts.ts";
 import { desktopBridge } from "../desktop/bridge.ts";
 import { useConnectionSettings } from "../connection/store.ts";
 import { SpaceActions, SpaceMenuItems } from "./space-actions.tsx";
 import { type HeaderButton, MachineGroup } from "./machine-group.tsx";
 import { MachineNotice } from "./machine-notice.tsx";
-import { stateLabel, type MachineEntry } from "./machines.ts";
+import { stateLabel, type MachineEntry } from "../roster/machine-entries.ts";
 import { MachinesListError } from "./machines-list-error.tsx";
-import { useConnectionNotice } from "./reconnect-status.tsx";
-import { removable } from "./remove-machine.tsx";
+import { removable } from "./machine-removal.ts";
 import { SpaceList, type SpaceReorder } from "./space-list.tsx";
 import { SpaceNameInput } from "./space-name-input.tsx";
 import { filterMachineGroups, filterSpaces } from "./sidebar-filter.ts";
@@ -28,7 +30,8 @@ import { useCollapsed, useSpaceColors } from "./sidebar-prefs.ts";
 import { RAIL_GROUP_GAP } from "./sidebar-split.tsx";
 import { useMachineReorder } from "./use-machine-reorder.tsx";
 import { useSpaceSelection } from "./space-selection.ts";
-import { useMachinesContext } from "./use-machines.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
+import { useCutOff, useLines } from "../roster/line-wait.ts";
 
 export interface SpacesGroupProps {
   /** Opens a machine's first terminal, from its header. */
@@ -48,17 +51,17 @@ const ALARM = new Set(["unreachable", "needs_login"]);
  * herdr-app's row under a machine with no spaces yet: starts the first one there. It is a ghost Button's inks, so its
  * disabled state dims with them, never a fade over its label (#1243).
  */
-function NewSpaceThere({ disabled, onClick }: { readonly disabled: boolean; readonly onClick: () => void }) {
+function NewSpaceThere({ waiting, onClick }: { readonly waiting: Waiting | null; readonly onClick: () => void }) {
   const t = useT();
   return (
     <button
       type="button"
-      disabled={disabled}
+      {...waitingProps(waiting)}
       onClick={onClick}
       className={cn(
         "flex h-(--row) min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm text-foreground/85 outline-none",
-        "enabled:hover:bg-hover enabled:hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
-        "disabled:text-muted-foreground disabled:[&_svg]:text-disabled-glyph",
+        "not-data-disabled:hover:bg-hover not-data-disabled:hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+        "data-disabled:text-disabled-ink data-disabled:[&_svg]:text-disabled-glyph",
       )}
     >
       <Plus aria-hidden className="size-4 shrink-0" />
@@ -115,7 +118,11 @@ function SpacesLists({
   const ownComputer = desktopBridge() !== null && settings.mode === "loopback";
   // The layout documents' spaces (#404): picking one shows it on the tab it showed last.
   const { spaces, selected, select, move } = useSpaceSelection();
-  const colors = useSpaceColors(useMemo(() => spaces.map((space) => space.id), [spaces]));
+  const local = machines.entries.find((machine) => machine.local);
+  const colors = useSpaceColors(
+    useMemo(() => spaces.map((space) => space.id), [spaces]),
+    local?.core ?? "",
+  );
   const colored = spaces.map((space): Space => {
     const color = colors[space.id];
     return color === undefined ? space : Object.assign({}, space, { color });
@@ -174,64 +181,56 @@ function SpacesLists({
       row={(space, reorder) => spaceRow(space, grouped, reorder)}
     />
   );
-  const allGrouped = machineGroups(machines.entries, colored);
+  const allGrouped = machineGroups(machines.entries, colored, use(CountsReadContext).layout);
   const grouped = allGrouped === undefined ? undefined : filterMachineGroups(allGrouped, query, selected);
   const shownSpaces = filterSpaces(colored, query, selected);
   // The icon rail has no room for a drag handle or a menu; the full sidebar reorders.
   const list = useRef<HTMLDivElement>(null);
   const { reorderOf, overlay } = useMachineReorder(list, machines.entries, !rail && !filtering);
-  const [collapsed, toggle] = useCollapsed();
-  const local = machines.entries.find((machine) => machine.local);
+  const [collapsed, toggle] = useCollapsed(machines.entries);
+  const folded = useMemo(() => new Set(filtering ? [] : collapsed), [collapsed, filtering]);
   const newSpaceOn = (machine: MachineEntry): void =>
     machine.local ? machines.start({}) : machines.newTerminalOn(machine.name);
-  const showFilter = filterable && !rail;
-  const newHere =
-    // The phone's Spaces screen hides this header under its own title, whose + already starts one.
-    allGrouped !== undefined || local === undefined || rail || phone ? undefined : (
-      <IconButton label={t("New space")} icon={<Plus />} onClick={() => machines.start({})} />
-    );
+  const lines = useLines();
+  const waitOf = (machine: MachineEntry) => lines.of(machine.local ? null : machine.name);
   // While this device's own link is down, the machine list it last read is not news: no row claims a live link (#476).
-  const notice = useConnectionNotice();
-  const linkDown = notice === null ? null : "unknown";
-  const header = (machine: MachineEntry, tabs: number, button: HeaderButton | undefined) => (
+  const linkDown = useCutOff() !== null;
+  const header = (machine: MachineEntry, tabs: number | undefined, button: HeaderButton | undefined) => (
     <MachineHeader
       {...(button === undefined ? {} : { buttonProps: button })}
       name={machine.name}
       local={machine.local && ownComputer}
-      state={
-        linkDown !== null ? t(linkDown) : machine.local && ownComputer ? t("this machine") : stateLabel(machine.state)
-      }
-      alarm={linkDown === null && ALARM.has(machine.state)}
+      state={linkDown ? t("unknown") : machine.local && ownComputer ? t("this machine") : stateLabel(machine.state)}
+      alarm={!linkDown && ALARM.has(machine.state)}
       tabs={tabs}
-      connected={linkDown === null && machine.state === "connected"}
+      connected={!linkDown && machine.state === "connected"}
       rail={rail}
-      collapsed={collapsed.includes(machine.id) && !filtering}
+      collapsed={folded.has(machine.core)}
       // A filter opens every machine to show its matches, so a fold toggle there would change a state nothing shows (#850).
-      {...(filtering ? {} : { onToggle: () => toggle(machine.id) })}
+      {...(filtering ? {} : { onToggle: () => toggle(machine.core) })}
       onNewSpace={() => newSpaceOn(machine)}
+      waiting={waitOf(machine)}
       {...(machine.first === undefined ? {} : { onOpen: () => onOpen(machine.first ?? "") })}
     />
   );
   return (
     <SidebarSection
       title={t("Spaces")}
-      {...(grouped === undefined ? { count: shownSpaces.length } : {})}
-      {...(showFilter || newHere !== undefined
-        ? {
-            action: (
-              // One right margin for the header's buttons, as the lone New space had, so none spills past the header.
-              <span className="-mr-1 flex items-center gap-0.5">
-                {showFilter ? <FilterButton /> : null}
-                {newHere}
-              </span>
-            ),
-          }
-        : {})}
+      {...sectionHeading({
+        count: grouped === undefined ? shownSpaces.length : undefined,
+        local,
+        rail,
+        phone,
+        filterable,
+        start: () => machines.start({}),
+        waiting: lines.of(null),
+        newLabel: t("New space"),
+      })}
       // A pane's title, unlike a group heading inside a list, sits centred on its buttons' line, under no section above.
       className={rail || phone ? "[&>header]:sr-only" : "[&>header]:items-center"}
     >
-      {/* While the link is down the connection notice says it once; the failed list would only repeat it (#545). */}
-      {machines.listError === undefined || linkDown !== null ? null : (
+      {/* While the link is down the rows and the connection notice say it; the failed list would only repeat it (#545). */}
+      {machines.listError === undefined || linkDown ? null : (
         <MachinesListError cause={machines.listError} className="mx-1 mt-1" />
       )}
       {grouped === undefined ? (
@@ -254,14 +253,11 @@ function SpacesLists({
                   : undefined
               }
             >
-              {collapsed.includes(machine.id) && !filtering ? null : (
+              {folded.has(machine.core) ? null : (
                 <>
                   {listOf(own, true)}
                   {own.length > 0 || rail || filtering ? null : (
-                    <NewSpaceThere
-                      disabled={linkDown !== null || machine.state !== "connected"}
-                      onClick={() => newSpaceOn(machine)}
-                    />
+                    <NewSpaceThere waiting={waitOf(machine)} onClick={() => newSpaceOn(machine)} />
                   )}
                   {/* On the desktop, the space on screen already shows this machine's offline pane, which says it and
                       offers Reconnect; the header keeps its quiet offline state and the callout waits until another
@@ -277,4 +273,36 @@ function SpacesLists({
       )}
     </SidebarSection>
   );
+}
+
+/** A grouped list has per-machine counts and actions. The phone and rail already have their own controls. */
+function sectionHeading({
+  count,
+  local,
+  rail,
+  phone,
+  filterable,
+  start,
+  waiting,
+  newLabel,
+}: Pick<SpacesGroupProps, "rail" | "phone" | "filterable"> & {
+  readonly count: number | undefined;
+  readonly local: MachineEntry | undefined;
+  readonly start: () => void;
+  readonly waiting: Waiting | null;
+  readonly newLabel: string;
+}) {
+  const label = count === undefined ? {} : { count };
+  const showFilter = filterable && !rail;
+  const showNew = count !== undefined && local !== undefined && !rail && !phone;
+  if (!showFilter && !showNew) return label;
+  return {
+    ...label,
+    action: (
+      <span className="-mr-1 flex items-center gap-0.5">
+        {showFilter ? <FilterButton /> : null}
+        {showNew ? <IconButton label={newLabel} icon={<Plus />} waiting={waiting} onClick={start} /> : null}
+      </span>
+    ),
+  };
 }

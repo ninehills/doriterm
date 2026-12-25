@@ -28,7 +28,10 @@ export function CopyBlock({ text, label, copyLabel, copied = false, onCopy, clas
         className,
       )}
     >
-      <pre className="m-0 max-w-full min-w-[min(16rem,100%)] flex-1 py-1 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere text-foreground select-all">
+      <pre
+        data-selectable="all"
+        className="m-0 max-w-full min-w-[min(16rem,100%)] flex-1 py-1 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere text-foreground"
+      >
         <code>{text}</code>
       </pre>
       <Button

@@ -1031,7 +1031,7 @@ export class RoomEngine {
     const uplinkUnacked = uplink.sentBytes - uplink.ackedBytes;
     const limit = this.#limits.maxUnackedBytes + this.#limits.controlReserveBytes;
     if (uplinkUnacked + frame.byteLength > limit) {
-      this.#closeActiveUplink(uplink, CloseCode.IdleTimeout, "uplink control reserve exceeded", true);
+      this.#closeActiveUplink(uplink, CloseCode.IdleTimeout, "the receiver is too far behind", true);
       return false;
     }
     uplink.sentBytes += frame.byteLength;

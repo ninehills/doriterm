@@ -5,6 +5,8 @@
  *   promote <version> <n>     sets the rollout of the version the channel offers to n percent (0 pauses it)
  *   rollback <version>        points the channel back at `previous`, only while it still offers <version>
  *   yank <version>            marks the version yanked: no feed, manifest or /dl names it again; /v/ still serves it
+ *   resign                    signs the manifest for what the channel offers again, with a fresh `issued`, so hosts
+ *                             never see an honest manifest older than a week (release-channel.yml runs it weekly)
  */
 import { type Channel, yankedKey } from "../../apps/get/src/names.ts";
 import { RELEASE_PUBLIC_KEYS, releasePublicKey } from "../../packages/crypto/src/release.ts";
@@ -15,7 +17,8 @@ export type Operation =
   | { readonly op: "head" }
   | { readonly op: "promote"; readonly version: string; readonly percent: number }
   | { readonly op: "rollback"; readonly version: string }
-  | { readonly op: "yank"; readonly version: string };
+  | { readonly op: "yank"; readonly version: string }
+  | { readonly op: "resign" };
 
 export interface ChannelContext {
   readonly store: ObjectStore;
@@ -32,7 +35,7 @@ async function resign(ctx: ChannelContext, version: string, rollout: number): Pr
   await writeHostManifest(
     ctx.store,
     ctx.channel,
-    hostManifest(ctx.origin, ctx.channel, record, rollout),
+    hostManifest(ctx.origin, ctx.channel, record, rollout, ctx.now),
     ctx.secretKey,
   );
 }
@@ -46,7 +49,13 @@ export async function runOperation(ctx: ChannelContext, operation: Operation): P
   const current = await readCurrentPointer(ctx.store, ctx.channel);
   const pointer = current.pointer;
   if (operation.op === "head") return JSON.stringify(pointer);
+  if (operation.op === "resign" && pointer === null)
+    return `the ${ctx.channel} channel has no pointer yet; nothing to sign`;
   if (pointer === null) throw new Error(`the ${ctx.channel} channel has no pointer yet`);
+  if (operation.op === "resign") {
+    await resign(ctx, pointer.version, pointer.rollout);
+    return `${ctx.channel} manifest for ${pointer.version} signed again at ${ctx.now}`;
+  }
   const conflict = () => new Error(`channels/${ctx.channel}.json moved while this run held it; nothing changed`);
 
   if (operation.op === "yank") {

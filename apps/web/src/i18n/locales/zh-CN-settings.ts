@@ -985,4 +985,77 @@ export const ZH_CN_SETTINGS: Readonly<Record<string, string>> = {
   "This browser has no current mesh membership.": "此浏览器当前没有集群成员身份。",
   "This browser cannot enroll its current keys.": "此浏览器无法注册当前密钥。",
   "Passkey restore could not be changed.": "无法更改通行密钥恢复设置。",
+
+  // Auto-install, herdr-core updates, update banner/toasts, window opacity, line loading limit, omo & vault key
+  "A member of your mesh has a new vault key. This device keeps using the old one until you confirm the change in the desktop app.":
+    "集群中有成员更换了保险库密钥。在桌面端应用中确认此变更前，本设备将继续使用旧密钥。",
+  "After 15 minutes away, Doriterm restarts into a downloaded update, with a minute's warning. Terminals keep running, and connected devices reconnect within seconds.":
+    "离开 15 分钟后，Doriterm 会在提前 1 分钟提醒后自动重启以应用已下载的更新。终端会保持运行，已连接设备将在数秒内自动重连。",
+  "Check for and install newer herdr-core on this computer": "检查并在此电脑上安装新版 herdr-core",
+  "Check for core updates": "检查内核更新",
+  "Check that you can open it, then choose it again.": "请确认你可以打开该文件，然后重新选择。",
+  "Checking for updates…": "正在检查更新…",
+  "Checks for a newer herdr-core on this computer.": "检查此电脑上是否有更新版本的 herdr-core。",
+  "Could not read the file": "无法读取该文件",
+  "Dismiss update banner": "关闭更新横幅",
+  "Don't show again": "不再显示",
+  "Don't show again for this version": "此版本不再提示",
+  "Doriterm could not reach the core updater.": "Doriterm 无法连接到内核更新程序。",
+  "Doriterm {version} could not be installed": "无法安装 Doriterm {version}",
+  "Doriterm {version} did not install on its own": "Doriterm {version} 未能自动安装",
+  "Doriterm {version} installs while you are away, and terminals keep running. Press a key or move the mouse to put it off.":
+    "Doriterm {version} 将在你离开时安装，终端会保持运行。按任意键或移动鼠标可推迟安装。",
+  "Doriterm {version} was not installed": "Doriterm {version} 未安装",
+  "Draw omo natively": "原生渲染 omo",
+  "How much the sidebar, tab bar, status bar and terminals cover the system material behind the window. It shows on macOS and Windows 11 unless Reduce transparency is on.":
+    "控制侧边栏、标签栏、状态栏与终端对窗口后方系统材质的遮盖程度。在 macOS 与 Windows 11 上（未开启“降低透明度”时）生效。",
+  "How much the workspace covers the system material behind the window": "工作区对窗口后方系统材质的遮盖程度",
+  "Install updates automatically": "自动安装更新",
+  "Installed while you were away. Your terminals kept running.": "已在你离开期间完成安装，你的终端始终保持运行。",
+  "Installed: {current}. Available: {version}. Terminals stay open during the restart. Some fixes apply only to new terminals.":
+    "已安装：{current}。可用版本：{version}。重启期间终端会保持打开，部分修复仅对新终端生效。",
+  "It can list and read this computer's terminals. To let it do more, run doriface-host pair --mcp act in a terminal here instead, and give it the link that prints.":
+    "它可以列出并读取此电脑的终端。如需授予更多权限，请改在此处的终端中运行 doriface-host pair --mcp act，并将输出的链接提供给它。",
+  "It installs the next time you are away for 15 minutes. Terminals keep running.":
+    "将在你下次离开 15 分钟时自动安装，终端会保持运行。",
+  "It installs when you quit Doriterm. Automatic installs skip this version.":
+    "将在你退出 Doriterm 时安装。自动安装会跳过此版本。",
+  "It needs {needsMb} MB of free space on {drive}, and {freeMb} MB were free. You still have the version from before. Free some space, then restart Doriterm to update.":
+    "{drive} 需要 {needsMb} MB 可用空间，但当前仅剩余 {freeMb} MB。你仍保留着之前的版本，请释放一些空间后重启 Doriterm 完成更新。",
+  "It needs {needsMb} MB of free space, and {freeMb} MB were free. You still have the version from before. Free some space, then restart Doriterm to update.":
+    "更新需要 {needsMb} MB 可用空间，但当前仅剩余 {freeMb} MB。你仍保留着之前的版本，请释放一些空间后重启 Doriterm 完成更新。",
+  "Key change waiting for a desktop to confirm": "密钥变更正等待桌面端确认",
+  "Line loading limit": "单批加载行数上限",
+  "Maximum scrollback lines loaded at once per batch when opening a terminal": "打开终端时每批最多加载的回滚行数",
+  "Maximum scrollback lines loaded at once per batch when opening a terminal.": "打开终端时每批最多加载的回滚行数。",
+  "Member of {mesh} · 1 machine online": "集群 {mesh} 成员 · 1 台机器在线",
+  "Paired with ": "已配对：",
+  "Reset line loading limit": "重置单批加载行数上限",
+  "Restart into downloaded updates while away": "离开时自动重启并安装已下载的更新",
+  "Restart now": "立即重启",
+  "Restart to install it, or it installs when you quit Doriterm.": "立即重启以安装，或在退出 Doriterm 时自动安装。",
+  "Restarting to update in {seconds} seconds": "将在 {seconds} 秒后重启以完成更新",
+  "Shows omo's conversation as native text and panels": "以原生文本和面板形式显示 omo 对话",
+  "Shows omo's conversation as native text and panels instead of terminal cells. Takes effect the next time omo starts.":
+    "以原生文本和面板替代终端字符网格来显示 omo 的对话，将在下次启动 omo 时生效。",
+  "The key bar was saved by a newer version of Doriterm": "此按键栏配置由更新版本的 Doriterm 保存",
+  "The update failed. herdr-core {version} was restored and is running.":
+    "更新失败。已恢复至 herdr-core {version} 并继续运行。",
+  "This computer's host has not listed its paired devices yet.": "此电脑的主机尚未列出已配对的设备。",
+  "This version shows the default keys and saves no changes, so the newer version's key bar stays as it is.":
+    "当前版本将显示默认按键且不保存更改，以保留新版本的按键栏配置不变。",
+  "Update to {version}": "更新至 {version}",
+  "Updated to Doriterm {version}": "已更新至 Doriterm {version}",
+  "Updating herdr-core…": "正在更新 herdr-core…",
+  "Window opacity": "窗口不透明度",
+  "You still have the version from before. Restart to update again, or download {version} from {host}.":
+    "你仍保留着之前的版本。请重启以再次更新，或从 {host} 下载 {version}。",
+  "herdr-core": "herdr-core",
+  "herdr-core {version} is running.": "正在运行 herdr-core {version}。",
+  "herdr-core {version} is up to date.": "herdr-core {version} 已是最新版本。",
+  "omo extension": "omo 扩展",
+  "{reason} Doriterm keeps running on this version. Try again, or download {version} from {host}.":
+    "{reason} Doriterm 将继续运行当前版本。请重试，或从 {host} 下载 {version}。",
+  "{reason} You still have the version from before. Restart to update again, or download {version} from {host}.":
+    "{reason} 你仍保留着之前的版本。请重启以再次更新，或从 {host} 下载 {version}。",
 };

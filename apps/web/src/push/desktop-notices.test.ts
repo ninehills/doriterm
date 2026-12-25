@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_PUSH_PREFS } from "@doriface/protocol";
+import { DEFAULT_PUSH_PREFS, muteKey } from "@doriface/protocol";
 import {
   DESKTOP_NOTICES_KEY,
   done,
@@ -65,8 +65,20 @@ describe("the desktop app's native notifications", () => {
     events.emit(status("t2", { state: "error" }, "box"));
     events.emit(status("t3", { state: "error" }));
     events.emit(status("t4", { state: "error" }));
+    // As hc sends it from an added machine: the address carries the machine and the event names none (#2567).
+    events.emit(status("box/t5", { state: "error" }));
     await settled();
     expect(shown).toEqual([{ kind: "error", terminal: "t4" }]);
+  });
+
+  test("mutes saved by the old keys are kept as the machines' core ids once the host's ids are read (#2567)", async () => {
+    const saved = JSON.stringify({ on: true, prefs: { ...DEFAULT_PUSH_PREFS, muted: ["local", "machine:box"] } });
+    const { notices, feed, stored } = rig({ saved });
+    await feed();
+    await settled();
+    const kept = [muteKey("core-test"), muteKey("core-box")];
+    expect(notices.view.prefs.muted).toEqual(kept);
+    expect(parseSavedNotices(stored.get(DESKTOP_NOTICES_KEY) ?? null).prefs.muted).toEqual(kept);
   });
 
   test("Turn off and a dropped connection close the feed; a saved on follows the next connection", async () => {
@@ -138,6 +150,29 @@ describe("the desktop app's native notifications", () => {
       { kind: "done", terminal: "t9" },
     ]);
     expect(asked).toEqual(["terminal.get t3", "terminal.read t3", "terminal.get box/t4", "terminal.get t9"]);
+  });
+
+  test("Turn off, or focusing the pane, while its terminal is looked up shows nothing (#1929)", async () => {
+    const lookups: (() => void)[] = [];
+    const { notices, feed, shown } = rig({
+      call: (_method, params) =>
+        new Promise((resolve) => lookups.push(() => resolve(terminal(String(params.terminal), done)))),
+    });
+    await notices.turnOn();
+    (await feed()).emit(status("t1", done));
+    await settled();
+    notices.focus("t1");
+    for (const answer of lookups.splice(0)) answer();
+    await settled();
+    expect(shown).toEqual([]);
+
+    notices.focus(null);
+    (await feed()).emit(status("t2", done));
+    await settled();
+    await notices.turnOff();
+    for (const answer of lookups.splice(0)) answer();
+    await settled();
+    expect(shown).toEqual([]);
   });
 
   test("saved settings that cannot be read are notifications off with every event", () => {

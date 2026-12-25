@@ -13,13 +13,36 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { Browser, Page } from "@playwright/test";
-import { corePids, killTerminal, layoutOf, liveTerminals, readLayout, runTerminal, writeLayout } from "./core-rpc.ts";
+import {
+  coreScreens,
+  corePids,
+  killTerminal,
+  layoutOf,
+  liveTerminals,
+  readLayout,
+  runTerminal,
+  stopCore,
+  writeLayout,
+} from "./core-rpc.ts";
 import { cdpSocket, launchTiming, type RunningApp, startApp } from "./launch-timing.ts";
-import { addProbe, keyToGlyph, rendererInfo, waitForFocusedText } from "./page-probes.ts";
+import { addProbe, keyToGlyph, pageTerminals, rendererInfo, waitForFocusedText } from "./page-probes.ts";
+import { guiObjects } from "./gui-objects.ts";
 import { census, memoryOf } from "./process-memory.ts";
 import { startRelayGuard } from "./relay-guard.ts";
 import { benchInApp } from "./render-in-app.ts";
-import { type Label, PROMPT, SHELL_ARGV, WINDOWS, appArgs, attach, labelState, quit, seed } from "./app-session.ts";
+import {
+  type Label,
+  PROMPT,
+  SHELL_ARGV,
+  WINDOWS,
+  appArgs,
+  attach,
+  labelState,
+  quit,
+  seed,
+  showSample,
+} from "./app-session.ts";
+import { textAtScale, textProblems } from "./text-at-scale.ts";
 
 const { values } = parseArgs({
   options: {
@@ -109,6 +132,11 @@ async function measure(label: Label, round: number, browserOf: (browser: Browser
   record["renderer"] = await rendererInfo(page);
   const pid = app.child.pid ?? 0;
   if (phases.has("shot") && round < 2) {
+    // The restored terminal after a reload shows its prompt, not the sample: the sample is printed again to be read.
+    await showSample(page, label);
+    const text = await textAtScale(page);
+    record["text"] = text;
+    record["textProblems"] = textProblems(text);
     const path = join(out, "shots", `${label.label}-${tag}-r${round}.png`);
     await page.locator("[data-focused='true'] [data-terminal]").screenshot({ path });
     record["shot"] = path;
@@ -151,6 +179,8 @@ async function launchAndMeasure(label: Label, round: number): Promise<Record<str
     const failed = join(out, "shots", `failed-${label.label}-${tag}-r${round}.png`);
     await page?.screenshot({ path: failed }).catch(() => undefined);
     return {
+      core: coreScreens(label.core),
+      page: await page?.evaluate(pageTerminals).catch((reason: unknown) => String(reason)),
       label: label.label,
       round,
       scale,
@@ -164,22 +194,26 @@ async function launchAndMeasure(label: Label, round: number): Promise<Record<str
 
 const guard = await startRelayGuard(bun, join(resolve(values.state), "relay-guard"));
 for (const label of labels) label.env["DORIFACE_HOST_BIN"] = guard.hostBin;
-for (const label of labels) {
-  // oxlint-disable-next-line no-await-in-loop -- one app at a time on the runner
-  await seed(label, scale, forceScale);
-}
-for (let round = 0; round < Number(values.rounds); round += 1) {
-  for (const label of round % 2 === 0 ? labels : labels.toReversed()) {
-    console.log(`app-probe ${tag}: round ${round + 1}/${values.rounds}, ${label.label}`);
-    // oxlint-disable-next-line no-await-in-loop -- launches are sequential: two at once would share the machine
-    const record = await launchAndMeasure(label, round);
-    record["census"] = census();
-    records.push(record);
-    console.log(`app-probe ${JSON.stringify({ ...record, appLog: undefined })}`);
+try {
+  for (const label of labels) {
+    // oxlint-disable-next-line no-await-in-loop -- one app at a time on the runner
+    await seed(label, scale, forceScale);
   }
+  for (let round = 0; round < Number(values.rounds); round += 1) {
+    for (const label of round % 2 === 0 ? labels : labels.toReversed()) {
+      console.log(`app-probe ${tag}: round ${round + 1}/${values.rounds}, ${label.label}`);
+      // oxlint-disable-next-line no-await-in-loop -- launches are sequential: two at once would share the machine
+      const record = await launchAndMeasure(label, round);
+      record["census"] = census();
+      record["gui"] = guiObjects();
+      records.push(record);
+      console.log(`app-probe ${JSON.stringify({ ...record, appLog: undefined })}`);
+    }
+  }
+} finally {
+  guard.stop();
+  for (const label of labels) stopCore(label.core);
 }
-
-guard.stop();
 const file = join(out, `app-probe-${tag}.json`);
 const result = {
   kind: "app-probe",
@@ -195,3 +229,8 @@ const result = {
 writeFileSync(file, `${JSON.stringify(result, null, 2)}\n`);
 console.log(`app-probe: ${records.length} launches, ${benches.length} bench runs written to ${file}`);
 if (records.every((record) => "error" in record)) process.exit(1);
+// The text gate (#3459 W2): text at this scale that is off the device pixel grid, or not on screen, fails the probe.
+const offGrid = records.filter((record) => Array.isArray(record["textProblems"]) && record["textProblems"].length > 0);
+for (const record of offGrid)
+  console.error(`app-probe text ${String(record["label"])} ${tag}: ${String(record["textProblems"])}`);
+if (offGrid.length > 0) process.exit(1);

@@ -28,15 +28,20 @@ export const HOLD_MS = 10_000;
 /** The most input, in bytes, that waits; more is dropped rather than sent late (#1489, #2003). */
 export const HOLD_BYTES = 4096;
 
-/** Why input that waited was dropped. */
-export type Dropped = "expired" | "overflow";
+/** Why input that waited was dropped. `unconfirmed`: what was written before it may not have arrived either. */
+export type Dropped = "expired" | "overflow" | "unconfirmed";
 
 /** The added machine a terminal is on: while its line is down, input waits for it instead of being lost (#1489). */
 export interface MachineHold {
   readonly lines: MachineLines;
+  /** Retire the old viewer before the queue drains. Its replacement is writable after the attach reply. */
+  readonly renewViewer?: () => void;
   /** The terminal's added machine by name; undefined for a terminal on the machine the page is connected to. */
   readonly machine: () => string | undefined;
-  /** Input that waited was dropped, none of it sent; `machine` is the added machine it waited for, if any. */
+  /**
+   * Input that waited was dropped, none of it sent (`unconfirmed` comes also when none waited); `machine` is the added
+   * machine it waited for, if any.
+   */
   readonly dropped: (why: Dropped, machine: string | undefined) => void;
 }
 
@@ -100,6 +105,14 @@ export class HeldInput {
     }
     this.#wait(this.#awayMachine(), entry);
     if (!this.#links.has(this.#connection())) this.flush();
+  }
+
+  /**
+   * The connection ended and the person's last input may not have arrived (HcConnection.arrived). It is not written again,
+   * and what waited after it is not written either: the program could get a command with a hole in it.
+   */
+  unconfirmed(): void {
+    this.#drop("unconfirmed", undefined);
   }
 
   /** Writes what waits until the stream refuses one; the refused input stays first in line for the next stream. */
@@ -169,6 +182,9 @@ export class HeldInput {
   #back(): void {
     // Only a drop started for a machine's line is this return's to change: another machine's change is not.
     if (this.#expiry === undefined || this.#expiryFor === undefined) return;
+    // The core announces a connected machine before it reattaches that machine's viewers (#4113).
+    // The old stream accepts writes in this gap but forwards them to the dead line.
+    if (this.pending.length > 0 && this.#sink() !== null) this.#hold?.renewViewer?.();
     // The stream is down too: the drop already due stays, now in this terminal's words. A stream that is open (a link
     // being proved, or one that takes it now) has no drop due: the check, or the write, settles it.
     if (this.#sink() === null) this.#expiryFor = undefined;
@@ -188,7 +204,7 @@ export class HeldInput {
     this.#release();
     const lost = this.pending.splice(0).length;
     // A reattach may have taken what waited already; then nothing was lost here.
-    if (lost > 0 || why === "overflow") this.#hold?.dropped(why, machine);
+    if (lost > 0 || why !== "expired") this.#hold?.dropped(why, machine);
   }
 
   #release(): void {

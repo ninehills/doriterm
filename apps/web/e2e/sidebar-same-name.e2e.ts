@@ -53,8 +53,8 @@ test("two spaces with the same name on one machine are two rows, told apart, and
   // This machine's row counts the tabs of the spaces under it: one in each, so 2 (#2122).
   await expect(
     spaces
+      .getByRole("region", { name: "studio" })
       .locator("[data-machine-header]")
-      .first()
       .getByLabel(/^\d+ tabs$/),
   ).toHaveText("2");
   await twins.filter({ hasText: "data" }).click();

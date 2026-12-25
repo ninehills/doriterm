@@ -5,8 +5,10 @@ import type { NoticeAnswer, NoticeAuthorization } from "./notice-bridge.ts";
 
 // store.ts builds the app's store from localStorage as it loads; bun has none, so an empty one stands in for that load only.
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => undefined } });
-export const { DESKTOP_NOTICES_KEY, DesktopNotices, parseSavedNotices, REFUSAL_REPORT_MS, retryDelay } =
-  await import("./desktop-notices.ts");
+export const { DesktopNotices } = await import("./desktop-notices.ts");
+export { REFUSAL_REPORT_MS, retryDelay } from "./notice-timing.ts";
+export { DESKTOP_NOTICES_KEY, parseSavedNotices } from "./saved-notices.ts";
+import { DESKTOP_NOTICES_KEY } from "./saved-notices.ts";
 export const { REPEAT_MS } = await import("./notice-trigger.ts");
 Reflect.deleteProperty(globalThis, "localStorage");
 
@@ -88,10 +90,13 @@ export function rig({
     closed: false,
     // The core `local` stands for, named in a refusal as its hello names it (#1121).
     hello: { core: { id: "core-test", name: "dev-box" } } as unknown as HcConnection["hello"],
+    // The core lists one added machine, `box`, with its permanent id (#2567); other calls are the test's.
     call: ((method: string, params: { readonly terminal?: unknown }) =>
-      call === undefined
-        ? Promise.reject(new Error("no hc calls in this rig"))
-        : call(method, params)) as HcConnection["call"],
+      method === "machine.list"
+        ? Promise.resolve({ machines: [{ name: "box", id: "core-box" }] })
+        : call === undefined
+          ? Promise.reject(new Error("no hc calls in this rig"))
+          : call(method, params)) as HcConnection["call"],
     subscribe: async () => {
       subscribes += 1;
       if (subscribes <= failing) throw new Error("the core is busy");
@@ -117,7 +122,10 @@ export function rig({
     bridge: {
       supported: async () => supported,
       permission: async () => authorization,
-      show: async (notice) => (answer.accepted && shown.push(notice), answer),
+      show: async (notice) => {
+        if (answer.accepted) shown.push(notice);
+        return answer;
+      },
       onClick: () => undefined,
     },
     storage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => void stored.set(key, value) },

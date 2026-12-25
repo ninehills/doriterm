@@ -12,7 +12,8 @@ import {
   verifies,
   verifyCard,
 } from "./records/codec.ts";
-import { MAX_OPEN_RECORDS, MAX_RECORDS, type RecordBody, type Signed } from "./records/types.ts";
+import { admitsOverflow, admitsReserve, isRemoval } from "./overflow.ts";
+import { MAX_OPEN_RECORDS, MAX_RECORDS, MAX_STORED_RECORDS, type RecordBody, type Signed } from "./records/types.ts";
 import { verifyReadmit } from "./records/readmit.ts";
 import { validReadmitRecord } from "./view/engine.ts";
 
@@ -50,10 +51,20 @@ const hold = (reason: HoldReason): DoorResult => ({ ok: false, held: true, reaso
 /** What the door needs from the stored set, built once per stored array and extended as the array grows. */
 interface StoredIndex {
   readonly hashes: Set<string>;
+  readonly byHash: Map<string, Signed>;
+  /** Each signer's records stored past MAX_RECORDS. */
+  readonly overflowUse: Map<string, number>;
+  /** Each top-level invitation lineage's records stored in MAX_OPEN_RECORDS..MAX_RECORDS - 1. */
+  readonly reserveUse: Map<string, number>;
+  /** Each admitted signer's top-level invitation lineage (founder for founder, direct invitee of founder for subtrees). */
+  readonly lineage: Map<string, string>;
   readonly signers: Set<string>;
   readonly machines: Set<string>;
-  /** Every admitted card's nonce, with the signPub of the card it admitted (a readmit's derived card included). */
-  readonly nonces: Map<string, string>;
+  /** Each inviter's used card nonces: an admit (or a derived readmit card) uses its inviter's nonce once. */
+  readonly inviterNonces: Map<string, Set<string>>;
+  /** Every readmit's nonce, with the new signPub it admitted (contract M10: identical replacements agree). */
+  readonly readmitNonces: Map<string, string>;
+  founder: string | undefined;
   meshId: string | undefined;
   /** The array elements already indexed, to tell an append (index only the new tail) from a different set. */
   count: number;
@@ -63,23 +74,53 @@ interface StoredIndex {
 
 const indexes = new WeakMap<readonly Signed[], StoredIndex>();
 
-function add(index: StoredIndex, record: Signed): void {
-  index.hashes.add(hashOf(record));
+function useNonce(index: StoredIndex, inviter: string, nonce: string): void {
+  const used = index.inviterNonces.get(inviter);
+  if (used === undefined) index.inviterNonces.set(inviter, new Set([nonce]));
+  else used.add(nonce);
+}
+
+function recordLineage(index: StoredIndex, key: string, lineage: string): void {
+  if (!index.lineage.has(key)) index.lineage.set(key, lineage);
+}
+
+function add(index: StoredIndex, record: Signed, position: number): void {
+  const hash = hashOf(record);
+  index.hashes.add(hash);
+  index.byHash.set(hash, record);
   const body = parseRecord(record);
   if (body === undefined) return;
-  if (body.type === "found") index.meshId = meshIdOf(record);
+  if (position >= MAX_OPEN_RECORDS && position < MAX_RECORDS) {
+    const lineage = index.lineage.get(body.by) ?? body.by;
+    index.reserveUse.set(lineage, (index.reserveUse.get(lineage) ?? 0) + 1);
+  }
+  if (position >= MAX_RECORDS) index.overflowUse.set(body.by, (index.overflowUse.get(body.by) ?? 0) + 1);
+  if (body.type === "found") {
+    index.meshId = meshIdOf(record);
+    index.founder = body.by;
+    recordLineage(index, body.by, body.by);
+  }
   if (body.type === "readmit") {
     index.signers.add(body.subject.signPub);
-    index.nonces.set(body.subject.nonce, body.subject.signPub);
+    index.readmitNonces.set(body.subject.nonce, body.subject.signPub);
+    useNonce(index, body.by, body.subject.nonce);
+    const parent =
+      index.lineage.get(body.subject.old) ??
+      (body.by === index.founder ? body.subject.signPub : (index.lineage.get(body.by) ?? body.by));
+    recordLineage(index, body.subject.signPub, parent);
     return;
   }
   const raw = cardOf(body);
   const card = raw === undefined ? undefined : verifyCard(raw);
   if (card === undefined) return;
-  index.nonces.set(card.nonce, card.signPub);
+  useNonce(index, card.inviter, card.nonce);
   if (body.type !== "rekey") {
     index.signers.add(card.signPub);
     if (card.kind !== "client") index.machines.add(card.signPub);
+    if (body.type === "admit") {
+      const parent = card.inviter === index.founder ? card.signPub : (index.lineage.get(card.inviter) ?? card.inviter);
+      recordLineage(index, card.signPub, parent);
+    }
   }
 }
 
@@ -97,9 +138,15 @@ function indexOf(stored: readonly Signed[]): StoredIndex {
   if (index === undefined || !reused) {
     index = {
       hashes: new Set(),
+      byHash: new Map(),
+      overflowUse: new Map(),
+      reserveUse: new Map(),
+      lineage: new Map(),
       signers: new Set(),
       machines: new Set(),
-      nonces: new Map(),
+      inviterNonces: new Map(),
+      readmitNonces: new Map(),
+      founder: undefined,
       meshId: undefined,
       count: 0,
       first: undefined,
@@ -109,7 +156,7 @@ function indexOf(stored: readonly Signed[]): StoredIndex {
   }
   for (let i = index.count; i < stored.length; i++) {
     const record = stored[i];
-    if (record !== undefined) add(index, record);
+    if (record !== undefined) add(index, record, i);
   }
   index.count = stored.length;
   index.first = stored[0];
@@ -127,14 +174,28 @@ export function shareIndex(source: readonly Signed[], copy: readonly Signed[]): 
   indexes.set(copy, {
     ...index,
     hashes: new Set(index.hashes),
+    byHash: new Map(index.byHash),
+    overflowUse: new Map(index.overflowUse),
+    reserveUse: new Map(index.reserveUse),
+    lineage: new Map(index.lineage),
     signers: new Set(index.signers),
     machines: new Set(index.machines),
-    nonces: new Map(index.nonces),
+    inviterNonces: new Map([...index.inviterNonces].map(([inviter, used]) => [inviter, new Set(used)])),
+    readmitNonces: new Map(index.readmitNonces),
   });
 }
 
 /** Whether `stored` holds a record with the body of `record`. */
 export const holds = (stored: readonly Signed[], record: Signed): boolean => indexOf(stored).hashes.has(hashOf(record));
+
+/** Whether `signer`'s invitation lineage still has a slot in the reserve (MAX_OPEN_RECORDS..MAX_RECORDS - 1). */
+export function hasReserveSlot(stored: readonly Signed[], signer: string): boolean {
+  const set = indexOf(stored);
+  const size = set.hashes.size;
+  if (size < MAX_OPEN_RECORDS) return true;
+  if (size >= MAX_RECORDS) return false;
+  return admitsReserve(signer, set.lineage, set.reserveUse);
+}
 
 /** The prev hashes of `record` that `stored` does not hold (a record with any is dangling and waits). */
 export function missingFor(record: Signed, stored: readonly Signed[]): readonly string[] {
@@ -142,7 +203,11 @@ export function missingFor(record: Signed, stored: readonly Signed[]): readonly 
   return (parseRecord(record)?.prev ?? []).filter((hash) => !hashes.has(hash));
 }
 
-function cardCheck(body: RecordBody, meshId: string, nonces: ReadonlyMap<string, string>): DoorResult {
+function cardCheck(
+  body: RecordBody,
+  meshId: string,
+  inviterNonces: ReadonlyMap<string, ReadonlySet<string>>,
+): DoorResult {
   if (body.type !== "found" && body.type !== "admit" && body.type !== "rekey") return OK;
   const raw = cardOf(body);
   const card = raw === undefined ? undefined : verifyCard(raw);
@@ -152,19 +217,11 @@ function cardCheck(body: RecordBody, meshId: string, nonces: ReadonlyMap<string,
       return card.signPub === body.by && card.inviter === "-" && card.kind !== "client" ? OK : refuse("bad card");
     case "admit":
       if (card.inviter !== body.by) return refuse("card inviter mismatch");
-      return nonces.has(card.nonce) ? refuse("card nonce reused") : OK;
+      return inviterNonces.get(card.inviter)?.has(card.nonce) === true ? refuse("card nonce reused") : OK;
     case "rekey":
       return card.signPub === body.by && card.inviter === body.by ? OK : refuse("rekey of another member");
   }
 }
-
-/** Whether `body` removes other members: the only record the slots from MAX_OPEN_RECORDS to MAX_RECORDS take. */
-export const isRemoval = (body: RecordBody): boolean =>
-  body.type === "revoke" &&
-  body.subject !== undefined &&
-  "reason" in body.subject &&
-  body.subject.reason !== "leave" &&
-  body.subject.signPubs.some((key) => key !== body.by);
 
 /** The size and the signature's shape are checked before the body is parsed, so an oversize record costs nothing. */
 export function door(record: Signed, stored: readonly Signed[]): DoorResult {
@@ -176,22 +233,28 @@ export function door(record: Signed, stored: readonly Signed[]): DoorResult {
   if (!verifies("record", record, body.by)) return refuse("bad signature");
   const set = indexOf(stored);
   if (set.hashes.has(hashOf(record))) return refuse("already stored");
-  if (set.hashes.size >= MAX_RECORDS) return refuse("mesh log full");
-  if (set.hashes.size >= MAX_OPEN_RECORDS && !isRemoval(body)) return refuse("mesh log full");
+  const size = set.hashes.size;
+  if (size >= MAX_STORED_RECORDS) return refuse("mesh log full");
+  if (size >= MAX_OPEN_RECORDS && !isRemoval(body)) return refuse("mesh log full");
   if (body.type === "found") {
     if (set.meshId !== undefined) return refuse("a second found");
-    return body.mesh === "-" ? cardCheck(body, "-", set.nonces) : refuse("another mesh");
+    return body.mesh === "-" ? cardCheck(body, "-", set.inviterNonces) : refuse("another mesh");
   }
   if (set.meshId === undefined || body.mesh !== set.meshId) return refuse("another mesh");
   if (!set.signers.has(body.by)) return hold("unknown signer");
   if (!set.machines.has(body.by)) return refuse("client record author");
   if (body.prev.some((hash) => !set.hashes.has(hash))) return hold("dangling");
+  if (size >= MAX_OPEN_RECORDS && size < MAX_RECORDS && !admitsReserve(body.by, set.lineage, set.reserveUse))
+    return refuse("mesh log full");
+  if (size >= MAX_RECORDS && !admitsOverflow(body, set.byHash, set.overflowUse)) return refuse("mesh log full");
   if (body.type === "readmit") {
     if (!verifyReadmit(body.mesh, body.subject)) return refuse("bad readmission proof");
     // An identical replacement from another holder carries the same nonce for the same new key (M10).
-    const prior = set.nonces.get(body.subject.nonce);
+    const prior = set.readmitNonces.get(body.subject.nonce);
     if (prior !== undefined && prior !== body.subject.signPub) return refuse("card nonce reused");
+    if (prior === undefined && set.inviterNonces.get(body.by)?.has(body.subject.nonce) === true)
+      return refuse("card nonce reused");
     return validReadmitRecord(record, stored) ? OK : refuse("invalid readmission");
   }
-  return cardCheck(body, body.mesh, set.nonces);
+  return cardCheck(body, body.mesh, set.inviterNonces);
 }

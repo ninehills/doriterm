@@ -2,7 +2,7 @@
 /**
  * Probes a deployed web app (apps/web/wrangler.jsonc) against the build in apps/web/dist: the shell at / and at a client
  * route (/pair, the SPA fallback), the Worker's /healthz, the manifest's scope, the service worker and the caching
- * headers, and /build.json, the version, commit (sha) and build time the build names; with EXPECTED_SHA set (the
+ * headers, the page as the service worker asks for it, and /build.json, the version, commit (sha) and build time the build names; with EXPECTED_SHA set (the
  * production readback) that sha must be the commit just deployed. The shell loads the build's entry script and the
  * served sw.js precaches it, so an installed app's next load offers this build rather than keeping a stale shell. It
  * retries while the origin still serves something else, since a first deploy's custom domain takes a while to answer.
@@ -17,9 +17,32 @@ const DIST = join(import.meta.dir, "..", "..", "apps", "web", "dist");
 const SHOWN = ["content-type", "cache-control", "x-content-type-options", "x-frame-options", "referrer-policy"];
 const WAIT_MS = 10_000;
 
-interface Probe {
+/** A browser's own words, since an edge setting that rewrites pages may leave other clients alone. */
+const BROWSER = {
+  "user-agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+  "accept-language": "en-US,en;q=0.9",
+};
+const NAVIGATION = {
+  ...BROWSER,
+  accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+  "sec-fetch-dest": "document",
+  "sec-fetch-mode": "navigate",
+  "sec-fetch-site": "none",
+};
+const WORKER_FETCH = {
+  ...BROWSER,
+  accept: "*/*",
+  "sec-fetch-dest": "empty",
+  "sec-fetch-mode": "cors",
+  "sec-fetch-site": "same-origin",
+};
+
+export interface Probe {
   readonly path: string;
-  readonly navigate?: boolean;
+  readonly headers?: Readonly<Record<string, string>>;
+  /** Follows a redirect, as the browser does for the worker; a page must answer without one. */
+  readonly follow?: boolean;
   readonly check: (response: Response, body: string) => string | undefined;
 }
 
@@ -55,7 +78,7 @@ export function isHealthyWebPayload(body: string): boolean {
   );
 }
 
-function probes(index: string, worker: string, policy: string, build: string): readonly Probe[] {
+export function probes(index: string, worker: string, policy: string, build: string): readonly Probe[] {
   const asset = entryOf(index);
   // The precache list sw.js carries names its URLs relative to the scope, without the leading slash.
   if (!worker.includes(asset.slice(1))) throw new Error(`dist/sw.js does not precache ${asset}`);
@@ -69,8 +92,11 @@ function probes(index: string, worker: string, policy: string, build: string): r
     return undefined;
   };
   return [
-    { path: "/", navigate: true, check: shell },
-    { path: "/pair", navigate: true, check: shell },
+    { path: "/", headers: NAVIGATION, check: shell },
+    { path: "/pair", headers: NAVIGATION, check: shell },
+    // The worker installs this page only when its hash is the build's (vite.config.ts, #4995): one byte changed on the way
+    // would refuse every later worker, in silence and for everyone.
+    { path: "/index.html", headers: WORKER_FETCH, follow: true, check: shell },
     {
       // #3043: the uptime check's liveness route, the Worker's own answer and never a page.
       path: "/healthz",
@@ -113,9 +139,12 @@ function probes(index: string, worker: string, policy: string, build: string): r
   ];
 }
 
-async function run(origin: string, probe: Probe): Promise<{ line: string; failure: string | undefined }> {
-  const headers: Record<string, string> = probe.navigate ? { accept: "text/html", "sec-fetch-mode": "navigate" } : {};
-  const response = await fetch(`${origin}${probe.path}`, { headers, redirect: "manual", cache: "no-store" });
+export async function run(origin: string, probe: Probe): Promise<{ line: string; failure: string | undefined }> {
+  const response = await fetch(`${origin}${probe.path}`, {
+    headers: { ...probe.headers },
+    redirect: probe.follow === true ? "follow" : "manual",
+    cache: "no-store",
+  });
   const body = await response.text();
   const shown = SHOWN.filter((name) => response.headers.has(name)).map((name) => `${name}: ${header(response, name)}`);
   const failure = response.status === 200 ? probe.check(response, body) : `status ${response.status}`;

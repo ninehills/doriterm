@@ -1,10 +1,10 @@
 import type { HcEvent } from "@doriface/protocol";
-import { applyEvent, fromSnapshot, type TerminalMap } from "../workspace/terminals.ts";
+import { applyEvent, fromSnapshot, type TerminalMap } from "./terminals.ts";
 import type { FeedLink, RosterLink } from "./link.ts";
 import { machineCount, type TerminalsState } from "./terminals-state.ts";
 
 export interface FeedSink {
-  readonly terminals: (state: TerminalsState) => void;
+  readonly terminals: (state: TerminalsState, byAddress: TerminalMap) => void;
   readonly event: (event: HcEvent) => void;
   /**
    * The feed can no longer vouch for what happened since its last event: a `missed` snapshot (hc dropped events for a
@@ -16,7 +16,8 @@ export interface FeedSink {
 
 export type Schedule = (run: () => void, inMs: number) => () => void;
 
-const timers: Schedule = (run, inMs) => {
+/** Real timers: what a Schedule is outside tests. */
+export const timers: Schedule = (run, inMs) => {
   const timer = setTimeout(run, inMs);
   return () => clearTimeout(timer);
 };
@@ -121,16 +122,15 @@ export class RosterFeed {
   /** A failed first answer is said with Try again (#819); one after the picture is in leaves the picture as it stands. */
   readonly #fail = (cause: unknown): void => {
     if (this.#closed) return;
-    this.#sink.terminals({
-      terminals: [...this.#map.values()],
-      loaded: this.#loaded,
-      machines: this.#machines,
-      error: String(cause),
-    });
+    this.#publish(String(cause));
   };
 
-  #publish(): void {
-    this.#loaded = true;
-    this.#sink.terminals({ terminals: [...this.#map.values()], loaded: true, machines: this.#machines, error: null });
+  #publish(error: string | null = null): void {
+    if (error === null) this.#loaded = true;
+    // applyEvent replaces this map rather than mutating it. Readers can keep the index for this exact list.
+    this.#sink.terminals(
+      { terminals: [...this.#map.values()], loaded: this.#loaded, machines: this.#machines, error },
+      this.#map,
+    );
   }
 }

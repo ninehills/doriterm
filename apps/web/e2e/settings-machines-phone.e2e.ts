@@ -42,7 +42,7 @@ test("a row with no control is only its text: no empty control line under it", a
   await skillOnHost(E2E_HOST_ENV, "install");
   const list = await openMachines(page);
   const own = list.getByRole("listitem").filter({ hasText: "studio" });
-  await expect(own).toContainText("Online");
+  await expect(own).toContainText("Connected");
   await expect(own).toContainText("Agent skill installed", { timeout: STATE_BOUND_MS });
   await expect(own.getByRole("button")).toHaveCount(0);
   expect(await extraHeight(own)).toBeCloseTo(0, 0);

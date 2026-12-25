@@ -2,15 +2,17 @@ import { Button, Notice, cn, useT } from "@doriface/ui";
 import { useState } from "react";
 import { useConnection, useConnectionSettings } from "../connection/store.ts";
 import { packName } from "../keybar/entries.ts";
-import { useKeyBarError, useKeyBarSettings } from "../keybar/store.ts";
+import { NewerKeyBarError, useKeyBarError, useKeyBarSettings } from "../keybar/store.ts";
 import { asSentence } from "../storage/sentence.ts";
 import { useHostPlatform } from "../terminal/host-os.ts";
+import { rememberedHostId } from "../terminal/known-host-os.ts";
 import { AddKeys } from "./add-keys.tsx";
 import { CustomKeySheet } from "./custom-key-sheet.tsx";
 import { KeyBarHero } from "./key-bar-hero.tsx";
 import { KeyBarList } from "./key-bar-list.tsx";
 import { PacksSheet } from "./packs-sheet.tsx";
-import { LinkRow, SettingsCard, captionClass, sectionStackClass } from "./settings-layout.tsx";
+import { captionClass, sectionStackClass } from "./row-classes.ts";
+import { LinkRow, SettingsCard } from "./settings-layout.tsx";
 
 type SheetId = "packs" | "custom" | null;
 
@@ -33,6 +35,7 @@ function useBarHost() {
     live,
     live === null && settings.hostName !== "" ? settings.hostName : undefined,
     state.phase !== "open",
+    rememberedHostId(settings),
   );
 }
 
@@ -79,7 +82,13 @@ export function KeyboardSection() {
           {tr("Shown above the keyboard on touch screens and in phone mode.")}
         </p>
       </div>
-      {error === null ? null : (
+      {error === null ? null : error instanceof NewerKeyBarError ? (
+        <Notice tone="warning" title={tr("The key bar was saved by a newer version of Doriterm")}>
+          {tr(
+            "This version shows the default keys and saves no changes, so the newer version's key bar stays as it is.",
+          )}
+        </Notice>
+      ) : (
         <Notice tone="error" title={tr("Key settings could not be read from this browser's storage")}>
           {tr("Changes are not saved, so the stored keys stay as they are. Reload the page to try again.")}{" "}
           {asSentence(error.message)}

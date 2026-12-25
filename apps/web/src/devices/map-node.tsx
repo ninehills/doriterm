@@ -1,7 +1,7 @@
 import { cn, useT } from "@doriface/ui";
 import { Monitor } from "lucide-react";
 import type { ReactNode } from "react";
-import type { MapPoint, OrbitNode } from "./map-layout.ts";
+import type { MapLabel, MapPoint, OrbitNode } from "./map-layout.ts";
 import type { LinkTone } from "./map-model.ts";
 
 /**
@@ -115,11 +115,14 @@ export function MapNode({
 /** This device at the orbit's centre: every link starts here. */
 export function HubNode({
   center,
+  label,
   line,
   selected,
   onSelect,
 }: {
   readonly center: MapPoint & { readonly r: number };
+  /** Where "This device" goes: the layout keeps every link and this machine's node clear of it (#3538). */
+  readonly label: MapLabel;
   readonly line: string;
   readonly selected: boolean;
   readonly onSelect: () => void;
@@ -145,12 +148,7 @@ export function HubNode({
           <Monitor />
         </span>
       </button>
-      <span
-        aria-hidden
-        className="dmap-label"
-        data-anchor="middle"
-        style={{ left: center.x, top: center.y - center.r - 19 }}
-      >
+      <span aria-hidden className="dmap-label" data-anchor="middle" style={{ left: label.x, top: label.y }}>
         <span className="dmap-name">{t("This device")}</span>
       </span>
     </>

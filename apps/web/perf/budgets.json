@@ -1,5 +1,5 @@
 {
-  "about": "Budgets B1-B18 of the perf/feel design (#3459). Each budget names its target, the value measured now, the surfaces it covers, the gate that checks it, and the A/A evidence its limit rests on. A ratio gate's limit is max(ratio x baseline, baseline + floor) with the floor from an A/A run on the same box, as bench/thresholds.json does; a deterministic gate holds a fixed limit.",
+  "about": "Budgets B1-B18 of the perf/feel design (#3459) and B19 (#4583). Each budget names its target, the value measured now, the surfaces it covers, the gate that checks it, and the A/A evidence its limit rests on. A ratio gate's limit is max(ratio x baseline, baseline + floor) with the floor from an A/A run on the same box, as bench/thresholds.json does; a deterministic gate holds a fixed limit.",
   "budgets": {
     "B1": {
       "name": "Frame time during any scripted interaction",
@@ -208,12 +208,12 @@
       "name": "Initial JS + CSS graph",
       "unit": "KB gzip",
       "target": 380,
-      "now": 471.0,
-      "limit": 480,
+      "now": 359.5,
+      "limit": 367,
       "surfaces": ["web", "pwa"],
       "gate": "perf/bundle-budget.ts, ci.yml Check job on every pull request",
-      "aa": "Deterministic: two builds of one tree give the same bytes, so the A/A floor is 0. 471.0 KB measured on dev c24a3ff3 (9 files: index.html, the entry, 6 modulepreloads, 1 stylesheet; gzip at zlib's default level, the figure Vite prints). #3459's baseline at d6180b2c was 468.2 KB.",
-      "why": "The limit is 9 KB (2%) above today's graph: a +50 KB initial import fails, and a few small features fit before anyone has to look. Lower it as the graph shrinks (#3465 removes about 19 KB, S2 aims at 380 KB)."
+      "aa": "Deterministic: two builds of one tree give the same bytes, so the A/A floor is 0. 359.5 KB measured after S2 (4 files: index.html, the entry, the rolldown runtime, 1 stylesheet; gzip at zlib's default level, the figure Vite prints), from 472.7 KB on dev fcacec3b. #3459's baseline at d6180b2c was 468.2 KB.",
+      "why": "The limit is 7.5 KB (2%) above today's graph: a +50 KB initial import fails, and a few small features fit before anyone has to look. S2 took the graph under the 380 KB target; lower the limit again as it shrinks."
     },
     "B11": {
       "name": "Desktop cold launch",
@@ -274,7 +274,7 @@
       "aa": "not measured (S4)"
     },
     "B15": {
-      "name": "Hidden page busy",
+      "name": "Deselected tab busy: streamed output in a tab that is not selected, the document visible",
       "unit": "share",
       "target": {
         "busyShare": 0.005
@@ -327,6 +327,17 @@
       "surfaces": ["desktop"],
       "gate": "W1 / S5",
       "aa": "ConPTY unmeasured (W1)"
+    },
+    "B19": {
+      "name": "Hidden document busy: another browser tab in front, output streamed and quiet",
+      "unit": "share",
+      "target": {
+        "busyShare": 0.005
+      },
+      "now": null,
+      "surfaces": ["laptop"],
+      "gate": "none; bun run bench:hidden reports it",
+      "aa": "not measured"
     }
   },
   "gates": {
@@ -338,7 +349,7 @@
     "restyled": {
       "ratio": 1.1,
       "floor": 50,
-      "why": "A/A (dev, two labels of one build, 5 interleaved rounds, one box): the typing scenarios moved 1-2 elements and agent-back about 5. The largest gap was space-tab-open's 110 (3981 vs 4091), a 1.028 ratio, stopped by the 1.1 ratio. Floor 50 (it was 200) so a scenario with a few hundred restyles can fail: the W1-C-like font-metrics regression adds +37% to type-latin (469 -> 645)."
+      "why": "A/A (dev, two labels of one build, 5 interleaved rounds, one box): the typing scenarios moved 1-2 elements, agent-back about 5, and space-tab-open -0.7% (1659 vs 1647, full 10-run span 1632-1663 after #4012 removed wall-clock streaming, cold font-load races, and ambient spinner ticks). Ratio 1.1 with floor 50 stays strict so real regressions fail (e.g. +37% on type-latin, 469 -> 645)."
     },
     "keyP50Ms": {
       "ratio": 1.25,

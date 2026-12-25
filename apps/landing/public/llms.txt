@@ -18,9 +18,10 @@
 
 ## Pages
 
-- Home: https://dori.ninehills.tech/
-- Docs: https://dori.ninehills.tech/docs/
-- MCP docs: https://dori.ninehills.tech/docs/mcp/
-- Privacy Policy: https://dori.ninehills.tech/privacy/
-- Telemetry & Diagnostics Notice (what optional analytics and crash reports send): https://dori.ninehills.tech/telemetry/
-- Web app: https://dori.ninehills.tech
+- [Home](https://dori.ninehills.tech/)
+- [Docs](https://dori.ninehills.tech/docs/)
+- [MCP docs](https://dori.ninehills.tech/docs/mcp/)
+- [Doriterm skill](https://dori.ninehills.tech/skill/)
+- [Privacy Policy](https://dori.ninehills.tech/privacy/)
+- [Telemetry & Diagnostics Notice (what optional analytics and crash reports send)](https://dori.ninehills.tech/telemetry/)
+- [Web app](https://dori.ninehills.tech)

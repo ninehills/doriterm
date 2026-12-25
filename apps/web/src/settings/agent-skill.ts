@@ -24,7 +24,7 @@ export interface SkillLine {
 
 /** How a person knows each skill: `doriterm` is the agent skill. */
 export const skillLabel = (name: string): string =>
-  name === "doriterm" ? t("Agent skill") : t("{name} skill", { name });
+  name === "doriterm" ? t("Agent skill") : name === "doriterm-dsp" ? t("omo extension") : t("{name} skill", { name });
 
 /** One skill's line and the action it asks for; a copy changed by hand is named, since no update will touch it. */
 function oneLine({ name, bundled, dirs }: NamedSkillStatus): { readonly text: string; readonly action: Action } | null {

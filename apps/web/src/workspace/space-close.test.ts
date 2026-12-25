@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { HcRpcError, type JsonObject, type Terminal } from "@doriface/protocol";
+import { HcRpcError, type JsonObject, type MachineView, type Terminal } from "@doriface/protocol";
 import { docSpaces, type DocEdit } from "@doriface/protocol/layout";
+import { spaceKey } from "../layout/view.ts";
 import { layoutSpaces, type ListedSpace } from "./model.ts";
 import { phoneSpaces } from "./phone-space-rows.ts";
 import type { SessionCalls } from "./session-actions.ts";
-import { closeCounts, closeRefusal, closeSpace } from "./space-close.ts";
-import type { MachineLayout } from "./use-layout-docs.ts";
+import { closeCounts, closeRefusal, closeSpace, spaceWaiting } from "./space-close.ts";
+import { LAYOUT_LOADING, type MachineLayout } from "./use-layout-docs.ts";
 
 const terminal = (fields: Partial<Terminal>): Terminal => ({
   address: "t1",
@@ -143,6 +144,14 @@ describe("closing a space", () => {
     const hc = hcEnds({ t2: "unreachable" });
     await expect(closeSpace(hc.calls, layouts, spaces, TERMINALS, id("api"))).rejects.toThrow("unreachable");
     expect(hc.ended).toEqual(["t1"]);
+    expect(docSpaces(here.state.doc).map((each) => each.id)).toEqual(["spc-api", "spc-web", "spc-docs"]);
+  });
+
+  test("a close whose only live session will not end writes nothing", async () => {
+    const { here, layouts, spaces, id } = setup();
+    await expect(
+      closeSpace(hcEnds({ t4: "unreachable" }).calls, layouts, spaces, TERMINALS, id("web")),
+    ).rejects.toThrow("unreachable");
     expect(here.state.writes).toBe(0);
   });
 
@@ -184,6 +193,31 @@ describe("closing a space", () => {
     expect(kept).toEqual(["t2"]);
   });
 
+  test("a partly failed close takes the ended sessions' panes out in its one write, and keeps the space (#1742)", async () => {
+    const { here, there, layouts, spaces, id } = setup();
+    // t1's End goes through, t2's fails: the close fails, but t1 has ended.
+    const hc = hcEnds({ t2: "unreachable" });
+    const dropped: string[] = [];
+    const kept: string[] = [];
+    await expect(
+      closeSpace(hc.calls, layouts, spaces, TERMINALS, id("api"), {
+        closing: (addresses) => dropped.push(...addresses),
+        kept: (address) => kept.push(address),
+      }),
+    ).rejects.toThrow("unreachable");
+    // The close took every drop signal of t1, so nothing else removes its pane: the close's own write must.
+    expect(dropped).toEqual(["t1", "t2"]);
+    expect(kept).toEqual(["t2"]);
+    // One write for the whole action, so a refused write says so once.
+    expect(here.state.writes).toBe(1);
+    expect(there.state.writes).toBe(0);
+    const after = layoutSpaces([{ ...here.layout, doc: here.state.doc }, there.layout], TERMINALS);
+    const api = after.find((each) => each.id === id("api"));
+    // t1's tab is gone without a reload; t2 still runs and the finished t3 keeps its tab for the dead-pane check.
+    expect(api?.addresses).toEqual(["t2", "t3"]);
+    expect(api?.tabs).toBe(2);
+  });
+
   test("a space no layout holds is refused with why", () => {
     const { layouts, id } = setup();
     expect(closeRefusal(layouts, "spc-gone")).toBe("This space is no longer in the layout.");
@@ -210,5 +244,51 @@ describe("what a space's Close question counts (#2135)", () => {
   test("a space no list holds counts nothing", () => {
     expect(closeCounts(undefined, TERMINALS, true)).toEqual({ tabs: 0, terminals: 0 });
     expect(closeCounts(undefined, TERMINALS, false)).toEqual({ tabs: 0, terminals: 0 });
+  });
+});
+
+/** The pinned line a mesh reconciler adds for a member (groups.ts). */
+const MEMBER_LINE = `'/opt/doriface-host' connect --mesh --state-dir '/var/lib/doriface' ${"a".repeat(25)}q`;
+
+const says = (
+  readOnly: string,
+  state: string,
+  options: { member?: boolean; cutOff?: boolean; here?: boolean } = {},
+) => {
+  const { member = false, cutOff = false, here = false } = options;
+  const layout = {
+    machine: here ? null : "box",
+    machineId: here ? null : "m-box",
+    doc: { spaces: [space("spc-api", "api", "", [tab("a1", "t1")])] },
+    loaded: true,
+    readOnly,
+    edit: () => Promise.resolve(true),
+  } satisfies MachineLayout;
+  const view = {
+    id: "m-box",
+    name: "box",
+    state,
+    via: true,
+    target: member ? MEMBER_LINE : "ssh box",
+  } as MachineView;
+  return spaceWaiting([layout], [view], spaceKey(layout.machineId, "spc-api"), cutOff);
+};
+
+describe("what the menu says while Rename and Close wait (#5264)", () => {
+  test("an offline machine: how to leave it for good, in the words Settings uses for it", () => {
+    expect(says("box is offline", "unreachable")).toContain("remove it in Settings, Machines");
+    expect(says("box is offline", "unreachable", { member: true })).toContain("disconnect it in Settings, Machines");
+  });
+
+  test("a machine that is only reconnecting, or this page's own line being down, is no reason to give it up", () => {
+    const waits = "come back by themselves.";
+    expect(says("box is reconnecting", "reconnecting")).toEndWith(waits);
+    expect(says("box is offline", "unreachable", { cutOff: true })).toEndWith(waits);
+    expect(says(LAYOUT_LOADING, "connected")).toEndWith(waits);
+  });
+
+  test("a layout this version cannot read does not come back by waiting", () => {
+    const newer = "this layout has a newer format, which this version of Doriterm cannot edit";
+    for (const here of [true, false]) expect(says(newer, "connected", { here })).toEndWith("cannot edit");
   });
 });

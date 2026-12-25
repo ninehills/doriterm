@@ -33,11 +33,20 @@ async function pairWithDirectAddress(page: Page, host: FakeRelayHost): Promise<v
  * The shell's forwarder, stubbed: `forward` is what each forward answers. The targets the page asks to forward are kept
  * on the window, so the spec can verify which candidates were probed.
  */
-async function withForwarder(page: Page, forward: { readonly url: string } | { readonly refused: string }) {
+async function withForwarder(page: Page, forward: { readonly url: string }) {
   await page.addInitScript((answer) => {
     const targets: string[] = [];
-    Reflect.set(window, "__directTargets", targets);
+    const recorded = { targets, atBoot: undefined as string[] | undefined };
+    Reflect.set(window, "__directTargets", recorded);
     Reflect.set(window, "doriface", {
+      // The desktop boot path requires this method. The paired relay session should never call it.
+      startLocalHost: () => {
+        throw new Error("unexpected local host start");
+      },
+      // The first window paint ends synchronous desktop setup. Later store updates also report a target.
+      setWindowBackground: () => {
+        recorded.atBoot ??= [...targets];
+      },
       setDirectTarget: (target: string) => {
         if (target !== "") targets.push(target);
         return Promise.resolve(true);
@@ -51,7 +60,8 @@ async function withForwarder(page: Page, forward: { readonly url: string } | { r
   }, forward);
 }
 
-const directTargets = (page: Page): Promise<unknown> => page.evaluate(() => Reflect.get(window, "__directTargets"));
+const directTargets = (page: Page) =>
+  page.evaluate(() => Reflect.get(window, "__directTargets") as { targets: string[]; atBoot?: string[] });
 
 test.describe("the desktop shell's connection path label (#1435)", () => {
   let host: FakeRelayHost;
@@ -71,7 +81,7 @@ test.describe("the desktop shell's connection path label (#1435)", () => {
     const path = page.locator("[data-connection-path]");
     await expect(path).toHaveAttribute("data-connection-path", "direct", { timeout: 30_000 });
     await expect(path).toHaveText(/^(Direct|Local)$/);
-    const targets = await directTargets(page);
+    const { targets } = await directTargets(page);
     expect(Array.isArray(targets) && targets.length > 0).toBe(true);
   });
 

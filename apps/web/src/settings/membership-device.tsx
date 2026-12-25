@@ -16,7 +16,8 @@ import { RestoreSetting } from "../restore/restore-setting.tsx";
 import { forgetStorageMark } from "../storage/storage-mark.ts";
 import { useNow } from "../workspace/use-now.ts";
 import { BrowserMemberList, RevokeCommand } from "./browser-members.tsx";
-import { MeshDevice, MeshMachineList, sortedMachines } from "./mesh-device.tsx";
+import { sortedMachines } from "./machine-choice.ts";
+import { MeshDevice, MeshMachineList } from "./mesh-device.tsx";
 import { MeshPicker } from "./mesh-picker.tsx";
 
 export function RemovedMembership() {
@@ -127,7 +128,7 @@ export function MembershipDeviceSection() {
         mesh={mesh.mesh}
         fingerprint={fingerprintOf(base64urlDecode(mesh.self.signPub))}
         installed={runsInstalled()}
-        online={entries.filter((entry) => entry.state.phase === "open").length}
+        entries={entries}
         onLeave={() => setLeaving(true)}
       />
       <LeaveMeshDialog open={leaving} close={() => setLeaving(false)} />

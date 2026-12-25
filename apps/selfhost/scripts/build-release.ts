@@ -444,6 +444,8 @@ async function main(): Promise<void> {
         process.execPath,
         "build",
         "--compile",
+        "--no-compile-autoload-dotenv",
+        "--no-compile-autoload-bunfig",
         `--target=${HOST_COMPILE_TARGETS[target]}`,
         "--define",
         `DORIFACE_BUILD_VERSION=${JSON.stringify(version)}`,

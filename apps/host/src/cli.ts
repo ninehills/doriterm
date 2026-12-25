@@ -14,6 +14,7 @@ import {
   webOriginFromEnv,
 } from "./env-config.ts";
 import { HostRefused } from "./control.ts";
+import { auditCommand } from "./commands/audit.ts";
 import { CONNECT_USAGE, connectCommand } from "./commands/connect.ts";
 import { DEVICES_USAGE, devicesCommand } from "./commands/devices.ts";
 import { FINGERPRINT_USAGE, fingerprintCommand } from "./commands/fingerprint.ts";
@@ -25,6 +26,7 @@ import { relayCommand } from "./commands/relay.ts";
 import { hostAgentSkill, SKILL_USAGE, skillCommand } from "./commands/skill.ts";
 import { TELEMETRY_USAGE, telemetryCommand } from "./commands/telemetry.ts";
 import { installHerdrCore } from "./commands/install-hc.ts";
+import { runsFromSource } from "./mesh/program.ts";
 import { HOST_VERSION, startHost } from "./host.ts";
 import {
   notUpdatable,
@@ -39,6 +41,7 @@ import { updaterId } from "./self-update/rollout.ts";
 import { scheduleSelfUpdate } from "./self-update/schedule.ts";
 import { selfUpdate } from "./self-update/self-update.ts";
 import { assertListenAllowed, parseListen } from "./listen.ts";
+import { startedByService } from "./started-by-service.ts";
 import { asStartupError, STARTUP_EXIT_CODES, StartupError, startupErrorLine } from "./startup-error.ts";
 import { defaultStateDir } from "./state/files.ts";
 import { resolveRelayTraffic } from "./relay/traffic.ts";
@@ -69,6 +72,7 @@ async function main(args: readonly string[]): Promise<void> {
   }
   // The commands that answer an exit code and leave nothing running.
   const coded: Readonly<Record<string, (args: readonly string[]) => Promise<number>>> = {
+    audit: (given) => auditCommand(given, out),
     devices: (given) => devicesCommand(given, out),
     mcp: (given) => mcpCommand(given, out),
     mesh: (given) => meshCommand(given, out),
@@ -106,6 +110,23 @@ function pushOrigin(value: string): string {
   return new URL(value).origin;
 }
 
+/** How long a host whose app is gone may take to stop, a core that hangs included. */
+const APP_GONE_STOP_MS = 5_000;
+
+/**
+ * Resolves once the app that holds this host's standard input is gone: the system ends the pipe however the app ends. The
+ * process exits then by itself within {@link APP_GONE_STOP_MS}, whatever the host's own stop waits for.
+ */
+async function appIsGone(): Promise<void> {
+  await Bun.stdin
+    .stream()
+    .pipeTo(new WritableStream())
+    .catch(() => undefined);
+  // The log went to the same app: a line nobody reads must not cut the stop short.
+  process.stderr.on("error", () => undefined);
+  setTimeout(() => process.exit(1), APP_GONE_STOP_MS);
+}
+
 async function serve(args: readonly string[]): Promise<void> {
   const { values } = parseArgs({
     args: [...args],
@@ -117,6 +138,7 @@ async function serve(args: readonly string[]): Promise<void> {
       session: { type: "string" },
       token: { type: "string" },
       "print-token": { type: "boolean", default: false },
+      "exit-with-stdin": { type: "boolean", default: false },
       "unsafe-listen": { type: "boolean", default: false },
       "direct-listen": { type: "string" },
       "lan-listen": { type: "string" },
@@ -191,6 +213,10 @@ async function serve(args: readonly string[]): Promise<void> {
   assertListenAllowed(listen, values["unsafe-listen"]);
   // A terminal's token is its own (OSC 7577): one this host inherited never reaches the core or what it starts.
   delete process.env[TOKEN_VAR];
+  // The skill copies in a person's home are the installed host's: a built one, or a checkout this machine's service runs
+  // (docs/install.md). A checkout someone tries or tests must not replace them.
+  const installed = !runsFromSource() || startedByService();
+  const appGone = values["exit-with-stdin"] ? appIsGone() : undefined;
   // Past this point the command line was accepted: a failure is the host's, never a reason to print the usage.
   const host = await startHost({
     listen,
@@ -208,6 +234,7 @@ async function serve(args: readonly string[]): Promise<void> {
     pushServices,
     webOrigin,
     skill: hostAgentSkill(stateDir),
+    skillAtStart: installed ? "update" : "leave",
     resume: !values["no-resume"],
     requirePq: values["require-pq"],
     log,
@@ -224,11 +251,16 @@ async function serve(args: readonly string[]): Promise<void> {
     log(`end-to-end encrypted at ${e2ee.url}${lan}; host ${e2ee.hostId}, fingerprint ${e2ee.fingerprint}`);
   }
   if (host.relayUrl !== undefined) log(`reachable through the relay ${host.relayUrl}`);
+  if (!installed)
+    log("started by hand from source: installed agent skills are left as they are; `skill install` updates them");
   if (localOnly) log("local-only: no relay; only this computer reaches this host");
   if (values["print-token"]) process.stdout.write(`${token}\n`);
   else if (given === "") log("generated a token; pass --print-token to see it");
 
+  let stopping = false;
   const shutdown = (signal: string): void => {
+    if (stopping) return;
+    stopping = true;
     log(`${signal}: closing all pipes`);
     host.stop().then(
       () => process.exit(0),
@@ -240,6 +272,7 @@ async function serve(args: readonly string[]): Promise<void> {
   };
   process.once("SIGINT", () => shutdown("SIGINT"));
   process.once("SIGTERM", () => shutdown("SIGTERM"));
+  void appGone?.then(() => shutdown("the app that started this host is gone"));
 
   // The host a desktop app starts from its own resources is replaced with the app and passes no --auto-update.
   const binary = updatableBinary(process.execPath);
@@ -254,6 +287,8 @@ async function serve(args: readonly string[]): Promise<void> {
             currentVersion: HOST_VERSION,
             binary,
             updaterId: updaterId(stateDir),
+            stateDir,
+            log,
           }),
         ),
       onUpdated: () => shutdown("self-update"),
@@ -261,6 +296,10 @@ async function serve(args: readonly string[]): Promise<void> {
     });
   }
 }
+
+// A log line nobody reads is dropped: with no listener, a failed write (EPIPE once the reader is gone) ends the host and
+// every client's connection with it (#5023).
+process.stderr.on("error", () => undefined);
 
 main(Bun.argv.slice(2)).catch((error: unknown) => {
   if (error instanceof StartupError) {

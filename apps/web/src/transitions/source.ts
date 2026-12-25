@@ -1,6 +1,15 @@
 import { enclosingSource, type TransitionOrigins, type TransitionSource } from "@doriface/ui";
 import { useRouter, useRouterState } from "@tanstack/react-router";
-import { createContext, type RefObject, use, useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  createContext,
+  type RefObject,
+  use,
+  useCallback,
+  useInsertionEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 import type { PhoneNavigation } from "../workspace/use-phone-route.ts";
 
 const ENTRY_KEY = "__TSR_key";
@@ -33,7 +42,7 @@ export function phoneView(phone: PhoneNavigation): string {
 function snapshot(place: Place | null, trigger: Element | null): TransitionSource {
   const element =
     trigger ??
-    document.activeElement?.closest('[role="dialog"],[data-focused="true"]') ??
+    document.activeElement?.closest('dialog[open][aria-modal="true"],[role="dialog"],[data-focused="true"]') ??
     document.querySelector('[data-push-layer="current"],[data-keyboard-mode]');
   const parent = enclosingSource(element) ?? place;
   return {
@@ -87,6 +96,11 @@ export function useTransitionSources() {
   }, [router, capture]);
   const entry = pending.current;
   const route = entry && entry.key === key ? entry.source : null;
-  const source = useMemo<TransitionOrigins>(() => ({ route, capture }), [route, capture]);
+  // The committed route's, not a later navigation's. Refs attach after insertion effects and before layout effects.
+  const shown = useRef(route);
+  useInsertionEffect(() => {
+    shown.current = route;
+  }, [route]);
+  const source = useMemo<TransitionOrigins>(() => ({ route: () => shown.current, capture }), [capture]);
   return { active, source };
 }

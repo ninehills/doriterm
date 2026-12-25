@@ -1,26 +1,39 @@
 import { batchBytes, encodeBatch, RELAY_MESSAGE_CAP } from "./wire/index.ts";
 
+/** What became of a frame the batcher held: it left on the socket, or it never will. */
+export type FrameFate = "sent" | "lost";
+/** Tells a frame's sender whether the socket took what it queued; a lost frame must fail its send. */
+export type FrameSettled = (fate: FrameFate) => void;
+
+interface Held {
+  readonly frame: Uint8Array<ArrayBuffer>;
+  readonly settled: FrameSettled;
+}
+
 /**
  * Coalesces an uplink's outgoing mux frames (contract v1.13, `?batch=1`): frames pushed within one window leave as a
  * single BATCH message, in push order, never over {@link RELAY_MESSAGE_CAP}. A window that holds one frame sends it as
  * it is, so a lone frame costs no extra bytes. `windowMs` 0 flushes at the end of the current task (a microtask).
+ *
+ * Each held frame owns its settlement: a flush tells every sender whether the socket took the message, and a drop
+ * (the socket the frames were for is gone) fails them, so a send never reports success for bytes the socket lost.
  */
 export class FrameBatcher {
-  readonly #send: (message: Uint8Array<ArrayBuffer>) => void;
+  readonly #send: (message: Uint8Array<ArrayBuffer>) => boolean;
   readonly #windowMs: number;
-  #frames: Uint8Array<ArrayBuffer>[] = [];
+  #frames: Held[] = [];
   #frameBytes = 0;
   #scheduled = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(send: (message: Uint8Array<ArrayBuffer>) => void, windowMs = 0) {
+  constructor(send: (message: Uint8Array<ArrayBuffer>) => boolean, windowMs = 0) {
     this.#send = send;
     this.#windowMs = windowMs;
   }
 
-  push(frame: Uint8Array<ArrayBuffer>): void {
+  push(frame: Uint8Array<ArrayBuffer>, settled: FrameSettled): void {
     if (batchBytes(this.#frames.length + 1, this.#frameBytes + frame.byteLength) > RELAY_MESSAGE_CAP) this.flush();
-    this.#frames.push(frame);
+    this.#frames.push({ frame, settled });
     this.#frameBytes += frame.byteLength;
     if (this.#scheduled) return;
     this.#scheduled = true;
@@ -36,14 +49,19 @@ export class FrameBatcher {
     this.#frameBytes = 0;
     const [only] = frames;
     if (only === undefined) return;
-    this.#send(frames.length === 1 ? only : encodeBatch(frames));
+    const fate = this.#send(frames.length === 1 ? only.frame : encodeBatch(frames.map((held) => held.frame)))
+      ? "sent"
+      : "lost";
+    for (const held of frames) held.settled(fate);
   }
 
-  /** Forgets what is queued: the socket it was for is gone. */
+  /** Forgets what is queued: the socket it was for is gone. Every held frame's sender is told it was lost. */
   drop(): void {
     this.#reset();
+    const frames = this.#frames;
     this.#frames = [];
     this.#frameBytes = 0;
+    for (const held of frames) held.settled("lost");
   }
 
   #reset(): void {

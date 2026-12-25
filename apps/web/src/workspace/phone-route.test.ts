@@ -1,6 +1,6 @@
 import { backgroundRoute } from "../transitions/presentation.ts";
 import { describe, expect, test } from "bun:test";
-import { PHONE_LIST, phoneHref, phoneParent, phoneRoute, spaceBackDepth } from "./phone-route.ts";
+import { PHONE_LIST, phoneHref, phoneParent, phoneRoute, reroutedRoute, spaceBackDepth } from "./phone-route.ts";
 
 describe("the phone's place, read from and written to the list's address", () => {
   test("a space screen and a terminal opened from it round-trip through the address", () => {
@@ -36,6 +36,29 @@ describe("the phone's place, read from and written to the list's address", () =>
     expect(phoneRoute({ s: "s1", sheet: "switch" })).toEqual({ ...PHONE_LIST, space: "s1" });
     expect(phoneHref({ ...PHONE_LIST, sheet: true })).toBe("/");
     expect(phoneRoute({ t: "local/tb-1", sheet: "other" }).sheet).toBe(false);
+  });
+});
+
+const placeAt = (space: string | null, terminal: string | null) => ({ ...PHONE_LIST, space, terminal });
+
+describe("a place made through one core, read through another (#2588)", () => {
+  test("the core's own space and terminal are named by its id through another core, and bare again through it", () => {
+    expect(reroutedRoute(placeAt("space:s1", "local:t7"), "c", "m")).toEqual(placeAt("space:c/s1", "id:c/t7"));
+    expect(reroutedRoute(placeAt("space:m/s2", "id:m/t3"), "c", "m")).toEqual(placeAt("space:s2", "local:t3"));
+  });
+
+  test("a third machine's keys, a name-keyed terminal and a place read through the core that made it stay as they are", () => {
+    expect(reroutedRoute(placeAt("space:x/s3", "id:x/t1"), "c", "m")).toEqual(placeAt("space:x/s3", "id:x/t1"));
+    expect(reroutedRoute(placeAt(null, "name:box/t4"), "c", "m")).toEqual(placeAt(null, "name:box/t4"));
+    expect(reroutedRoute(placeAt("space:s1", "local:t7"), "c", "c")).toEqual(placeAt("space:s1", "local:t7"));
+  });
+
+  test("a pane opened from the space's tab map follows its tab", () => {
+    const route = { ...placeAt("space:s1", null), panel: { tab: "tb1", pane: "p2" } };
+    expect(reroutedRoute(route, "c", "m")).toEqual({
+      ...placeAt("space:c/s1", null),
+      panel: { tab: "c/tb1", pane: "p2" },
+    });
   });
 });
 

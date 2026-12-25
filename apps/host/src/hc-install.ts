@@ -7,11 +7,19 @@
  */
 import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, existsSync, linkSync, symlinkSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { compareHcVersions } from "@doriface/protocol";
-import { fetchOk, type HcInstallPhase, HcInstallError, hcReleasesUrl, hcTarget, signedRelease } from "./hc-release.ts";
+import {
+  fetchOk,
+  type HcInstallPhase,
+  HcInstallError,
+  type HcRelease,
+  hcReleasesUrl,
+  hcTarget,
+  signedRelease,
+} from "./hc-release.ts";
 import { extract, installBundle, isExecutable, run } from "./hc-unpack.ts";
 
 // The floor and the version order are shared with the client, which checks a core it reached against the same floor.
@@ -25,9 +33,17 @@ export {
   type HcTarget,
   hcTarget,
   parseHcManifest,
+  signedRelease,
 } from "./hc-release.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
+
+/** A herdr-core archive that came with the app, for a computer herdr-core itself has no build for. */
+export interface ShippedCore {
+  readonly path: string;
+  readonly version: string;
+  readonly sha256: string;
+}
 
 export interface HcInstallOptions {
   readonly home: string;
@@ -35,6 +51,8 @@ export interface HcInstallOptions {
   readonly platform?: NodeJS.Platform | undefined;
   readonly arch?: string | undefined;
   readonly onPhase?: ((phase: HcInstallPhase) => void) | undefined;
+  /** Installed instead of a download; its sha256 is compiled into the caller, so nothing else can stand in for it. */
+  readonly shipped?: ShippedCore | undefined;
   /** For tests: the keys a manifest's signature must be by; every caller in a shipped build leaves the compiled ones. */
   readonly trustedKeys?: readonly string[] | undefined;
 }
@@ -61,21 +79,51 @@ const onPath = (name: string, env: Env): boolean =>
     .filter((dir) => dir !== "")
     .some((dir) => isExecutable(join(dir, name)));
 
+/** herdr-core's own signed release for this computer; refused where it has no build. */
+async function signedBuild(
+  options: HcInstallOptions,
+  platform: NodeJS.Platform,
+  arch: string,
+  releases: string,
+  phase: (next: HcInstallPhase) => void,
+): Promise<HcRelease> {
+  const target = hcTarget(platform, arch);
+  if (target === undefined) throw new HcInstallError("target", `herdr-core has no build for ${platform} ${arch}`);
+  return signedRelease({
+    releases,
+    pinned: options.env["HC_VERSION"],
+    target,
+    trustedKeys: options.trustedKeys,
+    phase,
+  });
+}
+
+async function downloaded(
+  url: string,
+  releases: string,
+  update: boolean,
+  phase: (next: HcInstallPhase) => void,
+): Promise<Uint8Array> {
+  phase("download");
+  // As install.sh: only a plain URL on the release server in use is marked for its download counter.
+  const plain = url.startsWith(`${releases}/`) && !/[?#]/.test(url);
+  const marked = plain ? `${url}?src=${update ? "update" : "install"}` : url;
+  return new Uint8Array(await (await fetchOk(marked, "download", "the download")).arrayBuffer());
+}
+
 /** Downloads, verifies and installs herdr-core for this user; never runs anything it did not verify first. */
 export async function installHc(options: HcInstallOptions): Promise<HcInstalled> {
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
   const { env, home } = options;
   const phase = (next: HcInstallPhase): void => options.onPhase?.(next);
-  const target = hcTarget(platform, arch);
-  if (target === undefined) throw new HcInstallError("manifest", `herdr-core has no build for ${platform} ${arch}`);
   const windows = platform === "win32";
   const exe = windows ? "herdr-core.exe" : "herdr-core";
   const bin = hcInstallDir(platform, home, env);
   const installed = join(bin, exe);
   const releases = hcReleasesUrl(env);
-  const pinned = env["HC_VERSION"];
-  const release = await signedRelease({ releases, pinned, target, trustedKeys: options.trustedKeys, phase });
+  const { shipped } = options;
+  const release = shipped ?? (await signedBuild(options, platform, arch, releases, phase));
   // A signed but older manifest (a rolled-back latest.json) never downgrades: asked of the herdr-core already
   // installed, before anything is downloaded, let alone run.
   if (existsSync(installed)) {
@@ -88,11 +136,10 @@ export async function installHc(options: HcInstallOptions): Promise<HcInstalled>
     }
   }
 
-  phase("download");
-  // As install.sh: only a plain URL on the release server in use is marked for its download counter.
-  const plain = release.url.startsWith(`${releases}/`) && !/[?#]/.test(release.url);
-  const download = plain ? `${release.url}?src=${existsSync(installed) ? "update" : "install"}` : release.url;
-  const archive = new Uint8Array(await (await fetchOk(download, "download", "the download")).arrayBuffer());
+  const archive =
+    "url" in release
+      ? await downloaded(release.url, releases, existsSync(installed), phase)
+      : new Uint8Array(await readFile(release.path));
 
   phase("verify");
   const got = createHash("sha256").update(archive).digest("hex");
@@ -159,6 +206,10 @@ export async function installHc(options: HcInstallOptions): Promise<HcInstalled>
     if (error instanceof HcInstallError) throw error;
     throw new HcInstallError("install", error instanceof Error ? error.message : String(error), { cause: error });
   } finally {
-    await rm(tmp, { recursive: true, force: true });
+    // Windows on ARM refused to delete the herdr-core.exe that had just answered --version (EPERM). What stays behind is
+    // a folder in the temporary directory, never a reason to call the install failed (#4744).
+    await rm(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch((error: unknown) =>
+      console.error(`doriface-host: ${tmp} was not removed: ${error instanceof Error ? error.message : String(error)}`),
+    );
   }
 }

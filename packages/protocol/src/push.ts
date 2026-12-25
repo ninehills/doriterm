@@ -17,7 +17,7 @@ export const ALL_NOTICE_EVENTS: NoticeEvents = { input: true, permission: true, 
 
 export interface PushPrefs {
   readonly events: NoticeEvents;
-  /** Machine ids (`local`, `machine:<name>`) whose terminals send this device no notice. */
+  /** The machines whose terminals send this device no notice, by `muteKey` (push-mutes.ts). */
   readonly muted: readonly string[];
 }
 
@@ -51,10 +51,6 @@ export function parsePushNotice(value: unknown): PushNotice | undefined {
   if (v !== 1 || !isNoticeId(n) || !isKind(k) || typeof h !== "string" || !HOST_ID.test(h)) return undefined;
   return { v, n, k, h };
 }
-
-/** The machine id a notice's terminal is muted by: `local` for this host's core, `machine:<name>` for an added one. */
-export const noticeMachineId = (machine: string | undefined): string =>
-  machine === undefined ? "local" : `machine:${machine}`;
 
 /** A line on the push stream is at most this many bytes, its LF included. */
 export const MAX_PUSH_LINE = 4096;

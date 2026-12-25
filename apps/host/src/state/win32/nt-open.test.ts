@@ -1,7 +1,9 @@
+import { ptr } from "bun:ffi";
 import { describe, expect, test } from "bun:test";
 import {
   CONTENTION_WAIT_MS,
   ntPath,
+  objectAttributes,
   ntRequest,
   openRetrying,
   STATUS_FILE_LOCK_CONFLICT,
@@ -97,6 +99,24 @@ describe("the NtCreateFile request is the one CreateFileW makes", () => {
 
   test("a relative path is refused", () => {
     expect(() => ntPath("state\\x")).toThrow(RangeError);
+  });
+
+  test("the OBJECT_ATTRIBUTES block holds its UNICODE_STRING and NT path itself, so no address it carries can be collected", () => {
+    const block = objectAttributes("C:\\Users\\a\\state\\host-keys.json", 0x1234n);
+    const base = BigInt(ptr(block));
+    const view = new DataView(block.buffer, block.byteOffset, block.byteLength);
+    const unicodeAt = Number(view.getBigUint64(16, true) - base);
+    const nameAt = Number(view.getBigUint64(unicodeAt + 8, true) - base);
+    const length = view.getUint16(unicodeAt, true);
+    expect(view.getUint32(0, true)).toBe(48);
+    expect(view.getUint32(24, true)).toBe(0x40);
+    expect(view.getBigUint64(32, true)).toBe(0x1234n);
+    expect(unicodeAt).toBe(48);
+    expect(view.getUint16(unicodeAt + 2, true)).toBe(length);
+    expect(nameAt + length).toBe(block.byteLength);
+    expect(Buffer.from(block.subarray(nameAt, nameAt + length)).toString("utf16le")).toBe(
+      "\\??\\C:\\Users\\a\\state\\host-keys.json",
+    );
   });
 
   test("CREATE_NEW with write-through on a file; OPEN_EXISTING with backup semantics on a folder", () => {

@@ -3,7 +3,7 @@ import { useId, type KeyboardEvent, type Ref } from "react";
 import { t, useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import { IconButton } from "./icon-button.tsx";
-import { fieldLabelClass } from "./input.tsx";
+import { fieldLabelClass } from "./control-styles.ts";
 
 export interface FindBarProps {
   readonly query: string;
@@ -59,8 +59,7 @@ export function FindBar({
   const stepping = result !== null && result.total > 0;
   const id = useId();
   return (
-    <div
-      role="search"
+    <search
       data-slot="find-bar"
       className={cn(
         "flex items-center gap-1 rounded-md border border-border bg-popover py-1 pr-1 pl-2 text-popover-foreground shadow-overlay",
@@ -109,6 +108,6 @@ export function FindBar({
         onClick={onNext}
       />
       <IconButton label={tr("Close find")} keys={["Esc"]} icon={<X aria-hidden />} onClick={onClose} />
-    </div>
+    </search>
   );
 }

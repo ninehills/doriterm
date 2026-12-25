@@ -1,4 +1,4 @@
-import { LOG_WARN_RECORDS, MAX_OPEN_RECORDS, MAX_RECORDS } from "@doriface/mesh";
+import { LOG_WARN_RECORDS, MAX_OPEN_RECORDS, MAX_RECORDS, MAX_STORED_RECORDS } from "@doriface/mesh";
 import {
   type DirectTransport,
   type MeshMemberStatus,
@@ -26,7 +26,7 @@ function stuckLine(reason: MeshStuckReason, nameOf: (hostId: string) => string):
     case "removed_undecidable":
       return "removed by an undecidable revoke";
     case "log_full":
-      return reason.records < MAX_RECORDS
+      return reason.records < MAX_STORED_RECORDS
         ? `mesh log full (${reason.records}): only removals of other members still fit`
         : `mesh log full (${reason.records}): no record fits any more, removals included`;
     case "counter_behind":

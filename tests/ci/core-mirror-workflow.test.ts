@@ -78,6 +78,13 @@ test("production takes only a version staging already serves, checked before any
   expect(gate).toBeLessThan(at("release-r2.ts core-fetch", checks));
 });
 
+test("production mirrors only the archives named in the manifest staging signed; staging names no staged origin", () => {
+  expect(mirror?.env?.["STAGED_ORIGIN"]).toBe(
+    "${{ inputs.target == 'production' && 'https://staging.dori.ninehills.tech' || '' }}",
+  );
+  expect(steps[at("release-r2.ts core-mirror")]?.run).toContain('${STAGED_ORIGIN:+--staged-origin "$STAGED_ORIGIN"}');
+});
+
 test("every action is pinned to a full commit", () => {
   const uses = [...checks, ...steps].flatMap((step) => (step.uses === undefined ? [] : [step.uses]));
   expect(uses.length).toBeGreaterThan(0);

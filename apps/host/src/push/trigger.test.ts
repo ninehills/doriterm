@@ -34,6 +34,15 @@ describe("which status changes are notices", () => {
     });
   });
 
+  test("an added machine's terminal names its machine even when hc leaves `machine` out of the event (#2567)", () => {
+    const trigger = new NoticeTrigger();
+    expect(trigger.event(statusEvent("studio/t1", { state: "done" }), 0)).toEqual({
+      terminal: "studio/t1",
+      machine: "studio",
+      kind: "done",
+    });
+  });
+
   test("one terminal flapping into the same state is one notice per window", () => {
     const trigger = new NoticeTrigger();
     const at = (ms: number, status: { state: string }) => trigger.event(statusEvent("t1", status), ms)?.kind;

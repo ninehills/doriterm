@@ -320,7 +320,7 @@ export function ScrollArea({
       <div
         ref={trackRef}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 end-0 flex w-2 touch-none justify-center p-0.5 opacity-0 invisible transition-[opacity,visibility] duration-(--duration-color) ease-out select-none data-visible:pointer-events-auto data-visible:visible data-visible:opacity-100"
+        className="pointer-events-none absolute inset-y-0 end-0 flex w-2 touch-none justify-center p-0.5 opacity-0 invisible transition-[opacity,visibility] duration-(--duration-color) ease-out data-visible:pointer-events-auto data-visible:visible data-visible:opacity-100"
       >
         <div ref={thumbRef} className="w-full self-start rounded-full bg-input" />
       </div>

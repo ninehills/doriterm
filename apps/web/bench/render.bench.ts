@@ -1,116 +1,31 @@
 // The render bench (#670): N live panes (1, 15, 50 by default) in one tab, each pane's program writing the same fixed
 // workload, measured from outside the app (Chromium's own metrics over CDP and a probe added before the page loads), so
 // the same spec measures the last release's build and the candidate's. A second phase repeats the workload with the
-// panes' tab not selected: the hidden-tab cost. A third clicks the tab's Close while the panes write: the Close prompt
+// panes' tab not selected, in a document that stays visible: the deselected-tab cost (B15; a hidden document is
+// hidden-document.bench.ts). A third clicks the tab's Close while the panes write: the Close prompt
 // budget (#986). The last prints a fixed byte count per pane as fast as it can: drawing throughput, which the paced
 // phases cannot show (#844). One JSON file per pane count lands in BENCH_OUT.
 import type { CDPSession, Page } from "@playwright/test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "../e2e/fixtures.ts";
-import { clearLayout, seedLayout, type Tree } from "../e2e/layout-doc.ts";
+import { clearLayout, seedLayout } from "../e2e/layout-doc.ts";
 import { setConfirmClose } from "../e2e/close-confirm.ts";
 import { hcOn } from "../e2e/machine-switch.ts";
 import { CLOSE_CLICKS, closePrompt } from "./close-prompt.ts";
-import { type BenchRun, type Workload, frameStats, gridOf, workloadBytes } from "./render-stats.ts";
+import { busy, type Metrics, metricsOf } from "./main-thread.ts";
+import { installRenderProbe, recording } from "./render-probe.ts";
+import { type BenchRun, frameStats, gridTree, workloadBytes } from "./render-stats.ts";
+import { producersDone, program, UNPACED, WORKLOAD } from "./workload.ts";
 
 const PANES = (process.env["BENCH_PANES"] ?? "1,15,50").split(",").map(Number);
 const BUILD = process.env["BENCH_BUILD"] ?? "candidate";
 const OUT = process.env["BENCH_OUT"] ?? join(import.meta.dirname, "..", "bench-out", "runs");
 
-/** Ten lines of build-log-like output, a few in colour, about 800 bytes: what an agent's terminal streams. */
-const CHUNK = Array.from({ length: 10 }, (_, line) => {
-  const tag = line % 4 === 0 ? "\u001b[32mINFO\u001b[0m" : line % 4 === 1 ? "\u001b[33mWARN\u001b[0m" : "info";
-  return `${tag} compiling packages/module-${line}/src/index.ts ${"=".repeat(24)} ${String(line * 37).padStart(4, "0")}`;
-}).join("\n");
-/** Every 100 ms for 6 s: 100 lines a second per pane. */
-const WORKLOAD: Workload = { chunk: CHUNK, ticks: 60 };
-const TICK_SECONDS = "0.1";
-/** The unpaced phase: ten times the paced workload, about 480 KB per pane, printed with no pause. */
-const UNPACED: Workload = { chunk: CHUNK, ticks: 600 };
-/** The prompt phase's cap: 2 minutes of the workload, far past what the clicks take; it normally ends at the stop file. */
-const PROMPT_TICKS = 1200;
-
-/**
- * Pane `pane`'s program: says it is ready, then for each phase waits for that phase's go file, writes the workload, its
- * end line and a done file, and keeps the terminal open. The paced phases (1, 2 and `prompt`) start one `sleep` per
- * tick (the only process it starts); phase 3 prints the unpaced workload without one. The `prompt` phase writes the
- * same chunks until the bench's stop file (at most `PROMPT_TICKS`), so every Close click lands while the panes write,
- * however long the clicks take on the runner.
- */
-const program = (dir: string, pane: number): string[] => [
-  "sh",
-  "-c",
-  [
-    `d='${dir}'; i=${pane}; chunk=$(cat "$d/chunk")`,
-    `printf 'bench-ready-%s\\n' "$i"`,
-    "for phase in 1 2 prompt 3; do",
-    `  while [ ! -e "$d/go$phase" ]; do sleep 0.05; done`,
-    `  if [ "$phase" = 3 ]; then ticks=${UNPACED.ticks}; pause=0; else ticks=${WORKLOAD.ticks}; pause=${TICK_SECONDS}; fi`,
-    `  [ "$phase" = prompt ] && ticks=${PROMPT_TICKS}`,
-    `  n=0; while [ "$n" -lt "$ticks" ] && [ ! -e "$d/stop$phase" ]; do printf '%s\\n' "$chunk"; [ "$pause" = 0 ] || sleep "$pause"; n=$((n+1)); done`,
-    `  printf 'bench-end-%s-%s\\n' "$phase" "$i"; : > "$d/done$phase-$i"`,
-    "done",
-    "exec sleep 3600",
-  ].join("\n"),
-];
-
-/** The page's frames and long tasks while recording, from a probe that runs before any of the app's scripts. */
-async function addProbe(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const probe = { recording: false, frames: [] as number[], longTasks: [] as number[] };
-    // Each terminal registers its core's screen in __dorifaceTerminalScreens (use-terminal-attach.ts): a build drawing
-    // with WebGL keeps no row text in the DOM (#2810). A pane's text is its DOM rows, then that screen where registered.
-    const screens: Record<string, () => string> = {};
-    const benchPaneText = (address: string): string => {
-      const shown = document.querySelector(`[data-terminal="${address}"]`)?.textContent ?? "";
-      const screen = screens[address];
-      return screen === undefined ? shown : `${shown}\n${screen()}`;
-    };
-    Object.assign(window, { benchProbe: probe, benchPaneText, __dorifaceTerminalScreens: screens });
-    const tick = (stamp: number): void => {
-      if (probe.recording) probe.frames.push(stamp);
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-    new PerformanceObserver((list) => {
-      if (probe.recording) for (const entry of list.getEntries()) probe.longTasks.push(entry.duration);
-    }).observe({ type: "longtask" });
-  });
-}
-
-const recording = (page: Page, on: boolean) =>
-  page.evaluate((value) => {
-    const probe = Reflect.get(window, "benchProbe") as { recording: boolean; frames: number[]; longTasks: number[] };
-    if (value) {
-      probe.frames.length = 0;
-      probe.longTasks.length = 0;
-    }
-    probe.recording = value;
-    return { frames: [...probe.frames], longTasks: [...probe.longTasks] };
-  }, on);
-
-type Metrics = Readonly<Record<string, number>>;
 async function metrics(cdp: CDPSession): Promise<Metrics> {
   const { metrics: list } = await cdp.send("Performance.getMetrics");
-  return Object.fromEntries(list.map((metric) => [metric.name, metric.value]));
-}
-/** Main-thread task time over wall time between two metric reads. */
-const busy = (before: Metrics, after: Metrics): number =>
-  ((after["TaskDuration"] ?? 0) - (before["TaskDuration"] ?? 0)) /
-  ((after["Timestamp"] ?? 0) - (before["Timestamp"] ?? 0));
-
-/** Resolves once every pane's program has written its done file for `phase`. */
-async function producersDone(dir: string, panes: number, phase: number | "prompt"): Promise<void> {
-  const deadline = Date.now() + 120_000;
-  const pending = new Set(Array.from({ length: panes }, (_, pane) => pane));
-  while (pending.size > 0) {
-    for (const pane of pending) if (existsSync(join(dir, `done${phase}-${pane}`))) pending.delete(pane);
-    if (Date.now() > deadline) throw new Error(`${pending.size} panes' programs did not finish phase ${phase}`);
-    // oxlint-disable-next-line no-await-in-loop -- the programs are other processes: their files are read again
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
+  return metricsOf(list);
 }
 
 type PaneText = (address: string) => string;
@@ -154,21 +69,6 @@ const allChanged = async (page: Page, addresses: readonly string[], before: read
   await nextFrame(page);
 };
 
-/** The grid as a herdr-app split tree: one column of rows, each row its panes. */
-function grid(addresses: readonly string[]): Tree[] {
-  let next = 0;
-  const rows = gridOf(addresses.length).map((width, row) => ({
-    id: `bench-row-${row}`,
-    axis: "row" as const,
-    children: Array.from({ length: width }, () => {
-      const at = next;
-      next += 1;
-      return { pane: `bench-p${at}`, terminal: addresses[at] ?? "" };
-    }),
-  }));
-  return rows.length === 1 ? (rows[0]?.children ?? []) : [{ id: "bench-rows", axis: "column", children: rows }];
-}
-
 /** Ends a terminal the bench started; one that has already ended and been removed is done, not an error (#2810). */
 function killIfLive(address: string): void {
   try {
@@ -198,10 +98,10 @@ for (const panes of PANES) {
       started.push(idle);
       const addresses = started.slice(0, panes);
       seedLayout([
-        { id: "tb-bench", name: "bench", root: grid(addresses) },
+        { id: "tb-bench", name: "bench", root: gridTree(addresses) },
         { id: "tb-idle", name: "idle", root: [{ pane: "bench-idle", terminal: idle }] },
       ]);
-      await addProbe(page);
+      await page.addInitScript(installRenderProbe);
       // The question comes every time, whatever hc last reported running in the panes (confirm-close-surface).
       await setConfirmClose(page, "always");
       await allShow(page, addresses, "bench-ready-");
@@ -209,7 +109,7 @@ for (const panes of PANES) {
       await cdp.send("Performance.enable");
 
       // Visible: every pane in view while the programs write.
-      await recording(page, true);
+      await page.evaluate(recording, true);
       const before = await metrics(cdp);
       writeFileSync(join(dir, "go1"), "");
       await producersDone(dir, panes, 1);
@@ -217,7 +117,7 @@ for (const panes of PANES) {
       await allShow(page, addresses, "bench-end-1-");
       const caughtUpVisible = performance.now();
       const after = await metrics(cdp);
-      const probe = await recording(page, false);
+      const probe = await page.evaluate(recording, false);
       // Heap and DOM nodes after a full collection: what the page keeps, not what garbage collection had not reached yet.
       // Read at the end of the workload they swung 30 MB and 50,000 nodes between runs of one build (#1037).
       await cdp.send("HeapProfiler.collectGarbage");

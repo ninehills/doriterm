@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Terminal } from "@doriface/protocol";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -8,28 +9,24 @@ import type { SessionAsk } from "./session-context.ts";
 import { heldClose, type TabClosing, useTabClosing } from "./use-tab-closing.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
 
-// bun test has no DOM: React's client renderer reads `window` and a container, as in use-tab-opening.test.tsx.
-const view = { HTMLIFrameElement: function NoFrame() {}, document: { activeElement: null } };
-const container = {
-  nodeType: 1,
-  nodeName: "DIV",
-  tagName: "DIV",
-  namespaceURI: "http://www.w3.org/1999/xhtml",
-  addEventListener() {},
-  removeEventListener() {},
-  ownerDocument: { addEventListener() {}, removeEventListener() {}, defaultView: view },
-} as unknown as Element;
-
 let root: Root;
 
+beforeAll(() => {
+  GlobalRegistrator.register();
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+});
+
+afterAll(async () => {
+  Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  await GlobalRegistrator.unregister();
+});
+
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, window: view, document: view.document });
-  root = createRoot(container);
+  root = createRoot(document.createElement("div"));
 });
 
 afterEach(async () => {
   await act(async () => root.unmount());
-  for (const key of ["IS_REACT_ACT_ENVIRONMENT", "window", "document"]) Reflect.deleteProperty(globalThis, key);
 });
 
 const here: MachineLayout = {
@@ -197,6 +194,64 @@ describe("useTabClosing (#2913 review)", () => {
     // Its other tab, of one terminal and nothing borrowed, still closes as that session.
     await act(async () => closing.closeTab(tabs[1]?.key ?? ""));
     expect(seen.asks).toEqual([{ kind: "close", address: "t2" }]);
+  });
+
+  test("a close set whose tabs were all pinned elsewhere is forgotten, so unpinning one later asks nothing (#1916)", async () => {
+    const doc = { spaces: [{ id: "spc", name: "", folder: "/w", tabs: [row("one", "t1"), row("two", "t2")] }] };
+    const live = [terminal, { ...terminal, address: "t2" }];
+    const tabsWith = (...pins: string[]) => buildTabs([{ ...here, doc, pins: new Set(pins) }], live);
+    const two = tabsWith()[1]?.key ?? "";
+    const seen = fresh();
+    const first = await render(seen, tabsWith(), live, false);
+    await act(async () => first.closeTabs([two]));
+    expect((await render(seen, tabsWith(), live, false)).closingSet).toEqual([two]);
+    // Pinned on another device: nothing is left to close, so the question goes without its onDone.
+    expect((await render(seen, tabsWith("two"), live, false)).closingSet).toEqual([]);
+    // Unpinned later: that is not an answer to the old question, which stays gone.
+    expect((await render(seen, tabsWith(), live, false)).closingSet).toEqual([]);
+    expect(seen.closedTabs).toEqual([]);
+  });
+
+  test("placement batched with the close consumes the held action once", async () => {
+    const seen = fresh();
+    const first = await render(seen, alone, [terminal], true);
+    await act(async () => {
+      first.closeTab(TRANSIENT);
+      root.render(<Probe seen={seen} tabs={placed} terminals={[terminal]} opening={false} />);
+    });
+    expect(seen.got?.holding).toBeNull();
+    expect(seen.got?.closingTab).toBe(placedKey);
+    await act(async () => first.setClosingTab(null));
+    expect((await render(seen, placed, [terminal], false)).closingTab).toBeNull();
+    expect(seen.asks).toEqual([]);
+  });
+
+  test("an unplaced terminal that ended cannot leave the screen of the next transient tab", async () => {
+    const seen = fresh();
+    const left: string[] = [];
+    const first = await render(seen, alone, [terminal], true);
+    first.afterClose.current = { key: TRANSIENT, leave: () => left.push("old") };
+    await act(async () => first.closeTab(TRANSIENT));
+    const dropped = await render(seen, [], [ended], false);
+    dropped.closed(TRANSIENT);
+    expect(left).toEqual([]);
+    expect(dropped.afterClose.current).toBeNull();
+  });
+
+  test("a placed close cannot take the navigation of a newer transient tab", async () => {
+    const seen = fresh();
+    const left: string[] = [];
+    const first = await render(seen, alone, [terminal], true);
+    first.afterClose.current = { key: TRANSIENT, leave: () => left.push("old") };
+    await act(async () => first.closeTab(TRANSIENT));
+    const replacement = { key: TRANSIENT, leave: () => left.push("new") };
+    first.afterClose.current = replacement;
+    const answered = await render(seen, placed, [terminal], false);
+    answered.closed(placedKey);
+    expect(left).toEqual([]);
+    expect(answered.afterClose.current).toBe(replacement);
+    answered.closed(TRANSIENT);
+    expect(left).toEqual(["new"]);
   });
 
   test("what the phone does after the close moves to the placed tab, and runs when that close goes ahead (#1478)", async () => {

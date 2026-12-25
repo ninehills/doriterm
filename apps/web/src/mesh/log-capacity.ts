@@ -1,4 +1,4 @@
-import { LOG_WARN_RECORDS, MAX_OPEN_RECORDS, MAX_RECORDS } from "@doriface/mesh";
+import { LOG_WARN_RECORDS, MAX_OPEN_RECORDS, MAX_RECORDS, MAX_STORED_RECORDS } from "@doriface/mesh";
 import { t } from "@doriface/ui";
 
 export function logFillingText(records: number | undefined): string | undefined {
@@ -11,6 +11,6 @@ export function logFillingText(records: number | undefined): string | undefined 
 }
 
 export const logFullText = (records: number): string =>
-  records < MAX_RECORDS
+  records < MAX_STORED_RECORDS
     ? t("The mesh log is full ({records} records). Only removing a machine still fits.", { records })
     : t("The mesh log is full ({records} records). Nothing more fits, removals included.", { records });

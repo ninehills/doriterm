@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentFold } from "./agent-fold.tsx";
-import { AGENT_TREE_DISCLOSURE_PX, AGENT_TREE_GUIDE_PX, agentRowLead } from "./agent-tree-guides.tsx";
+import { AGENT_TREE_DISCLOSURE_PX, AGENT_TREE_GUIDE_PX, agentRowLead } from "./agent-tree-geometry.ts";
 import { createDomHarness, createEvent } from "./scroll-area-test-harness.ts";
 
 const noop = (): void => {};

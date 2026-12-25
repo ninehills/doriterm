@@ -1,10 +1,17 @@
 import { base64urlEncode, type HostIdentity } from "@doriface/crypto";
 import {
   door,
+  encodeBody,
+  fitsBody,
   hashOf,
+  MAX_OPEN_RECORDS,
+  MAX_PREV,
+  MAX_RECORDS,
   mergeAtDoor,
+  overflowPrev,
   parseRecord,
   type RecordBody,
+  reservePrev,
   type Signed,
   signRecord,
   type View,
@@ -114,7 +121,8 @@ export class Transaction implements MeshTx {
   }
 
   sign(identity: HostIdentity, build: (n: number, prev: readonly string[]) => RecordBody): Signed {
-    const own = ownN(this.#records, base64urlEncode(identity.sign.publicKey));
+    const self = base64urlEncode(identity.sign.publicKey);
+    const own = ownN(this.#records, self);
     if (this.#disk.selfN < own) {
       throw new CounterBehindError(
         `counter behind its records (file ${this.#disk.selfN}, mesh ${own}): syncing before signing`,
@@ -133,7 +141,13 @@ export class Transaction implements MeshTx {
       this.#view?.records === this.#records ? this.#view.view : undefined,
     );
     this.#unwritten = false;
-    const record = signRecord(build(own + 1, headsOf(this.#records)), identity.sign.secretKey);
+    const record = signRecord(
+      build(
+        own + 1,
+        this.#prevFor(self, () => build(own + 1, [])),
+      ),
+      identity.sign.secretKey,
+    );
     const verdict = door(record, this.#records);
     if (!verdict.ok) throw new Error(`this host's own record was refused: ${verdict.reason}`);
     this.#records = [...this.#records, record];
@@ -141,6 +155,23 @@ export class Transaction implements MeshTx {
     this.#unwritten = true;
     this.#ownSince = record;
     return record;
+  }
+
+  /**
+   * Past MAX_RECORDS a removal names its own chain and its subjects' admissions (`overflowPrev`). In the reserve
+   * (MAX_OPEN_RECORDS..MAX_RECORDS - 1), wide heads that exceed one body also fall back to a fitting subset (`reservePrev`).
+   */
+  #prevFor(self: string, draftOf: () => RecordBody): readonly string[] {
+    if (this.#records.length < MAX_OPEN_RECORDS) return headsOf(this.#records);
+    const draft = draftOf();
+    const subjects =
+      draft.type === "revoke" && draft.subject !== undefined && "signPubs" in draft.subject
+        ? draft.subject.signPubs
+        : [];
+    if (this.#records.length >= MAX_RECORDS) return overflowPrev(this.#records, self, subjects);
+    const fits = (prev: readonly string[]): boolean =>
+      prev.length <= MAX_PREV && fitsBody(encodeBody({ ...draft, prev }));
+    return reservePrev(this.#records, self, subjects, fits) ?? headsOf(this.#records);
   }
 
   /**

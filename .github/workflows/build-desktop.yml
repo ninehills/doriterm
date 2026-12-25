@@ -27,7 +27,7 @@ defaults:
     shell: bash
 
 env:
-  BUN_VERSION: 1.4.5
+  BUN_VERSION: 1.5.0
   NODE_VERSION: 24
 
 jobs:
@@ -137,9 +137,7 @@ jobs:
           bun run build
           bun run build:host "${{ matrix.os }}-${{ matrix.arch }}"
       - name: Strip source maps from desktop app bundle
-        env:
-          RELEASE: doriterm-app@${{ needs.version.outputs.version }}
-        run: bun .github/scripts/sentry-sourcemaps.ts apps/desktop/dist/app SENTRY_PROJECT_APP "$RELEASE"
+        run: bun .github/scripts/sentry-sourcemaps.ts strip apps/desktop/dist/app
       - name: Verify release keys and host version
         run: |
           bun apps/desktop/scripts/check-release-keys.ts apps/desktop/dist/app/main.js
@@ -151,6 +149,11 @@ jobs:
             exit 1
           fi
           echo "$reported"
+      # herdr-core has no build for Windows on ARM, so that installer carries Doriterm's own (#4744).
+      - name: Fetch the pinned herdr-core for Windows on ARM
+        if: matrix.os == 'win' && matrix.arch == 'arm64'
+        working-directory: apps/desktop
+        run: bun scripts/fetch-shipped-core.ts
       - name: Package macOS (ad-hoc signed, unsigned DMG)
         if: matrix.os == 'mac'
         working-directory: apps/desktop

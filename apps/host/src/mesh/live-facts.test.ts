@@ -186,7 +186,8 @@ describe("a member's line in status (section 8.1)", () => {
     machines.failAdds.set("b", [hcError("name_taken")]);
     machines.failAdds.set(fallbacks("b", b.hostId)[0] ?? "", [hcError("already_added")]);
     const options = { program: "/opt/doriface-host", stateDir: "/state", selfHostId: self.hostId };
-    const reconciler = new Reconciler({ machines, ...options, clock, log: () => undefined });
+    const reachedCore = () => b.hcId;
+    const reconciler = new Reconciler({ machines, ...options, clock, log: () => undefined, reachedCore });
     const view = { members: [self, b], overCap: [], revoked: [] };
     await reconciler.reconcile(view);
     const policy = new DialPolicy({ clock, random: seededRandom(4), onDue: () => undefined });

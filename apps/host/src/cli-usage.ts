@@ -11,6 +11,7 @@ export const USAGE = `usage: doriface-host [options]
        doriface-host mesh pair | mesh join <mesh link | code> | mesh join --from-file <file>
        doriface-host mesh status [--json] | mesh revoke [--compromised] <member> | mesh rename <member> <name> | mesh leave
        doriface-host relay usage [--json]   (what this computer passed through the relay, counted here only)
+       doriface-host audit status [--json]  (where the log of remote calls on this machine is, and its write counts)
        doriface-host update [--channel stable|beta] | verify-release <SHA256SUMS.txt> <SHA256SUMS.txt.sig>
        doriface-host skill install [--dir <dir>]... | skill status [--json] | skill uninstall
        doriface-host telemetry status|enable|disable|forget [--json] [--state-dir <dir>]
@@ -20,8 +21,9 @@ export const USAGE = `usage: doriface-host [options]
   --hc <path>           the herdr-core binary (default hc)
   --install-hc          install (or update) herdr-core into ~/.local/bin from a release Doriterm signed (signature-verified), then exit
   --session <name>      the hc session to reach (hc connect --session; a profile's default is doriterm-<profile>)
-  --token <token>       the client token (default $DORIFACE_HOST_TOKEN, else 32 random bytes)
+  --token <token>       the client token; visible to other local users in the process list, so prefer $DORIFACE_HOST_TOKEN (default: that, else 32 random bytes)
   --print-token         print the token on stdout once listening
+  --exit-with-stdin     stop once standard input ends: the desktop app holds it, so the host it starts never outlives it
   --unsafe-listen       allow a non-loopback --listen (plaintext: anyone who can reach it gets a shell)
   --direct-listen <h:p> where to serve the encrypted-only /v1/e2ee direct listener (default $DORIFACE_DIRECT_LISTEN, else 0.0.0.0:0)
   --lan-listen <h:p>    alias for --direct-listen

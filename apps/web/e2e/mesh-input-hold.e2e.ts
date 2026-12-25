@@ -2,7 +2,8 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { errors, expect, type Locator, type Page, test } from "@playwright/test";
+import { HOLD_MS } from "../src/terminal/held-input.ts";
 import { PRIVATE_RELAY_SKIP } from "./private-relay.ts";
 import { routeRelaySockets } from "./relay-route.ts";
 
@@ -45,6 +46,8 @@ test.beforeAll(async ({ browser }) => {
   ({ relayUrl, machine } = JSON.parse(await nextLine("READY ")) as { relayUrl: string; machine: string });
 
   page = await (await browser.newContext({ serviceWorkers: "block" })).newPage();
+  // Installed before the app loads and left running, so a spec can pause the page's timers while a line is down.
+  await page.clock.install();
   await routeRelaySockets(page, relayUrl);
   helper.stdin?.write("PAIR\n");
   await page.goto(`/pair${await nextLine("LINK ")}`);
@@ -93,11 +96,51 @@ const hex = (path: string): string => readFileSync(path).toString("hex");
 const notice = () =>
   page.getByRole("status").filter({ hasText: `Reconnecting to ${machine}. Your typing will be sent.` });
 
+/** One step of the page's clock: its roster reads a watched machine's line once a second (machine-lines.ts). */
+const TICK_MS = 1_000;
+/** How far ahead of the page's clock a pause lands. */
+const PAUSE_LEAD_MS = 5_000;
+
+/**
+ * Stops the page's clock where it is: from here its timers, the drop of held input among them, fire only when a spec runs
+ * the clock on. The page still answers its sockets and the keyboard meanwhile, as it does in real time (#2462).
+ */
+async function pausePageClock(): Promise<void> {
+  // pauseAt only moves forward, and the page's clock runs on while this call travels: the lead keeps the stop ahead of it
+  // on a loaded runner. Nothing is held yet, so the page's time skipping that lead changes nothing the specs judge.
+  await page.clock.pauseAt(await page.evaluate((lead) => Date.now() + lead, PAUSE_LEAD_MS));
+}
+
+/**
+ * With the page's clock paused, runs it on a tick at a time until its roster has read b's line back, which releases the
+ * held keys: each tick fires one roster read, which then has real time to answer, however loaded the runner. So the keys
+ * wait as long in page time as the reads that see b back take, never as long as b's restart takes on the wall clock: that
+ * restart, past HOLD_MS on a loaded runner, dropped them before b was back (#2462). Ticks stop short of HOLD_MS, so a page
+ * that never reads b back still drops nothing here, and the spec fails on the keys that never came.
+ */
+async function tickUntilBack(spent = TICK_MS): Promise<void> {
+  if (spent >= HOLD_MS)
+    throw new Error(`the page did not read ${machine}'s line back within ${HOLD_MS} ms of its own time`);
+  await page.clock.runFor(TICK_MS);
+  const back = await notice()
+    .waitFor({ state: "detached", timeout: 10_000 })
+    .then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof errors.TimeoutError) return false;
+        throw error;
+      },
+    );
+  if (!back) await tickUntilBack(spent + TICK_MS);
+}
+
 test("keys typed while the machine's line is down are held, said so, and reach it once, in the order typed (#2303)", async () => {
   const out = await bytesReader("held", 10);
+  await page.evaluate(() => Reflect.set(window, "__dorifaceAttachLog", []));
   await ask("STOP");
   // Soft, so a page that never says it still types the keys below and shows where they went.
   await expect.soft(notice()).toBeVisible({ timeout: 15_000 });
+  await pausePageClock();
   await page.keyboard.press("o");
   await page.keyboard.press("m");
   await page.keyboard.press("o");
@@ -105,30 +148,57 @@ test("keys typed while the machine's line is down are held, said so, and reach i
   await page.keyboard.insertText("한");
   await page.keyboard.press("Control+c");
   await ask("START");
+  await tickUntilBack();
+  await page.clock.resume();
 
+  // The reader ends once its 10 bytes arrived, so its marker is the delivery itself; the bytes are then read once.
+  try {
+    await expect(terminal).toContainText("held-done-42", { timeout: 15_000 });
+  } catch (error) {
+    // Read before teardown; a failed diagnostic must not replace the original assertion failure (#4113).
+    const [received, rendered] = await Promise.allSettled([
+      Promise.resolve().then(() => hex(out)),
+      terminal.evaluateAll((nodes) => nodes.map((node) => node.textContent ?? "").join("\n")),
+    ]);
+    // head may buffer partial input: this counts bytes in the file, not everything the PTY has consumed.
+    console.error("held-input delivery diagnostics", {
+      hex: received.status === "fulfilled" ? received.value : String(received.reason),
+      byteLength: received.status === "fulfilled" ? received.value.length / 2 : null,
+      terminalText:
+        rendered.status === "fulfilled" ? rendered.value.replaceAll(out, "<reader-output>") : String(rendered.reason),
+    });
+    throw error;
+  }
   // o m o ㅐ 한, then Ctrl+C, in the order typed, each exactly once: nothing dropped, nothing twice, nothing reordered.
-  await expect.poll(() => hex(out), { timeout: 20_000 }).toBe("6f6d6fe38590ed959c03");
-  await expect(terminal).toContainText("held-done-42", { timeout: 15_000 });
-  await expect(notice()).toHaveCount(0);
+  expect(hex(out)).toBe("6f6d6fe38590ed959c03");
+  // A connected machine can still have a viewer on its old line (#4113).
+  // Even when the core wins that race, the page must have obtained a fresh viewer.
+  const address = await terminal.getAttribute("data-terminal");
+  expect(await page.evaluate(() => Reflect.get(window, "__dorifaceAttachLog"))).toEqual([address]);
 });
 
 test("keys held past the limit are dropped and said to be not sent, and later keys go through", async () => {
   const out = await bytesReader("late", 1);
   await ask("STOP");
   await expect(notice()).toBeVisible({ timeout: 15_000 });
+  await pausePageClock();
   await page.keyboard.press("x");
+  // The limit passes in page time, at once: the drop is the limit's own, not a race with how long b stays away.
+  await page.clock.runFor(HOLD_MS);
   // The note sits in the status bar with the reason as its detail, outside the terminal (#2257, #2033).
   const unsent = page.locator("[data-unsent-input]");
-  await expect(unsent).toContainText("Typed input was not sent", { timeout: 20_000 });
+  await expect(unsent).toContainText("Typed input was not sent", { timeout: 15_000 });
   await expect(unsent).toHaveAttribute(
     "title",
     `Typed input was not sent because ${machine} did not reconnect within 10 s. Type it again.`,
   );
+  await page.clock.resume();
   await ask("START");
   await expect(notice()).toHaveCount(0, { timeout: 15_000 });
 
   // The stale x never arrives: the first byte the reader gets is the y typed after the machine came back.
   await page.keyboard.press("y");
-  await expect.poll(() => hex(out), { timeout: 20_000 }).toBe("79");
+  // The reader ends on its first byte, so its marker is the delivery itself; that byte is then read once.
   await expect(terminal).toContainText("late-done-42", { timeout: 15_000 });
+  expect(hex(out)).toBe("79");
 });

@@ -4,6 +4,7 @@ import { terminalConfigStore } from "../ghostty/config-store.ts";
 import { mergeConfig, parseGhosttyConfig, type LineStatus, type ParsedConfig } from "../ghostty/parse.ts";
 import { serializeGhosttyConfig } from "../ghostty/serialize.ts";
 import { download } from "./download.ts";
+import { ImportFileButton } from "./import-file-button.tsx";
 
 const STATUS: Readonly<
   Record<LineStatus, { readonly label: string; readonly tone: "done" | "neutral" | "working" | "blocked" }>
@@ -15,15 +16,12 @@ const STATUS: Readonly<
   unknown: { label: "Unknown", tone: "working" },
 };
 
-function count(parsed: ParsedConfig, ...statuses: readonly LineStatus[]): number {
-  return parsed.lines.filter((line) => statuses.includes(line.status)).length;
-}
-
 export function ImportPreview({ parsed, onClose }: { readonly parsed: ParsedConfig; readonly onClose: () => void }) {
   const tr = useT();
-  const applied = count(parsed, "applies", "new-terminals");
-  const unsupportedCount = count(parsed, "unsupported");
-  const skipped = count(parsed, "invalid", "unknown");
+  const counts: Record<LineStatus, number> = { applies: 0, "new-terminals": 0, unsupported: 0, invalid: 0, unknown: 0 };
+  for (const line of parsed.lines) counts[line.status] += 1;
+  const applied = counts.applies + counts["new-terminals"];
+  const skipped = counts.invalid + counts.unknown;
   return (
     <Dialog
       open
@@ -34,12 +32,12 @@ export function ImportPreview({ parsed, onClose }: { readonly parsed: ParsedConf
       description={
         applied === 1
           ? tr("1 key applies, {unsupported} kept but not applied, {skipped} skipped.", {
-              unsupported: unsupportedCount,
+              unsupported: counts.unsupported,
               skipped,
             })
           : tr("{applied} keys apply, {unsupported} kept but not applied, {skipped} skipped.", {
               applied,
-              unsupported: unsupportedCount,
+              unsupported: counts.unsupported,
               skipped,
             })
       }
@@ -87,20 +85,11 @@ export function ImportPreview({ parsed, onClose }: { readonly parsed: ParsedConf
 export function ImportExport({ readOnly }: { readonly readOnly: boolean }) {
   const tr = useT();
   const [parsed, setParsed] = useState<ParsedConfig | null>(null);
-  const pick = (): void => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.addEventListener("change", () => {
-      const file = input.files?.[0];
-      if (file !== undefined) void file.text().then((text) => setParsed(parseGhosttyConfig(text)));
-    });
-    input.click();
-  };
   return (
     <div className="contents">
-      <Button size="sm" disabled={readOnly} onClick={pick}>
+      <ImportFileButton disabled={readOnly} onRead={(text) => setParsed(parseGhosttyConfig(text))}>
         {tr("Import Ghostty config…")}
-      </Button>
+      </ImportFileButton>
       <Button
         size="sm"
         onClick={() =>

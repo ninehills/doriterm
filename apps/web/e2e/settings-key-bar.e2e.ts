@@ -2,7 +2,7 @@
 // the bar's order with a grip on every row, Edit for the only place keys are removed, and "Add keys" pills.
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { fakeSoftKeyboard, keysBar, openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
+import { fakeSoftKeyboard, keysBar, openPhoneTerminal, PHONE, storedKeyBar } from "./phone-key-bar.ts";
 import { openSettingsSection } from "./settings-sections.ts";
 
 const hero = (page: Page) => page.locator("[data-key-bar-hero]");
@@ -15,6 +15,13 @@ async function barNames(scope: Locator): Promise<readonly string[]> {
     .locator("button")
     .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label") ?? ""));
 }
+
+/**
+ * The drawn rows change as soon as the store applies a change, but the IndexedDB write commits after; a reload before
+ * the commit loads the old document. Waits for the stored keys this host draws (a hidden `cmd` keeps its slot).
+ */
+const stored = async (page: Page, drawn: readonly string[]): Promise<readonly string[]> =>
+  (await storedKeyBar(page)).filter((id) => drawn.includes(id));
 
 const order = (page: Page): Promise<readonly string[]> =>
   page.locator("[data-edit-key]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-edit-key") ?? ""));
@@ -83,6 +90,7 @@ for (const { width, use } of WIDTHS) {
       await page.mouse.up();
       await expect.poll(() => order(page)).toEqual(["ctrl", "tab", "esc", ...MOCKUP_ROW.slice(3)]);
       expect((await barNames(hero(page))).slice(0, 3)).toEqual(["Control", "Tab", "Escape"]);
+      await expect.poll(() => stored(page, MOCKUP_ROW)).toEqual(["ctrl", "tab", "esc", ...MOCKUP_ROW.slice(3)]);
       await page.reload();
       await openSettingsSection(page, "Key bar");
       await expect.poll(() => order(page)).toEqual(["ctrl", "tab", "esc", ...MOCKUP_ROW.slice(3)]);
@@ -92,10 +100,10 @@ for (const { width, use } of WIDTHS) {
       await openKeyBar(page);
       await page.getByRole("button", { name: "Reorder Control", exact: true }).focus();
       await page.keyboard.press("Enter");
-      await expect(page.locator('p[aria-live="polite"]')).toContainText("Control picked up");
+      await expect(inTheBar(page).locator('p[aria-live="polite"]')).toContainText("Control picked up");
       await page.keyboard.press("ArrowUp");
       await page.keyboard.press("Enter");
-      await expect(page.locator('p[aria-live="polite"]')).toContainText("Control dropped at position 1 of 9");
+      await expect(inTheBar(page).locator('p[aria-live="polite"]')).toContainText("Control dropped at position 1 of 9");
       expect((await order(page)).slice(0, 2)).toEqual(["ctrl", "esc"]);
       expect((await barNames(hero(page))).slice(0, 2)).toEqual(["Control", "Escape"]);
     });
@@ -115,6 +123,8 @@ for (const { width, use } of WIDTHS) {
       expect(await order(page)).not.toContain("esc");
       expect(await barNames(hero(page))).not.toContain("Escape");
       await expect(addKeys(page).getByRole("button", { name: "Add Escape", exact: true })).toBeVisible();
+      const drawn = await order(page);
+      await expect.poll(() => stored(page, [...MOCKUP_ROW, "alt"])).toEqual(drawn);
 
       await page.reload();
       await openSettingsSection(page, "Key bar");

@@ -30,6 +30,16 @@ export interface LaunchTrace {
   readonly versions: { readonly electron: string; readonly chrome: string; readonly node: string };
   readonly platform: string;
   readonly arch: string;
+  /** The window's web preferences once its page loaded, as getLastWebPreferences reports them. */
+  readonly webPreferences?: WindowWebPreferences;
+}
+
+export interface WindowWebPreferences {
+  readonly contextIsolation: boolean;
+  readonly sandbox: boolean;
+  readonly nodeIntegration: boolean;
+  readonly webSecurity: boolean;
+  readonly webviewTag: boolean;
 }
 
 /** What the page answers: when the prompt was first on screen and its paint timings, on its own clock. */

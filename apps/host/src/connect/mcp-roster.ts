@@ -6,7 +6,7 @@ import {
   hostIdOf,
   type KeyPair,
 } from "@doriface/crypto";
-import { door, MAX_RECORDS, meshIdOf, parseRecord, signCard, type Signed, viewOf } from "@doriface/mesh";
+import { door, MAX_STORED_RECORDS, meshIdOf, parseRecord, signCard, type Signed, viewOf } from "@doriface/mesh";
 import { byDeadline, cardBodyFor, JOINER_EXPECTS, MeshLines } from "@doriface/mesh/join";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -129,7 +129,7 @@ async function receive(lines: MeshLines, source: KnownHost, keys: Identity, mesh
     const line = await lines.next();
     if (line.t === "done") return line.mesh === offer.mesh ? { records, mesh: offer.mesh } : next();
     if (line.t !== "records") throw new Error("MCP roster refused or incomplete");
-    if (records.length + line.records.length > MAX_RECORDS) throw new Error("MCP roster exceeds record limit");
+    if (records.length + line.records.length > MAX_STORED_RECORDS) throw new Error("MCP roster exceeds record limit");
     records.push(...line.records);
     return next();
   };

@@ -3,11 +3,20 @@ import type { WTerm } from "@wterm/react";
 import { useEffect, type RefObject } from "react";
 import type { RendererOptions } from "../ghostty/render-options.ts";
 import { copiedText } from "./copied-text.ts";
+import { copySelectionText, pulseCopy } from "./copy-pulse.ts";
 import { heldSelection } from "./held-selection.ts";
 import { choosePaste, filesOf } from "./paste-files.ts";
 
 export interface PendingPaste {
   readonly text: string;
+}
+
+function listenOn(element: HTMLElement, signal: AbortSignal) {
+  return <K extends keyof HTMLElementEventMap>(
+    type: K,
+    listener: (event: HTMLElementEventMap[K]) => void,
+    capture = false,
+  ) => element.addEventListener(type, listener, { signal, capture });
 }
 
 /**
@@ -26,11 +35,7 @@ export function useBehaviors(
     if (wt === null) return undefined;
     const element = wt.element;
     const abort = new AbortController();
-    const on = <K extends keyof HTMLElementEventMap>(
-      type: K,
-      listener: (event: HTMLElementEventMap[K]) => void,
-      capture = false,
-    ) => element.addEventListener(type, listener, { signal: abort.signal, capture });
+    const on = listenOn(element, abort.signal);
 
     // Listened for before clipboard-paste-protection, so copied files' names never ask to be pasted as lines.
     on(
@@ -58,12 +63,15 @@ export function useBehaviors(
     });
     if (copyOnSelect) {
       // A shift-drag's selection is the view's own (use-shift-drag-select.ts), not wterm's.
+      const copySelected = (): void =>
+        copySelectionText(element, wt.getSelectionText() ?? heldSelection(element)?.text ?? "", trimCopy);
+      // At the release a double or triple click still has the browser's own word; wterm selects the terminal's word or
+      // line on the click that follows, in a listener added before this one.
       on("mouseup", (event) => {
-        if (event.button !== 0) return;
-        const text = wt.getSelectionText() ?? heldSelection(element)?.text ?? null;
-        if (text !== null && text !== "") {
-          void navigator.clipboard?.writeText(copiedText(text, trimCopy)).catch(() => undefined);
-        }
+        if (event.button === 0 && event.detail < 2) copySelected();
+      });
+      on("click", (event) => {
+        if (event.button === 0 && event.detail >= 2) copySelected();
       });
     }
     if (trimCopy) {
@@ -76,6 +84,7 @@ export function useBehaviors(
           event.clipboardData.setData("text/plain", copiedText(text, true));
           event.preventDefault();
           event.stopImmediatePropagation();
+          pulseCopy(element);
         },
         true,
       );

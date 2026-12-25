@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { processTable } from "./process-table.ts";
 import { signalProcess } from "./run-cores.ts";
 
 test("the connect --mesh helper leaves zero live CLI children when its test finishes (#1433)", async () => {
@@ -39,21 +40,14 @@ test("the connect --mesh helper leaves zero live CLI children when its test fini
       suite.exited,
     ]);
     expect(code, stdout + stderr).toBe(0);
-    const ps = Bun.spawn(["ps", "-A", "-o", "pid=,comm=,args="], {
-      env: process.env,
-      stdout: "pipe",
-      stderr: "inherit",
-    });
-    const text = await new Response(ps.stdout).text();
-    expect(await ps.exited).toBe(0);
-    left = text.split("\n").flatMap((line) => {
-      const match = /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line);
-      return match?.[2] === "bun" &&
-        match[3]?.includes("/apps/host/src/cli.ts connect --mesh") &&
-        match[3]?.includes(stateDir)
-        ? [Number(match[1])]
-        : [];
-    });
+    const { rows } = await processTable();
+    left = rows.flatMap((row) =>
+      basename(row.command.split(" ")[0] ?? "") === "bun" &&
+      row.command.includes("/apps/host/src/cli.ts connect --mesh") &&
+      row.command.includes(stateDir)
+        ? [row.pid]
+        : [],
+    );
     console.log(`BRIDGE_AFTER_SUITE=${left.length}`);
     expect(left).toEqual([]);
   } finally {

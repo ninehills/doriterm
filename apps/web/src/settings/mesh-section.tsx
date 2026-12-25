@@ -1,3 +1,4 @@
+import { useMachineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
 import type { MeshStatus } from "@doriface/protocol";
 import { Notice, SettingRow, Skeleton, useT } from "@doriface/ui";
@@ -13,7 +14,8 @@ import { useMeshRevoke } from "../mesh/use-mesh-revoke.ts";
 import { useNow } from "../workspace/use-now.ts";
 import { BrowserMemberList } from "./browser-members.tsx";
 import { MeshPicker } from "./mesh-picker.tsx";
-import { Subgroup, sectionStackClass } from "./settings-layout.tsx";
+import { sectionStackClass } from "./row-classes.ts";
+import { Subgroup } from "./settings-layout.tsx";
 
 interface MeshGroupProps {
   readonly id: string;
@@ -82,7 +84,7 @@ export function MeshBody({
   const { read, answer, refresh } = useMesh(connection);
   const revoke = useMeshRevoke();
   const now = useNow();
-  const host = connection.hello.core.name;
+  const host = useMachineName(connection);
   switch (read.phase) {
     case "loading":
       return <Skeleton className="h-16 rounded-md" />;

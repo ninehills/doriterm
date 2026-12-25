@@ -1,10 +1,13 @@
 import { type ByteLink, closeCodeOf } from "@doriface/crypto";
+import { HcRpcError } from "@doriface/protocol";
+import type { HcMachines } from "./hc-machines.ts";
 import { type Clock, monotonicClock } from "./clock.ts";
 import { dialFailure } from "./dial-outcome.ts";
 import { ADD_UPGRADES, DIAL_LIMITS, type DialPolicy, type Grant } from "./dial-policy.ts";
 import type { MemberEntry } from "./authorize-index.ts";
 import type { MeshView } from "./mesh-view.ts";
 import { NoUplinkError } from "./no-uplink.ts";
+import { tapHelloCore } from "./line-hello.ts";
 
 /** The bridge's refusal when no dial token freed in time; the reconciler re-adds on the budget's due, not a backoff. */
 export const BUDGET_REFUSAL = "waiting for the dial budget";
@@ -28,6 +31,29 @@ export type AddReservation = { readonly ok: true; readonly failed: () => void } 
  * and herdr dials the line itself right after the add returns (measured 0.2-2.2 s later on hc 0.1.17).
  */
 export const ADD_RESERVATION_MS = 30_000;
+
+/** `machine.add` once both of its upgrades are reserved; a refused reservation throws as herdr's refusal would. */
+export async function reservedAdd(
+  machines: HcMachines,
+  reserve: (() => Promise<AddReservation>) | undefined,
+  name: string,
+  via: string,
+): Promise<void> {
+  const reserved = await reserve?.();
+  if (reserved !== undefined && !reserved.ok) {
+    throw new HcRpcError({
+      code: -32000,
+      message: `doriface-host connect: ${reserved.reason}`,
+      data: { kind: "unreachable" },
+    });
+  }
+  try {
+    await machines.add(name, via);
+  } catch (error) {
+    if (reserved?.ok === true) reserved.failed();
+    throw error;
+  }
+}
 
 export interface LineGrantsOptions {
   readonly view: () => MeshView;
@@ -57,6 +83,8 @@ export class LineGrants {
     string,
     { left: number; readonly until: number; readonly chargedAt: number | undefined }
   >();
+  /** The core the latest hello on each member's mesh line came from, by hostId (#1735). */
+  readonly #reached = new Map<string, string>();
 
   constructor(options: LineGrantsOptions) {
     this.#options = options;
@@ -88,6 +116,11 @@ export class LineGrants {
     return { ok: true, failed: () => this.#dropReserved(member.signPub) };
   }
 
+  /** The core the latest hello on `hostId`'s mesh line came from: the core that line reached, whatever its card says. */
+  reachedCore(hostId: string): string | undefined {
+    return this.#reached.get(hostId);
+  }
+
   /** A line to the member `hostId`, or with `attached`, to the machine of that name attached to its core (#2997). */
   async grant(hostId: string, attached?: string): Promise<LineGrant> {
     const member = this.#member(hostId);
@@ -109,7 +142,10 @@ export class LineGrants {
         return "signPub" in now ? { ok: false, code: 4401, reason: "not a member of this mesh" } : now;
       }
       this.#register(member.signPub, link);
-      return { ok: true, link };
+      if (attached !== undefined) return { ok: true, link };
+      // A new line's core is its own hello's; an earlier line's must not stand in for one this line never sent.
+      this.#reached.delete(hostId);
+      return { ok: true, link: tapHelloCore(link, (coreId) => this.#reached.set(hostId, coreId)) };
     } catch (error) {
       if (error instanceof NoUplinkError) {
         if (reserved) {

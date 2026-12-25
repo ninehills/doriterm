@@ -25,7 +25,7 @@ export function NeedsYouPill({ count, compact = false, onOpen, className }: Need
       aria-label={ariaLabel}
       title={t("Open the next terminal that needs you")}
       className={cn(
-        "motion-arrive relative inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-full text-2xs font-semibold whitespace-nowrap tabular-nums select-none",
+        "motion-arrive relative inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-full text-2xs font-semibold whitespace-nowrap tabular-nums",
         "bg-status-blocked/15 text-status-blocked-text hover:bg-status-blocked/20",
         "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring",
         "[--arrive-from:scale(0.97)] transition-transform duration-(--duration-press) ease-out active:scale-[0.97] motion-reduce:active:scale-none",

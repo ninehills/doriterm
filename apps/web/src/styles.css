@@ -52,6 +52,20 @@
   }
 }
 
+/* One pixel more than the viewport, so the document can rest a pixel down and the status bar's tap, which only scrolls
+   the document, has a scroll to make (#2533, status-bar-top.ts: the pixel only on an iPhone's list screens, never under
+   a terminal). The app sticks to the viewport's top, so that pixel never moves the screen: its bars stay on the
+   viewport's edges. */
+html[data-status-bar-top] #root {
+  position: sticky;
+  top: 0;
+}
+html[data-status-bar-rest] body::after {
+  content: "";
+  display: block;
+  height: 1px;
+}
+
 /* The terminal draws its own scrollbar as an overlay (terminal-scroll.tsx): a native one would take its width from the
    grid when scrollback appears, and wterm would refit the grid to fewer columns. PaneFrame already owns the card's
    rounded border and elevation; removing wterm's standalone radius/shadow avoids clipping bottom-corner glyphs (#3594). */
@@ -59,6 +73,23 @@
   scrollbar-width: none;
   border-radius: 0;
   box-shadow: none;
+}
+
+/* Each terminal's scroller is a composited layer. Painted in the panes' own order, everything a pane drew after it (its
+   scrollbar, then the next panes) had to go into a layer above it: the scrollbars became pane-sized overlap layers, or
+   with none to merge into, every later chunk was tested against every earlier scroller each frame (#3682). Painted
+   above the panes' other content (z-index), the scrollers come last: what overlays a terminal sets a z-index of its own.
+   The room right of the grid is the pane's (the terminal's 12 px right padding moves to its pane), so the scrollbar
+   drawn there is not under the scroller; the grid's width, and so its columns, are what they were. Only in the
+   desktop's pane grid (pane-slot.tsx's data-pane), where many scrollers share one stacking context: the phone shows one
+   terminal, under a sticky header that must stay over it, sized from its own box. */
+[data-pane] [data-terminal-pane] {
+  padding-right: 12px;
+}
+[data-pane] [data-terminal-pane] > .wterm.wterm {
+  position: relative;
+  z-index: 1;
+  padding-right: 0;
 }
 
 /* One finger pans the scrollback; two change the terminal's font size (pinch-zoom.ts), never the page's zoom; a double
@@ -224,6 +255,27 @@
 .wterm .term-cursor-blink[data-kind="hollow"] {
   outline: 1px solid var(--term-app-cursor, var(--term-cursor));
   outline-offset: -1px;
+}
+
+/* The native composer's own caret (kinds-editor.tsx): a thin bar on the left edge of the character at the cursor,
+   not a block that covers it like the terminal's own cursor above - an ordinary text caret, blinking at the same
+   cadence (BLINK_PHASE_MS, cursor-overlay.ts) and with the same hard on/off step, not a fade. */
+[data-dsp-cursor]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: -1px;
+  width: 2px;
+  background: var(--color-term-cursor);
+  animation: dsp-caret-blink 1000ms steps(2, jump-none) infinite;
+}
+@keyframes dsp-caret-blink {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }
 
 /* Predicted cells (use-prediction-overlay.ts) sit over the grid in their own layer, in the terminal's colours, opaque

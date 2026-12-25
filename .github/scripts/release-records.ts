@@ -69,11 +69,20 @@ export interface HostManifest {
   readonly channel: Channel;
   readonly rollout: number;
   readonly minimum?: string;
+  /** When it was signed, in UTC seconds: a host notes a manifest much older than the weekly re-sign. */
+  readonly issued?: number;
   readonly targets: Readonly<Record<string, { readonly url: string; readonly sha256: string; readonly size: number }>>;
 }
 
-/** The manifest a host reads at /host/<channel>/manifest.json, for a mirrored version. */
-export function hostManifest(origin: string, channel: Channel, record: CompleteRecord, rollout: number): HostManifest {
+/** The manifest a host reads at /host/<channel>/manifest.json, for a mirrored version, signed at `now` (ISO time). */
+export function hostManifest(
+  origin: string,
+  channel: Channel,
+  record: CompleteRecord,
+  rollout: number,
+  now: string,
+): HostManifest {
+  const issued = Math.floor(Date.parse(now) / 1000);
   const targets: Record<string, { url: string; sha256: string; size: number }> = {};
   for (const target of HOST_TARGETS) {
     const file = `doriface-host-${target}`;
@@ -86,6 +95,7 @@ export function hostManifest(origin: string, channel: Channel, record: CompleteR
     channel,
     rollout,
     ...(record.minimum === undefined ? {} : { minimum: record.minimum }),
+    ...(Number.isSafeInteger(issued) && issued > 0 ? { issued } : {}),
     targets,
   };
 }

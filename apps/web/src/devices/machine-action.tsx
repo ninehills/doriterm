@@ -1,6 +1,7 @@
 import { Button, useT } from "@doriface/ui";
 import { useState } from "react";
-import { useMachinesContext } from "../workspace/use-machines.ts";
+import { useLines } from "../roster/line-wait.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
 import { useSpaceSelection } from "../workspace/space-selection.ts";
 import type { MachineAction, MachineRow } from "./devices-model.ts";
 
@@ -26,6 +27,7 @@ export function MachineActionButton({
   const t = useT();
   const machines = useMachinesContext();
   const { select } = useSpaceSelection();
+  const lines = useLines();
   const [busy, setBusy] = useState(false);
   const text = t(verb ? VERB[row.action] : "Open");
   const label = row.name;
@@ -36,6 +38,8 @@ export function MachineActionButton({
           size="sm"
           variant={variant}
           aria-label={t("Open {name}", { name: label })}
+          // With no space there yet, Open starts its first terminal.
+          waiting={row.space === undefined ? lines.of(row.machine) : null}
           onClick={() => {
             if (row.space !== undefined) select(row.space);
             else if (row.machine === null) machines.start({});

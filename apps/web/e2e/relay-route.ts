@@ -19,6 +19,8 @@ export interface FakeRelayHost {
   readonly join: (link: string) => Promise<string>;
   readonly meshOffer: (auto?: boolean) => Promise<{ readonly link: string; readonly code: string }>;
   readonly memberIds: () => Promise<readonly string[]>;
+  /** Renames this host's own mesh member, as `doriface-host mesh rename` does; its hc core keeps the name it had. */
+  readonly renameSelf: (name: string) => Promise<void>;
   /**
    * The devices this host has paired, as `doriface-host devices list` reads them: the static public key each one
    * presented when it paired, and the name it gave. A reload that presents another key is another device.
@@ -30,8 +32,11 @@ export interface FakeRelayHost {
   readonly answerJoin: (nonce: string, code: string, approve: boolean) => Promise<void>;
   /** The host's LAN listener, the address a person sets as the Direct address (#446); empty unless `direct` was asked. */
   readonly directUrl: string;
-  /** Call before the page dials the relay: its `/v1/client/...` sockets go to the fake relay's client bridge. */
-  readonly route: (page: Page, observer?: RelayObserver) => Promise<void>;
+  /**
+   * Call before the page dials the relay: its `/v1/client/...` sockets go to the fake relay's client bridge; with `hostId`,
+   * only the sockets to that host, so a page paired with two hosts reaches each on its own relay.
+   */
+  readonly route: (page: Page, observer?: RelayObserver, hostId?: string) => Promise<void>;
   readonly stop: () => Promise<void>;
 }
 
@@ -62,6 +67,7 @@ export async function routeRelaySockets(
   pairUrl: string = toRelay,
   advertisedRelay?: string,
   observer: RelayObserver = {},
+  hostId = "",
 ): Promise<void> {
   const base = toRelay.replace(/\/+$/, "");
   const addresses = advertisedRelay === undefined ? [FAKE_RELAY] : [FAKE_RELAY, relayWebSocketUrl(advertisedRelay)];
@@ -87,7 +93,7 @@ export async function routeRelaySockets(
   const relayPattern = addresses.map((address) => address.replaceAll(".", "\\.")).join("|");
   let sockets = 0;
   // Any port: a session's second and third sockets dial the relay's other HTTPS ports (#1418).
-  await page.routeWebSocket(new RegExp(`^(?:${relayPattern})(:\\d+)?/v1/client/`), (socket) => {
+  await page.routeWebSocket(new RegExp(`^(?:${relayPattern})(:\\d+)?/v1/client/${hostId}`), (socket) => {
     const target = new URL(socket.url());
     const id = sockets++;
     const relay = new WebSocket(`${base}${target.pathname}${target.search}`);
@@ -350,17 +356,23 @@ async function startDriver(options: Startup): Promise<FakeRelayHost> {
     };
     return {
       directUrl: typeof directUrl === "string" ? directUrl : "",
-      route: (page, observer) =>
+      route: (page, observer, hostId) =>
         routeRelaySockets(
           page,
           bridge,
           pairUrl,
           typeof advertisedRelay === "string" ? advertisedRelay : undefined,
           observer,
+          hostId,
         ),
       pairingOffer: readOffer,
       pairingLink: async () => (await readOffer()).link,
       meshOffer: (auto = false) => readOffer(auto ? "mesh-link-auto" : "mesh-link"),
+      async renameSelf(name: string) {
+        input.write(`rename-self ${name}\n`);
+        const { renamed } = await protocol.next("the host's own member renamed");
+        if (renamed !== name) throw new Error(`the host did not rename its member to ${name}`);
+      },
       async memberIds() {
         input.write("members\n");
         const { members } = await protocol.next("the host's current member identities");

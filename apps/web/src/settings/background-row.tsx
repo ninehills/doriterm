@@ -1,6 +1,6 @@
 import { SettingRow, Switch, useT } from "@doriface/ui";
-import { useEffect, useState } from "react";
 import type { BackgroundSetting } from "../desktop/bridge.ts";
+import { useSavedSwitch } from "./use-saved-switch.ts";
 
 /**
  * The desktop app's Keep running in the background (#1500). The switch waits for the shell's saved answer before it
@@ -8,27 +8,7 @@ import type { BackgroundSetting } from "../desktop/bridge.ts";
  */
 export function BackgroundRow({ setting }: { readonly setting: BackgroundSetting }) {
   const tr = useT();
-  const [enabled, setEnabled] = useState<boolean | null>(null);
-  useEffect(() => {
-    let live = true;
-    setting.read().then(
-      (saved) => live && setEnabled(saved),
-      (error: unknown) => console.error(`run in background: ${String(error)}`),
-    );
-    return () => {
-      live = false;
-    };
-  }, [setting]);
-  const change = (checked: boolean): void => {
-    setEnabled(checked);
-    setting.set(checked).then(
-      (kept) => kept || setEnabled(!checked),
-      (error: unknown) => {
-        console.error(`run in background: ${String(error)}`);
-        setEnabled(!checked);
-      },
-    );
-  };
+  const { enabled, change } = useSavedSwitch(setting, "run in background");
   const title = tr("Keep running in the background");
   const description = setting.mac
     ? tr(

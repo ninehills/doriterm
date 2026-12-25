@@ -73,10 +73,8 @@ test("a release is never public unsigned: a sign job signs the draft, and Publis
   // backport, made that mirror fail and held Publish for ever.
   expect(publish?.needs).toContain("sign");
   expect(publish?.needs).not.toContain("mirror-staging");
-  const steps = (publish?.steps ?? []).map((step) => step.name ?? "");
-  const guard = steps.indexOf("The draft carries its signature");
-  expect([guard >= 0, guard < steps.indexOf("Publish the draft")]).toEqual([true, true]);
-  expect(publish?.steps?.[guard]?.run).toContain("grep -qx SHA256SUMS.txt.sig");
+  // The script refuses a draft without its signature (draft-asset.test.ts).
+  expect(runs(publish)).toContain('bun .github/scripts/draft-asset.ts publish "$DRAFT" "$TAG"');
   expect([sign?.if, sign?.environment]).toEqual(["github.event_name == 'push'", "release-mirror-staging"]);
   expect(runs(sign).join("\n")).toContain("release-r2.ts sign --dir");
   expect(staging?.if).toBe("github.event_name == 'workflow_dispatch'");
@@ -111,9 +109,26 @@ test("the R2 key pair and the signing key reach only the mirror job, the channel
 test("channel operations run only on dev, and the dispatch inputs reach the shell as environment, never inline", () => {
   const job = channel.jobs["channel"];
   expect(job?.if).toBe("github.ref == 'refs/heads/dev'");
-  expect(job?.environment).toBe("${{ inputs.target == 'production' && 'release-mirror' || 'release-mirror-staging' }}");
+  expect(job?.environment).toBe("${{ matrix.target == 'production' && 'release-mirror' || 'release-mirror-staging' }}");
   for (const run of runs(job)) expect(run).not.toContain("${{");
   expect(at(job, '--op "$OPERATION" --version "$VERSION" --percent "$PERCENT"')).toBeGreaterThan(0);
+});
+
+test("every week a scheduled run signs each channel's host manifest again on both targets; a dispatch runs what it names", () => {
+  type Matrixed = Job & { strategy?: { matrix?: Record<string, string> } };
+  const job: Matrixed | undefined = channel.jobs["channel"];
+  expect(channel.on["schedule"]).toEqual([{ cron: "23 4 * * 1" }]);
+  const operation = (event: string) =>
+    evaluate(job?.env?.["OPERATION"] ?? "", {
+      contexts: { github: { event_name: event }, inputs: { operation: "promote" } },
+    });
+  expect([operation("schedule"), operation("workflow_dispatch")]).toEqual(["resign", "promote"]);
+  expect(job?.strategy?.matrix?.["target"]).toBe(
+    `\${{ github.event_name == 'schedule' && fromJSON('["staging","production"]') || fromJSON(format('["{0}"]', inputs.target)) }}`,
+  );
+  expect(job?.strategy?.matrix?.["channel"]).toBe(
+    `\${{ github.event_name == 'schedule' && fromJSON('["stable","beta"]') || fromJSON(format('["{0}"]', inputs.channel)) }}`,
+  );
 });
 
 test("the mirror takes only the tags a host takes: no number with a leading zero (#2297)", () => {

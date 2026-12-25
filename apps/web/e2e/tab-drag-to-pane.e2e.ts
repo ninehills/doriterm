@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { startShell } from "./agents.ts";
+import { settled } from "./at-rest.ts";
 import { getCoreDoc } from "./core-doc.ts";
 import { expect, test } from "./fixtures.ts";
 import { fractionOf, LAYOUT_DOC, paneOf, savedTab, seedLayout } from "./layout-doc.ts";
@@ -52,6 +53,9 @@ for (const [edge, x, y] of [
     await page.mouse.up();
     await expect.poll(() => savedTab("tb-build")).toBeNull();
     await expect(moved).toBeVisible();
+    // The new pane is visible while the old one can still be moving from its full-width box (#3856).
+    const panel = page.locator('[role="tabpanel"]:visible');
+    expect(await panel.evaluateAll(settled), "the split panel stayed mounted through the move").toBe(true);
     const [a, b] = await Promise.all([fractionOf(page, editor), fractionOf(page, build)]);
     if (edge === "left") expect(b.x).toBeLessThan(a.x);
     if (edge === "right") expect(b.x).toBeGreaterThan(a.x);

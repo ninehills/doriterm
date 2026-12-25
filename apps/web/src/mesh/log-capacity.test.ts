@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { LOG_WARN_RECORDS, MAX_OPEN_RECORDS, MAX_RECORDS } from "@doriface/mesh";
+import { LOG_WARN_RECORDS, MAX_OPEN_RECORDS, MAX_RECORDS, MAX_STORED_RECORDS } from "@doriface/mesh";
 import { logFillingText, logFullText } from "./log-capacity.ts";
 
 describe("the app's mesh log capacity wording", () => {
@@ -14,8 +14,8 @@ describe("the app's mesh log capacity wording", () => {
   test("a full open log promises a removal; a log at the hard cap promises nothing", () => {
     expect(logFullText(MAX_OPEN_RECORDS)).toContain("Only removing a machine still fits.");
     expect(logFullText(MAX_RECORDS - 1)).toContain("Only removing a machine still fits.");
-    expect(logFullText(MAX_RECORDS)).toBe(
-      `The mesh log is full (${MAX_RECORDS} records). Nothing more fits, removals included.`,
+    expect(logFullText(MAX_STORED_RECORDS)).toBe(
+      `The mesh log is full (${MAX_STORED_RECORDS} records). Nothing more fits, removals included.`,
     );
   });
 });

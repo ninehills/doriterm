@@ -1,4 +1,5 @@
 import { HcRpcError } from "@doriface/protocol";
+import type { MemberEntry } from "./authorize-index.ts";
 
 /** What the reconciler does after herdr refused a mesh line's `machine.add` under one name (design section 8.1). */
 export type AddRefusal =
@@ -20,6 +21,16 @@ export const messageOf = (error: unknown): string => (error instanceof Error ? e
  * renaming the machine does nothing for the second (#1582).
  */
 const VIA_REFUSAL = /^bad command\b/;
+
+/**
+ * Why an `already_added` may not replace the entry holding the member's card core (#1735), or undefined when it may:
+ * herdr's refusal names no core, so only the line's own hello, `reached`, proves which core the line found.
+ */
+export function reachedRefusalOf(member: MemberEntry, reached: string | undefined): string | undefined {
+  if (reached === undefined) return `core unknown: no hello on ${member.name}'s line named the core it reached`;
+  if (reached === member.hcId) return undefined;
+  return `core mismatch: ${member.name}'s line reached core ${reached}, its card names core ${member.hcId}`;
+}
 
 export function addRefusalOf(error: unknown, name: string): AddRefusal {
   const kind = kindOf(error);

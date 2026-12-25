@@ -1,4 +1,4 @@
-import { app, type BrowserWindow } from "electron";
+import { app, type BrowserWindow, type WebContents } from "electron";
 import { renameSync, writeFileSync } from "node:fs";
 import {
   LAUNCH_TRACE_ENV,
@@ -7,10 +7,32 @@ import {
   type LaunchTrace,
   type PromptWatch,
   watchFirstPrompt,
+  type WindowWebPreferences,
 } from "../shared/launch-trace.ts";
 
 const PROMPT_TIMEOUT_MS = 30_000;
 const now = (): number => performance.timeOrigin + performance.now();
+
+/** getLastWebPreferences is bound on every WebContents but missing from electron.d.ts; undefined unless all five are booleans. */
+function lastWebPreferences(contents: WebContents): WindowWebPreferences | undefined {
+  const read: unknown = Reflect.get(contents, "getLastWebPreferences");
+  const prefs: unknown = typeof read === "function" ? Reflect.apply(read, contents, []) : undefined;
+  if (typeof prefs !== "object" || prefs === null) return undefined;
+  const [contextIsolation, sandbox, nodeIntegration, webSecurity, webviewTag]: unknown[] = [
+    "contextIsolation",
+    "sandbox",
+    "nodeIntegration",
+    "webSecurity",
+    "webviewTag",
+  ].map((key) => Reflect.get(prefs, key));
+  return typeof contextIsolation === "boolean" &&
+    typeof sandbox === "boolean" &&
+    typeof nodeIntegration === "boolean" &&
+    typeof webSecurity === "boolean" &&
+    typeof webviewTag === "boolean"
+    ? { contextIsolation, sandbox, nodeIntegration, webSecurity, webviewTag }
+    : undefined;
+}
 
 /** Records the launch steps for the trace file (../shared/launch-trace.ts) when DORITERM_LAUNCH_TRACE names one. */
 function traceLaunch(file: string, prompt: string | undefined): void {
@@ -19,6 +41,7 @@ function traceLaunch(file: string, prompt: string | undefined): void {
     steps[step] ??= now();
   };
   let paints: Readonly<Record<string, number>> = {};
+  let webPreferences: WindowWebPreferences | undefined;
   let written = false;
   const write = (): void => {
     if (written) return;
@@ -30,6 +53,7 @@ function traceLaunch(file: string, prompt: string | undefined): void {
       versions: { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node },
       platform: process.platform,
       arch: process.arch,
+      ...(webPreferences === undefined ? {} : { webPreferences }),
     };
     // Written beside it and renamed, so a reader that sees the file never reads half of it.
     const partial = `${file}.${String(process.pid)}.tmp`;
@@ -46,6 +70,7 @@ function traceLaunch(file: string, prompt: string | undefined): void {
     const contents = window.webContents;
     contents.once("did-finish-load", () => {
       mark("loaded");
+      webPreferences = lastWebPreferences(contents);
       if (prompt === undefined) write();
     });
     contents.once("dom-ready", () => {

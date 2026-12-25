@@ -4,11 +4,13 @@ import { ExternalLink, FileWarning, FolderOpen } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { ImageView } from "./image-view.tsx";
 import { PdfView } from "./pdf-view.tsx";
-import { readFile, readViewerFile, tooLargeMessage, type FileRead } from "./read-file.ts";
+import { readRootOf } from "./markdown-links.ts";
+import { readContainedFile, readViewerFile, tooLargeMessage, type FileRead } from "./read-file.ts";
 import { TextView } from "./text-view.tsx";
 import { type SystemOpen, useSystemOpen } from "./use-system-open.ts";
 import type { ViewerControl } from "./viewer-control.ts";
-import { ViewerHeader, ViewerMachine, type ViewerPlace } from "./viewer-header.tsx";
+import { ViewerMachine } from "./viewer-context.ts";
+import { ViewerHeader, type ViewerPlace } from "./viewer-header.tsx";
 import { fileName, formatSize, imageType, looksBinary, type ViewerKind } from "./viewer-kind.ts";
 
 type Shown =
@@ -96,14 +98,13 @@ type BodyProps = {
 function Body({ connection, on, kind, path, where, size, data, control, system }: BodyProps) {
   const t = useT();
   const blob = useBlobUrl(kind === "image" ? data : null, imageType(path));
+  const root = control.state?.root;
   const readImage = useCallback(
-    async (image: string): Promise<string | null> => {
-      const read = await readFile(connection, image, on);
-      return read.kind === "read"
-        ? URL.createObjectURL(new Blob([new Uint8Array(read.data)], { type: imageType(image) }))
-        : null;
+    async (image: string): Promise<Blob | null> => {
+      const read = await readContainedFile(connection, image, on, readRootOf(path, root));
+      return read.kind === "read" ? new Blob([new Uint8Array(read.data)], { type: imageType(image) }) : null;
     },
-    [connection, on],
+    [connection, on, path, root],
   );
   if (kind === "image")
     return blob === null ? null : <ImageView path={path} where={where} url={blob} size={size} control={control} />;
@@ -129,6 +130,53 @@ function Body({ connection, on, kind, path, where, size, data, control, system }
     return <TextView path={path} data={data} size={size} control={control} readImage={readImage} header={header} />;
   }
   return null;
+}
+
+type ResultProps = Omit<BodyProps, "size" | "data"> & {
+  readonly shown: Shown;
+  readonly retry: () => void;
+};
+
+function ViewerResult({ shown, retry, ...viewer }: ResultProps) {
+  const t = useT();
+  const { path, where, kind, control, on, system } = viewer;
+  if (shown.phase === "done" && shown.kind === "read") return <Body {...viewer} size={shown.size} data={shown.data} />;
+
+  const name = fileName(path);
+  let meta: string | null = null;
+  let content: ReactNode;
+  if (shown.phase === "reading") {
+    content = (
+      <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
+        <Spinner /> {t("Reading {name}…", { name })}
+      </p>
+    );
+  } else if (shown.phase === "done" && shown.kind === "too-large") {
+    meta = formatSize(shown.size);
+    content = (
+      <EmptyState
+        icon={<FileWarning aria-hidden />}
+        title={t("Too large to preview")}
+        description={tooLargeMessage(name, shown.size)}
+        actions={<SystemActions path={path} on={on} system={system} />}
+      />
+    );
+  } else {
+    content = (
+      <EmptyState
+        icon={<FileWarning aria-hidden />}
+        title={t("Can't read {name}", { name })}
+        description={shown.reason}
+        actions={<Button onClick={retry}>{t("Retry")}</Button>}
+      />
+    );
+  }
+  return (
+    <>
+      <ViewerHeader kind={kind} path={path} where={where} meta={meta} place={placeOf(kind, control)} />
+      {content}
+    </>
+  );
 }
 
 /**
@@ -161,58 +209,17 @@ export function ViewerPane({
         data-slot="viewer"
         className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-card outline-none"
       >
-        {shown.phase === "done" && shown.kind === "read" ? null : (
-          <ViewerHeader
-            kind={kind}
-            path={path}
-            where={where}
-            meta={shown.phase === "done" && shown.kind === "too-large" ? formatSize(shown.size) : null}
-            place={placeOf(kind, control)}
-          />
-        )}
-        {shown.phase === "reading" ? (
-          <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
-            <Spinner /> {t("Reading {name}…", { name: fileName(path) })}
-          </p>
-        ) : shown.phase === "failed" ||
-          shown.kind === "refused" ||
-          shown.kind === "not-found" ||
-          shown.kind === "too-large" ? (
-          <EmptyState
-            icon={<FileWarning aria-hidden />}
-            title={
-              shown.phase === "done" && shown.kind === "too-large"
-                ? t("Too large to preview")
-                : t("Can't read {name}", { name: fileName(path) })
-            }
-            description={
-              shown.phase === "failed"
-                ? shown.reason
-                : shown.kind === "too-large"
-                  ? tooLargeMessage(fileName(path), shown.size)
-                  : shown.reason
-            }
-            actions={
-              shown.phase === "done" && shown.kind === "too-large" ? (
-                <SystemActions path={path} on={effectiveOn} system={system} />
-              ) : (
-                <Button onClick={() => setAttempt((n) => n + 1)}>{t("Retry")}</Button>
-              )
-            }
-          />
-        ) : (
-          <Body
-            connection={connection}
-            on={effectiveOn}
-            kind={kind}
-            path={path}
-            where={where}
-            size={shown.size}
-            data={shown.data}
-            control={control}
-            system={system}
-          />
-        )}
+        <ViewerResult
+          shown={shown}
+          connection={connection}
+          on={effectiveOn}
+          kind={kind}
+          path={path}
+          where={where}
+          control={control}
+          system={system}
+          retry={() => setAttempt((n) => n + 1)}
+        />
       </section>
     </ViewerMachine>
   );

@@ -3,17 +3,20 @@
 import { execFileSync } from "node:child_process";
 import { HcRpcError, parseJsonRpc } from "@doriface/protocol";
 import { E2E_HOST_ENV, E2E_LAYOUT_ENV } from "./config.ts";
+import { MACHINE_ENV } from "./machine.ts";
 import { readSavedEnv, type SavedEnv } from "./saved-env.ts";
 
 interface CoreEnv extends SavedEnv {
   readonly session: string;
 }
 
-/** Which e2e core: the main host's, or the layout spec's (E2E_LAYOUT_ENV). */
-export type Core = "host" | "layout";
+/** Which e2e core: the main host's, the layout spec's (E2E_LAYOUT_ENV), or the main host's added machine (MACHINE_ENV). */
+export type Core = "host" | "layout" | "machine";
+
+const ENV_FILES: Readonly<Record<Core, string>> = { host: E2E_HOST_ENV, layout: E2E_LAYOUT_ENV, machine: MACHINE_ENV };
 
 function coreEnv(core: Core = "host"): CoreEnv {
-  const file = core === "host" ? E2E_HOST_ENV : E2E_LAYOUT_ENV;
+  const file = ENV_FILES[core];
   const saved = readSavedEnv(file);
   const session = saved.env["HC_SESSION"];
   if (session === undefined) throw new Error(`${file} names no HC_SESSION`);
@@ -43,9 +46,9 @@ function call(core: CoreEnv, method: string, params: unknown): unknown {
   throw new Error(`${method}: no reply`);
 }
 
-/** An added machine's permanent core id, as the e2e host's core lists it (`machine.list`): the id a machine order names. */
-export function machineCore(name: string): string {
-  const listed = call(coreEnv(), "machine.list", {});
+/** An added machine's permanent core id, as the e2e host's core (or `which`) lists it (`machine.list`): the id a machine order names. */
+export function machineCore(name: string, which: Core = "host"): string {
+  const listed = call(coreEnv(which), "machine.list", {});
   const machines = typeof listed === "object" && listed !== null && "machines" in listed ? listed.machines : undefined;
   const found = Array.isArray(machines)
     ? machines.find(
@@ -62,6 +65,11 @@ export function machineCore(name: string): string {
 /** A document on the e2e host's own core as `doc.get` returns it. */
 export function coreDoc(name: string): unknown {
   return call(coreEnv(), "doc.get", { name });
+}
+
+/** A document on core `which` as `doc.get` returns it. */
+export function coreDocOn(name: string, which: Core): unknown {
+  return call(coreEnv(which), "doc.get", { name });
 }
 
 /**
@@ -122,4 +130,15 @@ export function updateCoreDoc(
 export function getCoreDoc(name: string, on?: string): unknown {
   const current = call(coreEnv(), "doc.get", on === undefined ? { name } : { name, on });
   return typeof current === "object" && current !== null && "value" in current ? current.value : null;
+}
+
+/** What the main e2e host's core, a real one, says of itself in its hello: its permanent id, its name and its methods. */
+export function hostCore(): { readonly id: string; readonly name: string; readonly methods: readonly unknown[] } {
+  const said: unknown = call(coreEnv(), "hello", {});
+  const core: unknown = Reflect.get(Object(said), "core");
+  const [id, name]: unknown[] = [Reflect.get(Object(core), "id"), Reflect.get(Object(core), "name")];
+  const methods: unknown = Reflect.get(Object(said), "methods");
+  if (typeof id !== "string" || typeof name !== "string" || !Array.isArray(methods))
+    throw new Error("the core's hello names no id, name or methods");
+  return { id, name, methods };
 }

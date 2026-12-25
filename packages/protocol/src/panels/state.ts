@@ -78,6 +78,8 @@ export type ViewerState = Target & {
   /** A PDF's page, from 1. */
   readonly page?: number;
   readonly wrap?: boolean;
+  /** A Markdown page across the pane's width instead of its reading measure (#1529). */
+  readonly fullWidth?: boolean;
   /** Text to find in a text file: its matches are marked and the first is brought into view. */
   readonly find?: string;
   readonly rotate?: 0 | 90 | 180 | 270;
@@ -93,27 +95,6 @@ export type BrowserState = {
   /** The machine whose localhost the page reaches through an hc forward; absent means this computer. */
   readonly via?: string;
   readonly zoom?: number;
-};
-
-export type DevicesState = Readonly<Record<string, never>>;
-
-export type SessionsState = Target & {
-  readonly selected?: readonly string[];
-};
-
-/** The palette is an overlay: this state lives in the device's memory and is never written to a document. */
-export type PaletteState = {
-  readonly query: string;
-};
-
-export type PanelStateOf = {
-  readonly files: FilesState;
-  readonly changes: ChangesState;
-  readonly browser: BrowserState;
-  readonly viewer: ViewerState;
-  readonly devices: DevicesState;
-  readonly palette: PaletteState;
-  readonly sessions: SessionsState;
 };
 
 const text = (props: JsonObject, key: string): string | undefined => {
@@ -220,23 +201,11 @@ export function readViewerState(props: JsonValue | null | undefined): ViewerStat
       scroll: scrollOf(props),
       page: count(props, "page", 1),
       wrap: flag(props, "wrap"),
+      fullWidth: flag(props, "fullWidth"),
       find: text(props, "find"),
       rotate: rotateOf(props),
       root: text(props, "root"),
       git: STATUSES.find((each) => each === props["git"]),
     }),
   };
-}
-
-const WEB_URL = /^https?:\/\//i;
-
-export function readBrowserState(props: JsonValue | null | undefined): BrowserState | null {
-  if (!isJsonObject(props)) return null;
-  const url = text(props, "url");
-  if (url === undefined || !WEB_URL.test(url)) return null;
-  return { url, ...present({ via: text(props, "via"), zoom: count(props, "zoom", Number.MIN_VALUE) }) };
-}
-
-export function readSessionsState(props: JsonValue | null | undefined): SessionsState {
-  return isJsonObject(props) ? { ...target(props), ...present({ selected: texts(props, "selected") }) } : {};
 }

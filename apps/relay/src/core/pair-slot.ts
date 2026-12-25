@@ -18,9 +18,7 @@ export interface PairSlotLookupBody {
 }
 
 export type PairSlotLookupOutcome =
-  | { readonly status: 200; readonly body: PairSlotLookupBody }
-  | { readonly status: 404 }
-  | { readonly status: 429 };
+  { readonly status: 200; readonly body: PairSlotLookupBody } | { readonly status: 404 } | { readonly status: 429 };
 
 export type PairSlotAdmitOutcome = "ok" | "unknown" | "rate_limited";
 
@@ -117,7 +115,7 @@ export class PairSlotEngine {
     pruneSourceMap(this.#lookupBySource, cutoff);
 
     const sourceTimes = this.#lookupBySource.get(sourceKey) ?? [];
-    if (this.#lookupTimes.length >= this.#limits.maxLookups || sourceTimes.length >= this.#limits.maxLookupsPerSource) {
+    if (sourceTimes.length >= this.#limits.maxLookupsPerSource) {
       return { status: 429 };
     }
 

@@ -1,49 +1,24 @@
+import { machineName } from "../connection/attached-name.ts";
 import type { EventFeed, HcConnection } from "@doriface/client";
 import {
-  DEFAULT_PUSH_PREFS,
+  coreOfMachine,
   type HcEvent,
-  NOTICE_EVENTS,
+  migrateMuted,
   type NoticeContext,
-  noticeContextOf,
-  noticeMachineId,
-  parsePushClientLine,
   type PushPrefs,
-  readScreenPrompt,
+  type RouteCores,
 } from "@doriface/protocol";
 import { t } from "@doriface/ui";
 import { type ConnectionState, connectionStore } from "../connection/store.ts";
 import { type NoticeBridge, noticeBridge, permissionOf } from "./notice-bridge.ts";
 import { NoticeTrigger, type Trigger, wanted } from "./notice-trigger.ts";
 import type { NoticeStep, PushView } from "./push-settings.ts";
+import { describeHit } from "./describe-hit.ts";
+import { readRouteCores } from "./route-cores.ts";
+import { DESKTOP_NOTICES_KEY, type NoticeStorage, parseSavedNotices, type SavedNotices } from "./saved-notices.ts";
 import { guardedLocalStorage } from "../storage/guarded.ts";
-
-export const DESKTOP_NOTICES_KEY = "doriface.desktop-notices";
-
-export interface SavedNotices {
-  readonly on: boolean;
-  readonly prefs: PushPrefs;
-}
-
-/** What Settings saved here; anything unreadable is notifications off with every event. */
-export function parseSavedNotices(raw: string | null): SavedNotices {
-  const off: SavedNotices = { on: false, prefs: DEFAULT_PUSH_PREFS };
-  try {
-    const value: unknown = JSON.parse(raw ?? "null");
-    if (typeof value !== "object" || value === null) return off;
-    const prefs: unknown = Reflect.get(value, "prefs");
-    const line = parsePushClientLine(JSON.stringify({ t: "prefs", endpoint: "https://prefs.invalid/", prefs }));
-    return { on: Reflect.get(value, "on") === true, prefs: line.t === "prefs" ? line.prefs : DEFAULT_PUSH_PREFS };
-  } catch {
-    return off;
-  }
-}
-
-export interface NoticeStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-}
-
-export type Schedule = (step: () => void, ms: number) => () => void;
+import { REFUSAL_REPORT_MS, retryDelay, type Schedule, timers } from "./notice-timing.ts";
+import { testRefusal } from "./test-refusal.ts";
 
 export interface DesktopNoticesOptions {
   readonly bridge: NoticeBridge;
@@ -55,44 +30,7 @@ export interface DesktopNoticesOptions {
   readonly schedule?: Schedule;
 }
 
-/** A failed subscribe is tried again after 1 s, then twice as long each time, never later than this. */
-export const MAX_RETRY_MS = 30_000;
-
-export const retryDelay = (attempt: number): number => Math.min(1_000 * 2 ** attempt, MAX_RETRY_MS);
-
-/** A refused notice is reported on the tab at most this often: an agent flapping is one error, not one per event. */
-export const REFUSAL_REPORT_MS = 60_000;
-
-const timers: Schedule = (step, ms) => {
-  const handle = setTimeout(step, ms);
-  return () => clearTimeout(handle);
-};
-
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
-/** How long a notification waits to be told what its terminal is before it shows without it. */
-export const DESCRIBE_TIMEOUT_MS = 2_000;
-
-/**
- * What a notification can say about its terminal (#1908), read off this app's own connection: the terminal record,
- * and for a question or a permission the dialog on its screen now.
- */
-export async function describeHit(
-  connection: Pick<HcConnection, "call">,
-  hit: Trigger,
-  hostName: string,
-): Promise<NoticeContext> {
-  const options = { timeoutMs: DESCRIBE_TIMEOUT_MS };
-  const asks = hit.kind === "input" || hit.kind === "permission";
-  const [terminal, screen] = await Promise.all([
-    connection.call("terminal.get", { terminal: hit.terminal }, options),
-    asks
-      ? connection.call("terminal.read", { terminal: hit.terminal, lines: 0 }, options).then((read) => read.text)
-      : undefined,
-  ]);
-  const prompt = screen === undefined ? undefined : readScreenPrompt(terminal.status?.app ?? "", screen);
-  return noticeContextOf(terminal, hit.machine ?? hostName, prompt);
-}
 
 /**
  * Settings > Notifications in the desktop app: native notifications from this app's own event feed, on the same
@@ -110,6 +48,10 @@ export class DesktopNotices {
   #attempts = 0;
   #pendingRetry: (() => void) | null = null;
   #refusalReportedAt: number | null = null;
+  /** The connected core's ids, which a hit's machine resolves to its mute key by (#2567); none until read. */
+  #cores: RouteCores | undefined;
+  /** The read of `#cores` in flight, so the feed opening and a notice naming a new machine share one. */
+  #reading: Promise<void> | undefined;
   /** Notices show in the order the feed told them, each after the one before, whatever their lookups take. */
   #shows: Promise<void> = Promise.resolve();
 
@@ -167,7 +109,13 @@ export class DesktopNotices {
   async test(): Promise<void> {
     await this.#run("test", "send a test notification", async () => {
       await this.#opening;
-      const refusal = this.#testRefusal();
+      const refusal = testRefusal({
+        view: this.#view,
+        following: this.#feed !== undefined,
+        machines: this.#trigger.machines(),
+        cores: this.#cores,
+        hostName: () => this.#hostName(),
+      });
       if (refusal !== undefined) throw new Error(refusal);
       const answer = await this.#options.bridge.show({ kind: "test", terminal: null });
       if (!answer.accepted) throw new Error(answer.reason);
@@ -175,32 +123,10 @@ export class DesktopNotices {
     });
   }
 
-  #testRefusal(): string | undefined {
-    const { on, prefs, retry } = this.#view;
-    if (!on) return t("Notifications are off.");
-    if (this.#feed === undefined) {
-      return retry === null
-        ? t("Doriterm is not following the agents yet: it is not connected to the host.")
-        : t("Doriterm is not following the agents: {reason}.", { reason: retry.reason });
-    }
-    if (!NOTICE_EVENTS.some((kind) => prefs.events[kind]))
-      return t("Every event is turned off, so no agent would notify.");
-    // `local` is the connected host's core, not the computer this app runs on (#1121): it is heard beside every added
-    // machine the feed reports, and only every one of them muted leaves no agent notice that would show (#1120).
-    const machines = new Set<string | undefined>([undefined, ...this.#trigger.machines()]);
-    if (![...machines].every((machine) => prefs.muted.includes(noticeMachineId(machine)))) return undefined;
-    // Only machines running a terminal right now are counted, so the refusal says so: one added later still notifies (#1893).
-    return machines.size === 1
-      ? t("Notifications from {host} are turned off, and no other machine is running a terminal right now.", {
-          host: this.#hostName(),
-        })
-      : t("Notifications from every machine running a terminal right now are turned off.");
-  }
-
-  /** The connected host's core as its hello names it: the machine `local` stands for. */
+  /** The connected host's core as its hello names it: the machine the feed gives no name. */
   #hostName(): string {
     const state = this.#options.connection.state;
-    return state.phase === "open" ? state.connection.hello.core.name : t("the host");
+    return state.phase === "open" ? machineName(state.connection) : t("the host");
   }
 
   /** The pane this window shows focused and visible, or null: no notification comes about it. */
@@ -215,17 +141,48 @@ export class DesktopNotices {
   #heard(event: HcEvent): void {
     const hit = this.#trigger.event(event, this.#now());
     this.#count();
-    if (hit === undefined || !this.#view.on || !wanted(hit, this.#view.prefs, this.#shown)) return;
+    if (hit === undefined || !this.#view.on || !wanted(hit, this.#view.prefs, this.#shown, this.#cores)) return;
     const connection = this.#connection;
     const described =
       connection === null
         ? Promise.resolve(undefined)
         : describeHit(connection, hit, this.#options.hostName?.() ?? "").catch(() => undefined);
-    this.#shows = this.#shows.then(async () => this.#show(hit, await described));
+    // A machine the ids do not list yet (added since they were read) is looked up before the notice is decided.
+    const cores = this.#cores;
+    const resolved =
+      connection === null || (cores !== undefined && coreOfMachine(hit.machine, cores) !== undefined)
+        ? undefined
+        : this.#readCores(connection);
+    this.#shows = this.#shows.then(async () => {
+      await resolved;
+      return this.#show(hit, await described);
+    });
   }
 
-  /** A notice whose terminal could not be read in time shows all the same, with the fixed text. */
+  #readCores(connection: HcConnection): Promise<void> {
+    this.#reading ??= this.#loadCores(connection).finally(() => {
+      this.#reading = undefined;
+    });
+    return this.#reading;
+  }
+
+  /** Reads the connection's core ids, and keeps mutes saved before #2567 as the ids they meant on this host. */
+  async #loadCores(connection: HcConnection): Promise<void> {
+    const cores = await readRouteCores(connection);
+    if (this.#connection !== connection) return;
+    this.#cores = cores;
+    const { prefs } = this.#view;
+    const muted = migrateMuted(prefs.muted, cores);
+    if (muted.join("\n") !== prefs.muted.join("\n")) this.#save({ prefs: { ...prefs, muted } });
+    this.#count();
+  }
+
+  /**
+   * A notice whose terminal could not be read in time shows all the same, with the fixed text. Turn off, a changed
+   * preference or the pane brought into view while it was looked up wins: it shows nothing (#1929).
+   */
   async #show(hit: Trigger, context: NoticeContext | undefined): Promise<void> {
+    if (!this.#view.on || !wanted(hit, this.#view.prefs, this.#shown, this.#cores)) return;
     try {
       const answer = await this.#options.bridge.show({
         kind: hit.kind,
@@ -250,7 +207,7 @@ export class DesktopNotices {
     const waiting =
       this.#feed === undefined
         ? null
-        : this.#trigger.waiting().filter((hit) => wanted(hit, this.#view.prefs, null)).length;
+        : this.#trigger.waiting().filter((hit) => wanted(hit, this.#view.prefs, null, this.#cores)).length;
     if (waiting !== this.#view.waiting) this.#set({ waiting });
   }
 
@@ -262,6 +219,8 @@ export class DesktopNotices {
     const old = this.#feed;
     this.#feed = undefined;
     this.#connection = connection;
+    this.#cores = undefined;
+    this.#reading = undefined;
     this.#stopRetrying();
     old?.close();
     this.#count();
@@ -270,6 +229,7 @@ export class DesktopNotices {
 
   async #attach(connection: HcConnection): Promise<void> {
     let feed: EventFeed;
+    if (this.#cores === undefined) void this.#readCores(connection);
     try {
       feed = await connection.subscribe();
     } catch (error) {

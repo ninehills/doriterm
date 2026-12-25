@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import { RELEASE_PUBLIC_KEYS, verifyRelease } from "@doriface/crypto";
 import { compareVersions, type HostManifest, hostTarget, parseHostManifest } from "./manifest.ts";
 import { inRollout } from "./rollout.ts";
+import { afterVerified, olderThanSeen, readSeen, writeSeen } from "./seen.ts";
 
 export const UPDATE_ORIGIN = "https://dori.ninehills.tech";
 export type UpdateChannel = "stable" | "beta";
@@ -39,6 +40,10 @@ export interface SelfUpdateOptions {
   readonly fetcher?: (url: string) => Promise<Response>;
   /** Runs a binary with arguments and answers its exit code and output. */
   readonly run?: (file: string, args: readonly string[]) => Promise<{ readonly code: number; readonly out: string }>;
+  /** Where update-seen.json keeps the newest manifest verified on each channel; none keeps no record. */
+  readonly stateDir?: string | undefined;
+  readonly log?: (line: string) => void;
+  readonly now?: () => number;
 }
 
 const runFile = (file: string, args: readonly string[]): Promise<{ code: number; out: string }> =>
@@ -125,6 +130,24 @@ export async function selfUpdate(options: SelfUpdateOptions): Promise<UpdateOutc
   // A beta host may take stable's manifest (the Worker offers beta the newer of the two); stable never takes beta's.
   if (manifest.channel !== options.channel && !(options.channel === "beta" && manifest.channel === "stable")) {
     throw new SelfUpdateError("manifest", `the signed manifest is for ${manifest.channel}, not ${options.channel}`);
+  }
+  // A manifest older than one this host already verified on the channel is answered as current: a genuine but old
+  // manifest served again cannot hold the host back or lead it to an older release.
+  const log = options.log ?? (() => undefined);
+  const record = options.stateDir === undefined ? undefined : await readSeen(options.stateDir);
+  const seen = record?.[options.channel];
+  if (seen !== undefined && olderThanSeen(manifest, seen)) {
+    log(`the ${options.channel} manifest names ${manifest.version}, older than ${seen.version} already verified here`);
+    return { kind: "current", version: options.currentVersion };
+  }
+  if (options.stateDir !== undefined && record !== undefined) {
+    const { entry, note } = afterVerified(options.channel, manifest, seen, (options.now ?? Date.now)());
+    if (note !== undefined) log(note);
+    if (JSON.stringify(entry) !== JSON.stringify(seen)) {
+      await writeSeen(options.stateDir, { ...record, [options.channel]: entry }).catch((error: unknown) =>
+        log(`update-seen.json was not written: ${error instanceof Error ? error.message : String(error)}`),
+      );
+    }
   }
   const { version } = manifest;
   if (compareVersions(version, options.currentVersion) <= 0)

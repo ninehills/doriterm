@@ -45,13 +45,11 @@ export function TechnicalDetails({ details, label, className }: TechnicalDetails
   };
   return (
     <details data-slot="technical-details" className={cn("group mt-1", className)}>
-      <summary className="w-fit cursor-pointer text-muted-foreground select-none hover:text-foreground">
-        {t("Details")}
-      </summary>
+      <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">{t("Details")}</summary>
       <div className="mt-2 flex flex-wrap items-start gap-2 rounded-md border border-border bg-raised p-2">
         <pre
           ref={block}
-          className="m-0 max-h-48 min-w-[min(12rem,100%)] flex-1 overflow-auto font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere text-foreground select-text"
+          className="m-0 max-h-48 min-w-[min(12rem,100%)] flex-1 overflow-auto font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere text-foreground"
         >
           {details}
         </pre>

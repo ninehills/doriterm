@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type ReactElement, type ReactNode, useLayoutEffect, useRef } from "react";
 import { cn } from "../lib/cn.ts";
-import { ContextMenu, skipMenuHandler, skipTouchMenu } from "./menu.tsx";
+import { ContextMenu } from "./menu.tsx";
+import { skipMenuHandler, skipTouchMenu } from "./menu-events.ts";
 
 export interface RowWithActionsProps {
   /** The row's own button; it stays the list's stop, and ArrowRight reaches the actions (see the sidebar's roving). */
@@ -22,6 +23,11 @@ export interface RowWithActionsProps {
    * whose status dot and tab count are its own signal, leaves this off and keeps its actions on hover.
    */
   readonly coarseActions?: boolean;
+  /**
+   * A sub-agent's row under its parent, marked `data-nested` so a list draws its dividers by an attribute of its own
+   * children. Read through `:has()` instead, every node inserted anywhere on the page restyles the whole page (#3459 S1).
+   */
+  readonly nested?: boolean;
   readonly className?: string;
 }
 
@@ -59,6 +65,7 @@ export function RowWithActions({
   actions,
   menu,
   coarseActions = false,
+  nested = false,
   className,
 }: RowWithActionsProps) {
   const box = useRef<HTMLDivElement | null>(null);
@@ -82,6 +89,7 @@ export function RowWithActions({
   const element = (
     <div
       ref={box}
+      data-nested={nested ? "" : undefined}
       className={cn("group/row relative min-w-0 rounded-md", MASKED, coarseActions && COARSE_ROOM, className)}
       {...(menu === undefined
         ? {}
@@ -119,7 +127,8 @@ export function RowWithActions({
       // once, as the tab's menu once did (#590). Otherwise the row's own button gets it back.
       finalFocus={() => {
         const holder = document.activeElement;
-        if (holder instanceof HTMLElement && holder.closest('[role="dialog"]') !== null) return false;
+        if (holder instanceof HTMLElement && holder.closest('dialog[open][aria-modal="true"],[role="dialog"]') !== null)
+          return false;
         return box.current?.querySelector("button") ?? true;
       }}
     >

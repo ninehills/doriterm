@@ -1,3 +1,4 @@
+import { useMachineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
 import { formatBytes, type MeshRelayUsage, relayUsageKindWord } from "@doriface/protocol";
 import { Notice, SettingRow, useT } from "@doriface/ui";
@@ -85,6 +86,7 @@ function HostRelayUsage({ connection }: { readonly connection: HcConnection }) {
 export function RelayUsageSection() {
   const tr = useT();
   const state = useConnection();
+  const attachedName = useMachineName(state.phase === "open" ? state.connection : null);
   if (state.phase !== "open")
     return (
       <Notice tone="info" title={tr("Not connected")}>
@@ -96,7 +98,7 @@ export function RelayUsageSection() {
       <p className="py-3 text-(length:--settings-row-detail) leading-5 text-pretty text-muted-foreground">
         {tr(
           "The encrypted bytes {host} passed through the relay, counted on that computer. It adds up lengths only, never reads what they carry, and sends the numbers nowhere.",
-          { host: state.connection.hello.core.name },
+          { host: attachedName },
         )}
       </p>
       <HostRelayUsage connection={state.connection} />

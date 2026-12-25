@@ -88,8 +88,8 @@ const rosterOf = (saved: unknown, selected: MemberTarget): readonly MemberTarget
   return selected.hostId === "" ? others : [selected, ...others];
 };
 
-/** Whether this is a dev build (vite dev): only a dev build may use plaintext ws:// relays or the loopback gateway. */
-export const DEV_BUILD: boolean = import.meta.env.DEV === true;
+// Bun 1.5 sets DEV in test mode. Only a development build may use plaintext ws:// relays or the loopback gateway.
+export const DEV_BUILD: boolean = import.meta.env.DEV === true && import.meta.env.MODE !== "test";
 
 function isAllowedRelayUrl(value: string, devBuild: boolean): boolean {
   if (!URL.canParse(value)) return false;
@@ -150,8 +150,16 @@ export function loadSettings(
 /** How a store records a change to the settings it holds; see the constructor of `ConnectionStore`. */
 export type Saver = (settings: ConnectionSettings) => void;
 
-export function saveSettings(settings: ConnectionSettings, storage: StorageLike = guardedLocalStorage()): void {
-  storage.setItem(KEY, JSON.stringify(normalizeSettings(settings)));
+/** Saves the settings; false when storage did not keep them (refused, or full). */
+export function saveSettings(settings: ConnectionSettings, storage: StorageLike = guardedLocalStorage()): boolean {
+  const saved = JSON.stringify(normalizeSettings(settings));
+  storage.setItem(KEY, saved);
+  return storage.getItem(KEY) === saved;
+}
+
+/** The machines storage holds now, or null when it holds no settings. */
+export function savedMembers(storage: StorageLike = guardedLocalStorage()): readonly MemberTarget[] | null {
+  return storage.getItem(KEY) === null ? null : loadSettings(storage).members;
 }
 
 /**
@@ -186,6 +194,15 @@ export function staysOnThisComputer(settings: ConnectionSettings): boolean {
     return false;
   }
   return host === "localhost" || host === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(host);
+}
+
+/**
+ * Whether a lost network holds what the view uses, the one offline rule for every link (#2283): the workspace's own link
+ * unless it stays on this computer, and the line to an added machine whose terminal is in view, which crosses the
+ * network even when the workspace's own link does not (a loopback workspace showing a terminal on another machine).
+ */
+export function heldOffline(online: boolean, settings: ConnectionSettings, addedMachineInView: boolean): boolean {
+  return !online && (addedMachineInView || !staysOnThisComputer(settings));
 }
 
 /** Whether these settings name something to connect to. */

@@ -1,8 +1,20 @@
 import type { TerminalStream } from "@doriface/client";
-import { cn, useT } from "@doriface/ui";
+import { machineOf } from "@doriface/protocol";
+import { cn, useCommittedRef, useT } from "@doriface/ui";
 import { Terminal, type TerminalHandle, type WTerm } from "@wterm/react";
 import { TERMINAL_RENDERER } from "./renderer-choice.ts";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type RefObject,
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useHeldGrid } from "./use-held-grid.ts";
 import { localTerminal, useGridHold } from "./grid-hold.ts";
 import { answersFromAnotherMachine } from "../approval/answerer.ts";
@@ -15,7 +27,7 @@ import { useScreenAwake } from "../device/keep-awake.ts";
 import { rendererOptions } from "../ghostty/render-options.ts";
 import { isBrowsing, useBrowseMode } from "./browse-mode.ts";
 import { PasteDialog } from "./paste-dialog.tsx";
-import { KittyPngTranscoder } from "./kitty-png.ts";
+import { KittyPngTranscoder, terminalPngDecoder } from "./kitty-png.ts";
 import { OutputPacer } from "./output-pacer.ts";
 import { useDarkScheme } from "./use-dark-scheme.ts";
 import { useTerminalPalette } from "./use-terminal-palette.ts";
@@ -34,6 +46,7 @@ import {
   regainingFocus,
   useTerminalPort,
 } from "./terminal-port.ts";
+import type { TerminalEnd } from "./terminal-end.ts";
 import type { TerminalViewProps } from "./terminal-view-props.ts";
 import { Unopened } from "./unopened.tsx";
 import { JumpToBottom, TerminalScrollbar, useTerminalScroll } from "./terminal-scroll.tsx";
@@ -46,6 +59,8 @@ import { usePreedit } from "./use-preedit.ts";
 import { usePredictionOverlay } from "./use-prediction-overlay.ts";
 import { predictionSeam } from "./prediction-seam.ts";
 import { usePredictionMode } from "./prediction-mode.ts";
+import { nativeSurfacesStore, useNativeSurfaces } from "../dsp/native-surfaces.ts";
+import { createDspBridge } from "../dsp/bridge.ts";
 import { PredictorView } from "./prediction-view.ts";
 import type { TerminalInput } from "./terminal-view-props.ts";
 import { wideGlyphScaler } from "./face-scales.ts";
@@ -55,7 +70,7 @@ import { useTerminalCore } from "./use-terminal-core.ts";
 import { useTerminalInput } from "./use-terminal-input.ts";
 import { usePaneVisibility } from "./use-pane-visibility.ts";
 import { useSharedScreen } from "./use-shared-screen.ts";
-import { type PaintHold, useTerminalAttach } from "./use-terminal-attach.ts";
+import { type Attachment, type PaintHold, useTerminalAttach } from "./use-terminal-attach.ts";
 import { useKeyboardClaim } from "./use-keyboard-claim.ts";
 import { useSizeReclaim } from "./use-size-reclaim.ts";
 import { usePtySize } from "./use-pty-size.ts";
@@ -66,24 +81,28 @@ import { useTerminalSizing } from "./use-terminal-sizing.ts";
 /** What moves a terminal's box while its grid and host size wait (grid-hold.ts). */
 const MOVES = [DIVIDER_DRAG, WINDOW_RESIZE, LAYOUT_MOVE] as const;
 
+const NativeSurfaceLayer = lazy(() =>
+  import("../dsp/native-layer.tsx").then((module) => ({ default: module.NativeSurfaceLayer })),
+);
+
 /** One libghostty terminal attached to one hc channel; output credit returns once it is written. */
 export function TerminalView(props: TerminalViewProps) {
   const t = useT();
   const { connection, address, pid, live, focused, label, className, transformInput, onPort, onEnd } = props;
-  const {
-    closeLabel = t("Close tab"),
-    onEnded,
-    jumpClearance,
-    claimed = true,
-    softKeyboard = false,
-    typesComposition = false,
-  } = props;
+  const { onEnded, jumpClearance, claimed = true, softKeyboard = false, typesComposition = false } = props;
   const { browsing = false, below } = props;
   const [wt, setWt] = useState<WTerm | null>(null);
   const pane = useRef<HTMLDivElement | null>(null);
   const answer = useHeldGrid(wt, pane, below);
   const stream = useRef<TerminalStream | null>(null);
-  const { config, hostSize, inputStarts } = useTerminalSizing(wt, address, stream);
+  const { config, hostSize, inputStarts: sizeFromHere } = useTerminalSizing(wt, address, stream);
+  // The person typed into this view: its program was up and taking input, so it had started (#3844).
+  const started = useRef(false);
+  const inputStarts = useCallback((): void => {
+    started.current = true;
+    sizeFromHere();
+  }, [sizeFromHere]);
+  const endWith = useCallback((ended: string, end: TerminalEnd): void => onEnd?.(ended, end, started.current), [onEnd]);
   const veil = useGridHold(
     wt,
     pane,
@@ -93,6 +112,9 @@ export function TerminalView(props: TerminalViewProps) {
     !localTerminal(answersFromAnotherMachine(connection), address),
   );
   const options = useMemo(() => rendererOptions(config), [config]);
+  const bridge = useMemo(() => createDspBridge(), []);
+  const nativeSurfaces = useNativeSurfaces();
+  const surfaceDrawn = useSyncExternalStore(bridge.subscribe, bridge.surfaceDrawn);
   const dark = useDarkScheme();
   useScreenAwake();
   const [paste, setPaste] = useState<PendingPaste | null>(null);
@@ -106,17 +128,35 @@ export function TerminalView(props: TerminalViewProps) {
    * when it moves (#1207).
    */
   const written = useRef(0);
+  const scroll = useTerminalScroll(wt);
+  const outputShown = useCommittedRef(scroll.changed);
+  const { core, error } = useTerminalCore();
+  const coreNow = useCommittedRef(core);
   // The program's output reaches the core through this: Kitty images sent as PNG are decoded to RGBA on the way.
-  const output = useMemo(
-    () =>
-      new KittyPngTranscoder((bytes) => {
-        handle.current?.write(bytes);
-        written.current += 1;
-        // Output held behind a decode is written after its frame: the overlays read the grid again for it.
-        outputShown.current();
-      }),
-    [],
-  );
+  const output = useMemo(() => {
+    const write = (part: Uint8Array): void => {
+      handle.current?.write(part);
+      written.current += 1;
+      // Output held behind a decode is written after its frame: the overlays read the grid again for it.
+      outputShown.current();
+    };
+    return new KittyPngTranscoder(
+      (bytes) => {
+        if (nativeSurfacesStore.value) bridge.settle(bytes, write);
+        else write(bytes);
+      },
+      terminalPngDecoder,
+      // Pixels go straight to the core only while the terminal writes into it: the bytes it hands back for them are
+      // written to it at once.
+      (header, pixels, format) => {
+        const engine = coreNow.current;
+        return engine !== null && handle.current?.instance?.bridge === engine
+          ? engine.kittyRgbaCommand(header, pixels, format)
+          : null;
+      },
+    );
+  }, [outputShown, coreNow, bridge]);
+  const warmup = useGlyphWarmup(wt);
   // Output is written once a frame and credited only then, so a flood cannot starve clicks and keys (#560).
   const pacer = useMemo(
     () =>
@@ -124,14 +164,13 @@ export function TerminalView(props: TerminalViewProps) {
         output.push(bytes);
         warmup.current?.note(bytes);
       }),
-    [output],
+    [output, warmup],
   );
   useEffect(() => () => pacer.drop(), [pacer]);
   // The program answers the size its pty takes, not each refit of the grid: a pinch refits it at every step and sends one
   // size at its end, and a view drawing at another viewer's size answers to that one. The pacer reads the output that
   // follows against that size (resize-answer.ts).
   useEffect(() => hostSize.onSent(({ cols }) => pacer.resized(cols)), [hostSize, pacer]);
-  const { core, error } = useTerminalCore();
 
   const { isFocused, focusWhenFree } = useKeyboardClaim(handle, focused, claimed, softKeyboard);
 
@@ -154,21 +193,8 @@ export function TerminalView(props: TerminalViewProps) {
     predict,
     inputStarts,
   });
-  const { pending, answered, typedInto, typed, pasteFiles, linkReady } = input;
-  // The renderer's own answers (query replies, focus reports) go to the program as they are, never as the person typing
-  // (#2794). The port's pass at the field's focus is unseen here too, as on onData.
-  useEffect(() => {
-    if (wt === null) return undefined;
-    wt.onAnswer = (data) => {
-      if (!isRegainingReport(handle, data)) answered(data);
-    };
-    return () => {
-      wt.onAnswer = null;
-    };
-  }, [wt, handle, answered]);
-  const scroll = useTerminalScroll(wt);
-  const outputShown = useRef(scroll.changed);
-  outputShown.current = scroll.changed;
+  const { pending, answered, typedInto, typed, pasteFiles, unconfirmed, linkReady } = input;
+  useRendererAnswers(wt, handle, answered);
   useTerminalPort(handle, typed, onPort, pasteFiles, softKeyboard);
   // A touch surface's field asks for no soft keyboard on its own: a press in the terminal leaves it down, and only the
   // keys that ask for one raise it (#1375).
@@ -180,27 +206,7 @@ export function TerminalView(props: TerminalViewProps) {
   usePtyFitScale(wt, hostSize);
   useBehaviors(wt, stream, options, onUnsafePaste, pasteFiles);
   useTerminalFont(wt, config);
-  // The real predictor reads every input and write of this view (#1595); a spec's stand-in replaces it when installed.
-  const seam = useMemo(() => predictionSeam(wt), [wt]);
-  // One rule on every path: in adaptive the predictor's display gate reads its measured echo round trip (#2003).
-  const predictMode = usePredictionMode();
-  const predictModeNow = useRef(predictMode);
-  predictModeNow.current = predictMode;
-  const [predictor, setPredictor] = useState<PredictorView | null>(null);
-  useEffect(() => {
-    if (wt === null || seam !== null) return undefined;
-    const made = new PredictorView(wt, { linkReady, mode: () => predictModeNow.current });
-    predict.current = (data) => made.typed(data);
-    streamStarted.current = () => made.reset();
-    setPredictor(made);
-    return () => {
-      predict.current = null;
-      streamStarted.current = null;
-      made.dispose();
-      setPredictor(null);
-    };
-  }, [wt, seam, linkReady]);
-  useEffect(() => predictor?.refresh(), [predictor, predictMode]);
+  const prediction = useTerminalPrediction(wt, linkReady, predict, streamStarted);
   // A reattach replay holds the paint until it has settled (D5), and a synchronized update until it has come in (#2040);
   // tracked in a ref and applied imperatively so 20-60 Hz BSU/ESU toggles never re-render TerminalView (#3611).
   const paintHolds = useRef<Record<PaintHold, boolean>>({ replay: false, update: false });
@@ -209,19 +215,8 @@ export function TerminalView(props: TerminalViewProps) {
     return paintHolds.current.replay || paintHolds.current.update;
   }, []);
   const paintHeldNow = useCallback((): boolean => paintHolds.current.replay || paintHolds.current.update, []);
-  const predictedCursor = usePredictionOverlay(wt, seam ?? predictor, paintHeldNow);
-  usePreedit(wt, predictedCursor);
-  // Wide characters in the output are laid out in idle time, so scrolling back to them is not the first time (#286).
-  const warmup = useRef<GlyphWarmup | null>(null);
-  useEffect(() => {
-    if (wt === null) return undefined;
-    const made = new GlyphWarmup(wt.element, () => wideGlyphScaler(wt.element));
-    warmup.current = made;
-    return () => {
-      made.stop();
-      if (warmup.current === made) warmup.current = null;
-    };
-  }, [wt]);
+  const predictedCursor = usePredictionOverlay(wt, prediction, paintHeldNow);
+  const preedit = usePreedit(wt, predictedCursor);
   const shown = usePaneVisibility(wt, pacer);
   // @wterm/react's <Terminal> runs setRenderingPaused(false) inside a dependency-less useLayoutEffect on every parent
   // render; restore any active hold or hidden-pane pause in the same commit before paint (#3611).
@@ -246,11 +241,13 @@ export function TerminalView(props: TerminalViewProps) {
     setWt,
     stream,
     pending,
+    unconfirmed,
     pacer,
     output,
+    dsp: bridge,
     isFocused,
     focusWhenFree,
-    onEnd,
+    onEnd: endWith,
     onEnded,
     onStream: streamStarted,
     holdPaint,
@@ -259,32 +256,8 @@ export function TerminalView(props: TerminalViewProps) {
   // Shared once the core's screen is in the grid: a blank grid before the attach would read as no dialog on screen.
   useSharedScreen(address, attachment.painted, pacer);
 
-  if (error !== null) return <p className="p-4 text-prose text-destructive">{error}</p>;
-  if (attachment.restarting) {
-    return (
-      <p role="status" className={cn("min-h-0 flex-1 bg-term-bg p-4 text-prose text-term-fg", className)}>
-        {t("The program in this terminal is restarting…")}
-      </p>
-    );
-  }
-  if (attachment.ended) {
-    return (
-      <Ended
-        closeLabel={closeLabel}
-        className={className}
-        onClose={() => attachment.onEndNow.current?.(address, "closed")}
-      />
-    );
-  }
-  if (attachment.unopened !== null) {
-    // Try again mounts a new terminal: until it attaches it is starting, so in a pane that is not focused its start-time
-    // focus goes back where it was, as on the first start (#163).
-    const retry = (): void => {
-      setWt(null);
-      attachment.clearUnopened();
-    };
-    return <Unopened why={attachment.unopened} className={className} onRetry={retry} />;
-  }
+  const status = terminalStatus(attachment, props, error, setWt, t);
+  if (status !== null) return status;
   if (core === null) return <div className={cn("min-h-0 flex-1 bg-term-bg", className)} aria-busy="true" />;
   return (
     <>
@@ -293,10 +266,14 @@ export function TerminalView(props: TerminalViewProps) {
         ref={pane}
         // The terminal's background: a grid a divider drag holds narrower than its pane (grid-hold.ts) shows no gap beside it.
         className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col bg-term-bg", answer.held && "overflow-hidden")}
+        // In the desktop's pane grid the terminal's right padding is this box's, and the scrollbar is drawn in it
+        // (styles.css, #3682).
+        data-terminal-pane
         aria-busy={attachment.opening}
         data-held-grid={answer.held ? "" : undefined}
       >
         <Terminal
+          data-selectable
           ref={handle}
           core={core}
           autoResize
@@ -306,7 +283,7 @@ export function TerminalView(props: TerminalViewProps) {
           data-slot="terminal-viewport"
           data-terminal={address}
           data-ready={wt !== null}
-          data-predictor-ready={seam !== null || predictor !== null}
+          data-predictor-ready={prediction !== null}
           className={cn("min-h-0 flex-1 bg-term-bg", options.hollowCursor && "cursor-hollow", className)}
           onReady={(ready) => {
             // The renderer no longer focuses itself as it starts (patches/@wterm%2Fdom@0.6.1.patch); the view decides.
@@ -333,6 +310,19 @@ export function TerminalView(props: TerminalViewProps) {
             if (!regainingFocus(event.target)) hostSize.focus(stream.current, false);
           }}
         />
+        {nativeSurfaces ? (
+          <Suspense fallback={null}>
+            <NativeSurfaceLayer
+              bridge={bridge}
+              stream={stream}
+              wt={wt}
+              scroll={scroll}
+              preedit={preedit}
+              focused={focused}
+              onPointerEnd={() => handle.current?.focus()}
+            />
+          </Suspense>
+        ) : null}
         <QuietBusy
           busy={attachment.opening}
           surface="terminal"
@@ -343,8 +333,8 @@ export function TerminalView(props: TerminalViewProps) {
         <ResizeVeil veil={veil} />
         {wt === null ? null : (
           <>
-            <TerminalScrollbar wt={wt} scroll={scroll} />
-            <TerminalLinks wt={wt} address={address} connection={connection} />
+            {surfaceDrawn ? null : <TerminalScrollbar wt={wt} scroll={scroll} />}
+            {surfaceDrawn ? null : <TerminalLinks wt={wt} address={address} connection={connection} />}
             {finding === null ? null : (
               <TerminalFind
                 wt={wt}
@@ -360,11 +350,13 @@ export function TerminalView(props: TerminalViewProps) {
                 }}
               />
             )}
-            <JumpToBottom
-              wt={wt}
-              scroll={scroll}
-              {...(jumpClearance === undefined ? {} : { clearance: jumpClearance })}
-            />
+            {surfaceDrawn ? null : (
+              <JumpToBottom
+                wt={wt}
+                scroll={scroll}
+                {...(jumpClearance === undefined ? {} : { clearance: jumpClearance })}
+              />
+            )}
           </>
         )}
         <PasteDialog
@@ -379,6 +371,7 @@ export function TerminalView(props: TerminalViewProps) {
           }}
         />
         <TerminalMenus
+          machine={machineOf(address) ?? null}
           wt={wt}
           handle={handle}
           trimCopy={options.trimCopy}
@@ -393,4 +386,102 @@ export function TerminalView(props: TerminalViewProps) {
       ) : null}
     </>
   );
+}
+
+function useRendererAnswers(
+  wt: WTerm | null,
+  handle: RefObject<TerminalHandle | null>,
+  answered: (data: string) => void,
+): void {
+  // The renderer's own answers (query replies, focus reports) go to the program as they are, never as the person typing
+  // (#2794). The port's pass at the field's focus is unseen here too, as on onData.
+  useEffect(() => {
+    if (wt === null) return undefined;
+    wt.onAnswer = (data) => {
+      if (!isRegainingReport(handle, data)) answered(data);
+    };
+    return () => {
+      wt.onAnswer = null;
+    };
+  }, [wt, handle, answered]);
+}
+
+function useTerminalPrediction(
+  wt: WTerm | null,
+  linkReady: () => boolean,
+  predict: RefObject<((data: TerminalInput) => void) | null>,
+  streamStarted: RefObject<(() => void) | null>,
+) {
+  // The real predictor reads every input and write of this view (#1595); a spec's stand-in replaces it when installed.
+  const seam = useMemo(() => predictionSeam(wt), [wt]);
+  // One rule on every path: in adaptive the predictor's display gate reads its measured echo round trip (#2003).
+  const predictMode = usePredictionMode();
+  const predictModeNow = useCommittedRef(predictMode);
+  const [predictor, setPredictor] = useState<PredictorView | null>(null);
+  useEffect(() => {
+    if (wt === null || seam !== null) return undefined;
+    const made = new PredictorView(wt, { linkReady, mode: () => predictModeNow.current });
+    predict.current = (data) => made.typed(data);
+    streamStarted.current = () => made.reset();
+    setPredictor(made);
+    return () => {
+      predict.current = null;
+      streamStarted.current = null;
+      made.dispose();
+      setPredictor(null);
+    };
+  }, [wt, seam, linkReady, predictModeNow, predict, streamStarted]);
+  useEffect(() => predictor?.refresh(), [predictor, predictMode]);
+  return seam ?? predictor;
+}
+
+function useGlyphWarmup(wt: WTerm | null): RefObject<GlyphWarmup | null> {
+  // Wide characters in the output are laid out in idle time, so scrolling back to them is not the first time (#286).
+  const warmup = useRef<GlyphWarmup | null>(null);
+  useEffect(() => {
+    if (wt === null) return undefined;
+    const made = new GlyphWarmup(wt.element, () => wideGlyphScaler(wt.element));
+    warmup.current = made;
+    return () => {
+      made.stop();
+      if (warmup.current === made) warmup.current = null;
+    };
+  }, [wt]);
+  return warmup;
+}
+
+function terminalStatus(
+  attachment: Attachment,
+  { address, className, closeLabel }: TerminalViewProps,
+  error: string | null,
+  setWt: (instance: WTerm | null) => void,
+  t: ReturnType<typeof useT>,
+) {
+  if (error !== null) return <p className="p-4 text-prose text-destructive">{error}</p>;
+  if (attachment.restarting) {
+    return (
+      <p role="status" className={cn("min-h-0 flex-1 bg-term-bg p-4 text-prose text-term-fg", className)}>
+        {t("The program in this terminal is restarting…")}
+      </p>
+    );
+  }
+  if (attachment.ended) {
+    return (
+      <Ended
+        closeLabel={closeLabel ?? t("Close tab")}
+        className={className}
+        onClose={() => attachment.onEndNow.current?.(address, "closed")}
+      />
+    );
+  }
+  if (attachment.unopened !== null) {
+    // Try again mounts a new terminal: until it attaches it is starting, so in a pane that is not focused its start-time
+    // focus goes back where it was, as on the first start (#163).
+    const retry = (): void => {
+      setWt(null);
+      attachment.clearUnopened();
+    };
+    return <Unopened why={attachment.unopened} className={className} onRetry={retry} />;
+  }
+  return null;
 }

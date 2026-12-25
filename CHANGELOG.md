@@ -2,6 +2,1543 @@
 
 ## Unreleased
 
+## v0.1.154 - 2026-12-24
+
+### Workspace
+
+- Swapping panes or moving a divider just as the connection closes is no longer undone or doubled after the reconnect.
+  When another device changed the layout meanwhile and Doriterm cannot tell whether your change was saved, it says so. The notice about
+  a moved machine says so too. (#4826)
+- With many terminals open, an agent that starts or finishes working no longer makes every terminal draw again.
+- The command palette opens sooner: opening it no longer draws the whole workspace first.
+
+### Machine mesh
+
+- A machine that is online but answers no new connection connects to the relay again by itself after about a minute, as
+  long as nothing else is connected to it. Devices that had been failing to reach it for minutes then come back by
+  themselves. If that does not help, it waits longer each time. (#4095)
+
+### Pairing from a phone
+
+- A computer you pair in one window stays paired when another open window saves its own settings. (#4814)
+
+### Phone
+
+- Opening a tab from a space no longer draws the space's screen again underneath it.
+- Opening an agent from a long list answers the tap sooner: the list it covers is no longer drawn again.
+
+### Desktop app
+
+- On a Mac, the microphone and speech recognition prompts no longer promise that audio never leaves the Mac. For a
+  language macOS can't recognize on the Mac, dictation can use Apple's servers, and Doriterm asks you first. (#5250)
+
+### Known issues
+
+- **The very first terminal after "Use this computer" can stay empty or close by itself.** This is rare and older than
+  this version. Quit Doriterm and open it again. (#5210)
+- If the connection drops while a large paste is being sent, part of it can be lost without a notice (#5183). After a
+  large paste, check that it arrived in full.
+- If the connection is cut while a large paste is being sent and you keep typing, the paste can arrive shortened with
+  your keys right behind it, without a notice. Check a large paste before you press Enter. (#5183)
+- When a machine that had stopped answering connects again by itself, the rest of a large paste that was on its way to it
+  is missing, without a notice. Check the paste before you type on. (#5183)
+- When the network changes without the connection being reported as lost, for example on a laptop that leaves its Wi-Fi,
+  it can still take up to 45 seconds until typing reaches the terminal again. (#5149)
+- If an update is interrupted, the app can be missing afterwards. Download it again from this page and install it. Your
+  settings and open terminals are kept when you install it again.
+
+## v0.1.153 - 2026-12-24
+
+### Terminal
+
+- Typing no longer waits while a file is sent to a terminal of the computer you are connected to, and the file still
+  arrives when the connection drops for a moment. Sending a large file takes longer over a distant connection. A file for
+  a terminal on another machine still goes in one piece. (#5063)
+
+### Desktop app
+
+- The first screen comes after two seconds at the latest, also when the app's own storage does not answer. Before, the
+  window could stay empty. (#5208)
+- The question about diagnostics comes with the first screen of a new installation. Before, it opened a moment later over
+  "Use this computer", which you may just have been pressing. (#5210)
+
+## v0.1.152 - 2026-12-24
+
+### Terminal
+
+- What you type while the connection is away is no longer lost without a word when it stays away for more than a minute:
+  it goes to the new connection if that opens within ten seconds, and otherwise a notice says that it was not sent.
+- When the connection is lost just after you typed, a notice says that the last keys may not have arrived. They are not
+  sent a second time, and nothing typed after them reaches the terminal without them.
+
+### Desktop app
+
+- After the app was ended by force (a crash, Task Manager) just after "Use this computer", its next start opens this
+  computer's terminals again. Before, it could say "Cannot reach your host" at every start. An app that is already in that
+  state recovers when you start it. (#5208)
+- The background program the app starts for this computer ends with the app, also when the app is ended by force. (#5208)
+
+## v0.1.151 - 2026-12-24
+
+### Terminal
+
+- A dictation started in the first terminal of a new workspace goes on when its tab is saved. Before, it could stop without
+  a word. (#5193)
+- With "Trim trailing spaces" off, copying a selection keeps the blanks after each line again.
+
+### Browser
+
+- After a page in a browser pane has closed itself, the pane opens the next address you type and Doriterm quits as usual.
+  (#5175)
+
+### Host
+
+- The host keeps running when the core stops or restarts while a paste or a file is on its way to a terminal. Before, it
+  could exit, and every device lost its connection.
+
+### Pairing
+
+- The code in Pair a device stays valid while the app adds its own window to your mesh in the background. Right after the
+  start it could be replaced a moment after it was shown. (#5180)
+
+## v0.1.150 - 2026-12-24
+
+### Terminal
+
+- A file path no longer stays underlined when Cmd or Ctrl is released before the file has been found. (#4830)
+- A link or file path after an emoji on the same line is underlined and opens on its own characters, no longer shifted to the right. (#4937)
+- Copying several selected lines keeps each on a line of its own, without the blanks after it. Until now they came out as
+  one long line. (#5163)
+- Dictated text, a picked emoji or a suggested word ends the terminal's
+  selection, as typing a key does. (#5160)
+
+### Workspace
+
+- When another device closes the terminal you are typing in, or its program crashes, the rest of your keys no longer go
+  to the next one. A notice says so, and the next terminal gets the keyboard once you click it or pause. (#5151)
+- A new tab whose terminal takes a while to start no longer takes the keyboard while you type in another terminal; it
+  opens behind. (#5150)
+
+### Phone
+
+- Holding a finger on an emoji in a terminal selects the whole emoji, so copying it no longer gives a broken character. (#4944)
+
+### Web app
+
+- Copying a terminal selection that holds only spaces leaves the clipboard as it was. It used to empty it. (#5103)
+- Selecting part of a link that holds Korean, Chinese or Japanese text or an emoji now highlights just the selected
+  characters. The highlight used to cover the whole link, or to miss the part you selected. (#5102)
+
+### Desktop updates
+
+- Homebrew: `brew upgrade` and `brew install` now say to quit and reopen Doriterm when it is open. Homebrew never closes the app, so the old version stays until then. (#3360)
+
+## v0.1.149 - 2026-12-24
+
+### Web app
+
+- Sending a file to a terminal on another machine no longer says the file was not sent when the line to that machine drops. It says the file may not have been sent, and that it is worth checking before sending it again. (#5071)
+- Select all and a block selected with Alt+drag now show in the terminal like any other selection, with the text readable. On a graphics card nothing was marked, and without one the text was covered. (#5127)
+
+### Desktop updates
+
+- Windows: when the downloaded installer cannot be opened, for example because another program has locked it, Restart to update says so and works again when you retry. Before, Doriterm quit without a word and stayed on the old version.
+
+## v0.1.148 - 2026-12-24
+
+### Web app
+
+- A page opened just before or during a release keeps working, instead of showing "Doriterm stopped drawing" when it needs a part of the app that the release replaced.
+
+### Desktop updates
+
+- Switching between stable and beta while Doriterm is already checking for an update now checks the channel you picked.
+- A finished update download is kept when the network drops just before it is checked, instead of being downloaded again.
+- Linux and macOS: when an update cannot be installed, Restart to update now says so and works again when you retry. On Linux that happens, for example, to an AppImage in a folder you cannot write to. Before, it did nothing until the next launch.
+
+### Reliability
+
+- In the agent SDK, a message with a `key` that was refused because the program was still starting is typed when it is
+  sent again. It used to be answered as a `duplicate` and never typed. The error is now `busy` / `still_starting`, not
+  `unreachable`. (#5104)
+
+### Desktop app
+
+- Connect a device, AI agent: once the agent has used its invite, the dialog says that it waits for your approval. Before, it said that this computer's host did not answer.
+- Windows: when an update that installs without a window, such as when you quit, did not fit on the disk, Doriterm says so once at its next start, with the space it needs and the space that was free. Before, it was refused without a word.
+
+## v0.1.147 - 2026-12-24
+
+### Terminal
+
+- A `localhost` link of another machine opens a small menu that names the machine, with **Open on this device anyway** and **Copy link**.
+- On a phone, the menu of a link stays above the key bar.
+
+### Workspace
+
+- Renaming a tab that shows its agent's title starts with that title, selected, instead of an empty field. Left unchanged, it
+  is not saved, so the tab goes on following its agent. Thanks to @jidankim for the report. (#5026)
+- A split or a closed tab is no longer lost when you make it just as a longer connection drop ends and the layout is being read again. "The layout was not saved" no longer appears then either, also when you changed nothing. (#5098)
+
+### Web app
+
+- With Copy on selection on, double-clicking a Korean word in a terminal no longer empties the clipboard, and a double-click always copies the whole word that is highlighted. Paths, addresses, names with a hyphen and mixed text used to be cut short. (#5103)
+- When the connection drops while a file is being sent to a terminal, the warning now says the file may have arrived. It used to say the file was not sent, which could be wrong.
+
+### Reliability
+
+- In the agent SDK, a `dt.bunshin` task that edited a file can be driven again: the edit answers its stored outcome. (#4968)
+- In the agent SDK, the folder limit of a task's capability token covers every file operation.
+- Sending a file to a terminal through the relay no longer fails or reconnects when something was sent shortly before.
+  (#5062)
+- A terminal stays open when the relay connection drops while you type or while output is on its way. Before, the app sometimes had to open it again. Large files, or many at once, can still fail when the connection drops while they are being sent. (#5089)
+
+### Desktop app
+
+- Windows: a first install that does not fit on the disk is refused before anything is changed, as an update already was. It needs about 1.3 GB of free space while it installs. Before, it stopped half way and left a folder behind.
+
+### Browser
+
+- A `localhost` link opens on the machine it belongs to; otherwise the browser pane names that machine.
+
+## v0.1.146 - 2026-12-23
+
+### Workspace
+
+- An agent's approval card is shown only with its own terminal. (#4974)
+
+### Web app
+
+- A Markdown file in the viewer shows images from its own project. (#4958)
+
+### Reliability
+
+- When a stopped terminal is restored, a shell script or a shell command waits at the prompt for you, in the Sessions pane and in the agent SDK. (#4848)
+- In the agent SDK, `mesh.join()` takes the whole `doriterm join …` command, a quoted link or a web link. (#4857)
+
+### Desktop app
+
+- Linux: an AppImage update that fails while it is installed no longer deletes the app. While an update is being installed, the version you had is kept beside the app in a file whose name ends in `.previous.AppImage`. It goes away once the new version has started.
+- If the app is gone after an update on Linux, macOS or Windows, download it again from the release page. On Linux this can still happen with the update to this version; later updates keep the version you had.
+- Windows: an update that does not fit on the disk is refused before anything is changed. The installer says how much space it needs, and the version you had stays and starts again. Before, a full disk could leave you without the app.
+- Windows: an update needs about 790 MB of free space. With less, it is skipped and the version you had stays. An update that runs when you quit is skipped without a message.
+
+## v0.1.145 - 2026-12-23
+
+### Workspace
+
+- The Changes panel no longer says that agents need your OK for git when the connected herdr-core cannot check that. It now says that they can change the repository without asking you. (#5052)
+
+### Settings
+
+- A question about a speech engine no longer starts anything once you have picked another engine. (#5030)
+- The speech engine you choose now holds in every open tab. A dictation another service is hearing ends at once, and the
+  words it already heard are offered to edit.
+- Appearance and link choices are no longer undone by another open tab.
+
+### Browser
+
+- **Open through mesh** is offered only when herdr-core can open another machine's page. No released herdr-core can yet, so
+  the browser pane says that instead of showing a button that does nothing.
+
+## v0.1.144 - 2026-12-23
+
+### Terminal
+
+- A second browser that only loads a terminal, with nobody using it, no longer takes the terminal's size, so the text in
+  the app does not shrink. Thanks to @uhoyeun-code for the report. (#4794)
+
+### Phone
+
+- The last line stays at the bottom when a font finishes loading as you unfold a phone and quickly fold it back. (#4816)
+
+### Desktop window
+
+- Reloading the window while herdr-core is being installed and starting the install again joins the one that runs, and shows
+  its steps to the end, instead of starting a second install beside it. (#4768)
+
+### Notifications
+
+- Notification settings no longer stay busy forever when a machine stops answering. (#4977)
+- After a reconnect, notifications about the pane you are looking at are held back again. (#4990)
+
+### Browser
+
+- A site typed into a new browser pane that was set to another machine's localhost now opens. The pane used to load
+  this computer's own localhost instead. (#4984)
+
+## v0.1.143 - 2026-12-23
+
+### Terminal
+
+- Editing a copy of a blank cell no longer changes empty spaces in other terminals. (#4812)
+
+### Workspace
+
+- Swapping panes or moving a divider as the connection drops for a moment is applied once, not twice. (#4811)
+
+### Reliability
+
+- In the agent SDK, a stream closed right after a write delivers all of it. Writes no longer mix, opening one
+  has a deadline, and an error thrown in `onData` reaches the caller. (#4805)
+
+## v0.1.142 - 2026-12-23
+
+### Terminal
+
+- The native omo composer's caret now shows, and blinks, only in the focused pane. It used to appear in every pane that
+  had a composer open, so with several panes side by side each one looked like it was taking input. (#4788)
+
+### Website
+
+- The README, the getting-started guide and get.doriterm.com offer the ARM64 app for Windows on ARM. (#4744)
+
+### Reliability
+
+- In the agent SDK, `box.stats()` still reports load, memory and disk when a machine's docker daemon
+  hangs, and answers about 45 ms sooner. (#4799)
+- In the agent SDK, large command output and large files arrive faster: 8 MB of output in 155 ms instead
+  of 242 ms. (#4800)
+- In the agent SDK, a call whose connection drops before the answer is now `outcome_unknown` and says to read
+  the state first. It used to say "retry", which could start the same program twice. (#4804)
+
+## v0.1.141 - 2026-12-23
+
+### Terminal
+
+- Submitting a question card with one single-choice question in a natively drawn omo session now answers the question.
+  Other cards still leave the picked text in the composer. (#4777)
+
+### Phone
+
+- A phone that joined its mesh with a release from before 27 November and has not opened the app since says that its keys
+  cannot be read right now, instead of showing Join a mesh, when it starts while it cannot read them. It opens the mesh
+  again once they can be read. (#4784)
+
+## v0.1.140 - 2026-12-23
+
+### Terminal
+
+- An unrecognized APC command (private message, status report, or application APC) carrying UTF-8 text no longer
+  leaks fragments of its payload onto the grid as literal characters. A continuation byte in the C1 range (0x80-0x9F,
+  common in multibyte text such as Korean) ended the APC string early, and everything after it until the real
+  terminator printed as plain text; the native omo surface's own DSP protocol hit this whenever a reply carried
+  non-ASCII content. A raw 0x9C (8-bit ST) no longer ends an APC, PM or SOS string, which already matches how OSC and
+  DCS behave here; the 7-bit `ESC` followed by a backslash still does. Thanks to @rhdtl78. (#4772)
+- Quitting omo in a pane that draws omo natively, on a remote machine's tab too, no longer leaves the terminal's last
+  reply typed at the shell prompt. (#4779)
+
+### Machine mesh
+
+- A computer whose connection to the relay hangs while opening tries again after 10 seconds and logs why. It used to stay
+  unreachable for up to 75 seconds, for example right after an install or a network change. (#4770)
+
+### Phone
+
+- A phone that cannot read its saved keys for a moment, as can happen while it is locked, keeps its mesh and opens it
+  again once the keys can be read, instead of deleting the pairing and asking for a new invite. (#4755)
+
+### Windows
+
+- On Windows on ARM, the ARM64 app opens the computer's own terminal: it brings a herdr-core built for that processor. (#4744, #4782)
+
+## v0.1.139 - 2026-12-23
+
+### Workspace
+
+- Installing herdr-core on a new computer no longer stays on an early step when the last ones arrive with its answer.
+  (#4765)
+
+### Desktop window
+
+- Windows: dictation also loads on a PC without the Visual C++ runtime. (#749)
+
+## v0.1.138 - 2026-12-23
+
+### Terminal
+
+- On Windows, Ctrl+C or another Ctrl+letter chord pressed in the middle of a Korean syllable reaches the program
+  once. It arrived twice. (#748)
+
+### Website
+
+- The README's download section links only to get.doriterm.com and says how to go on when a download stops in Safari. (#4732)
+- The README, the getting started guide and get.doriterm.com recommend the x64 installer on Windows on ARM: its app opens the
+  computer's own terminal there, which the ARM64 app cannot do yet. (#4744)
+
+### Desktop
+
+- On Windows, dictating in a language without an offline recognizer, such as Korean, now says plainly that it doesn't work
+  on this PC and that you can dictate in English. (#749)
+
+## v0.1.137 - 2026-12-23
+
+### Terminal
+
+- Turning on "Draw omo natively" now takes effect in an omo session that is already running, instead of the next time omo
+  starts. Thanks to @rhdtl78. (#4681)
+
+### Phone
+
+- A phone in landscape shows terminal lines above the keys while the keyboard is open: the header makes room for them and
+  comes back when the keyboard closes. (#4745)
+
+### Native apps
+
+- The Android app no longer logs an error at every start, and saving notification settings works while notifications are
+  off. (#4740)
+
+### Windows
+
+- On Windows on ARM, **Use this computer** in the x64 app no longer reports a failed install when only the clean-up of
+  its download failed. The ARM64 app, which cannot run terminals there yet, says so and links the x64 setup. (#4744, #4746)
+
+### Website
+
+- get.doriterm.com shows the Homebrew command that installs the Mac app: `brew install --cask code-yeongyu/tap/doriterm`. (#4737)
+- The README and get.doriterm.com say that Doriterm cannot open the computer's own terminal on Windows on ARM yet. (#4744, #4748)
+
+### Desktop
+
+- Dictation in the Windows app starts. Every attempt used to end with "Speech recognition is turned off", whatever the
+  language. How well it hears a real microphone is still being tested, and Korean is not available there yet. (#749)
+- When the computer's speech recognizer fails to start, the app shows the recognizer's own message instead of saying that
+  speech recognition is turned off. (#749)
+
+## v0.1.136 - 2026-12-22
+
+### Machine mesh
+
+- Ending a session on another machine finishes sooner: its removal is sent together with the kill instead of after it,
+  once that machine runs this version too. (#1271)
+
+### Windows
+
+- Dictation is in the Windows app for the first time: every earlier release was missing the part that recognizes speech.
+  Speech stays on the computer. It is tested with recorded speech, not yet with a microphone. (#749, #4734)
+
+## v0.1.135 - 2026-12-22
+
+### Desktop window
+
+- On first start, the app no longer shows a "wants to join" card for itself for a moment. Another device that asks to join
+  still shows one. (#4731)
+
+### Windows
+
+- Known problem: dictation does not work in the Windows app, because the part that recognizes speech is missing from this
+  build, as it was from v0.1.133 and v0.1.134. The repair is planned for the next release. (#749)
+
+## v0.1.134 - 2026-12-22
+
+### Workspace
+
+- With Doriterm open in two tabs, changing a sidebar choice in one (a space colour, a folded machine or agent, the sort
+  order) no longer undoes what the other tab changed. Thanks to @Akarshkushwaha. (#4716)
+
+### Reliability
+
+- Reduced background process creation in the host by reusing one persistent `hc connect` connection for git-facts polling instead of spawning a new child every 5 s. Thanks to @jidohyun. (#4661)
+- Reduced background process creation in the host by reusing one persistent `hc connect` connection for mesh status publishing instead of spawning a new child every 10 s. Thanks to @jidohyun. (#4662)
+
+## v0.1.133 - 2026-12-22
+
+### Desktop window
+
+- When the app disconnects from the host on the same computer on purpose, the host now sees a normal close instead of one
+  without a reason. Thanks to @Akarshkushwaha. (#4718)
+
+## v0.1.132 - 2026-12-22
+
+### Desktop window
+
+- On a computer without herdr-core, **Use this computer** now installs it and opens the workspace, with the steps on screen,
+  instead of showing an error and asking for a second click. (#4720)
+
+### Settings
+
+- Settings > This device > Build no longer shows the last release's number for a newer build of the web app: it now says,
+  for example, `0.1.130-dev` with the commit. (#4697)
+
+## v0.1.131 - 2026-12-22
+
+### Terminal
+
+- The dock's tok/s meter no longer dips right after a new assistant message starts; it keeps the prior message's
+  final rate until the new one finishes and computes its own. Thanks to @rhdtl78. (#4679)
+- A long stat in the dock (a cost, a tok/s rate) at a narrow phone width now moves whole to a new line instead of
+  squeezing in place and breaking its own text mid-word. Thanks to @rhdtl78. (#4680)
+- Sending `/model` or `/thinking` in the native omo composer opens Doriterm's own picker instead of a panel that only the
+  plain terminal view could show. Thanks to @rhdtl78. (#4683)
+- The model picker's provider group list always shows an icon now - an unrecognized provider mark falls back to a
+  neutral glyph instead of a blank space. Thanks to @rhdtl78. (#4685)
+- A finished turn's own prompt and reply stay visible now; only a run of tool calls between messages folds, and
+  only once it is no longer the live turn. Thanks to @rhdtl78. (#4688)
+- An assistant reply's GFM table (a header row, a `| --- |` separator, then body rows) now renders as a real table
+  in the native omo composer instead of the raw pipe-and-dash syntax. Thanks to @rhdtl78. (#4694)
+- A new terminal no longer shrinks to 80 columns and 24 rows when its view opens before the machine has confirmed the
+  start: the page now opens one connection per new terminal, at its real size. (#4695)
+
+### Workspace
+
+- Dragging the line between two panes now shows both sides' shares, and the line lands on halves, thirds and the lines
+  of neighbouring rows and columns when it comes near them, so a 2x2 grid lines up. Hold Alt to move it freely. (#4703)
+
+### Desktop window
+
+- Dictation keeps the words it showed while listening when the recognizer ends with an empty result, instead of dropping
+  them with "Didn't catch anything". Thanks to @iamwoosunglee-boop. (#4706)
+
+## v0.1.130 - 2026-12-22
+
+### Terminal
+
+- The native omo composer's slash-command menu no longer stops at 8 matches: it sends every matching command and
+  scrolls vertically (with arrow keys, wheel, and touch), keeping the highlighted command in view. Follow-up to
+  #4676 by @rhdtl78. (#4684)
+- A pasted image in the native omo composer now shows as a labeled square card in a row above the input, instead
+  of sitting as bracket noise (`[Image #1]`) in the middle of the message; click a card to drop that one attachment. Thanks to @rhdtl78. (#4676)
+- The native omo composer now offers a slash-command menu: typing `/` and a few letters opens a live, filtered list
+  of omo's own commands and the session's own registered commands, navigable with the arrow keys and accepted with
+  Enter, Tab or a click. Thanks to @rhdtl78. (#4676)
+
+### Web app
+
+- Fix render-time ref mutations, repeated Popover document listener re-subscriptions, unmemoized list context values, and O(n^2) selection lookups in DSP components, and add fast-check property-based tests for terminal stream parsers and output pacing. Thanks to @jidohyun. (#4665)
+
+## v0.1.129 - 2026-12-22
+
+### CI
+
+- `Update the Homebrew cask` in `release.yml` now skips the cask update with a visible warning and a summary note
+  (`cask NOT updated`, #4653) when `vars.HOMEBREW_TAP_APP_ID` is not configured, so published releases end green
+  while staying fail-closed once the tap app is configured. (#4677)
+
+## v0.1.128 - 2026-12-22
+
+### Terminal
+
+- The native omo surface's transcript is quieter: a finished turn (a prompt and the assistant's full reply) folds to
+  one line, reopening on click; a running tool call or an in-progress Thought stays expanded and collapses on its own
+  once it finishes. The always-shown Goal row is now a small badge, visible only while a goal is active, with its
+  text in a popover on click; a new badge shows the count of the session's own subagent tool calls still running,
+  with each one's status in a popover on click. Thanks to @rhdtl78. (#4664)
+
+## v0.1.127 - 2026-12-22
+
+### Terminal
+
+- The native omo composer's cursor is visible again (a missing `--color-term-cursor` token had left it invisible),
+  and a pending question now surfaces as a card you can answer by picking a choice (it fills the composer; send it
+  to answer) or by typing your own reply. (#4660)
+
+## v0.1.126 - 2026-12-22
+
+### Settings
+
+- Desktop Settings ("Other devices", pairing offers, MCP clients, and mesh management) now talk directly to an already-running `doriface-host` service over its peer-uid-guarded control socket instead of failing with `already-running` or opening unused single-use pairing offers. (#4669)
+
+## v0.1.125 - 2026-12-22
+
+### Terminal
+
+- The native omo composer now tracks the real editor cursor position instead of staying pinned to the end of the text, and renders live Hangul and CJK IME preedit text inline at the cursor while composing. (#4658)
+- The terminal cell width probe now snaps sub-layout-unit (`2^-16 px`) rounding noise to the 1/64 px layout grid before storing `--term-cell-width`, keeping DOM preedit overlays aligned with the native WebGL atlas cell width. (#4667)
+
+### Reliability
+
+- Reduced background CPU and process-creation load in the host's resume watcher by checking owner processes in a single batch without spawning `lsof`. (#4656)
+
+### CI
+
+- `From zero` and `CI` now share the same core-bounded Playwright worker budget (`e2eWorkers`), `From zero` shards its clean-room contributor Web e2e suite across four parallel runners, and `direct-path.test.ts` decouples its direct-routing check from the 300 ms wall clock. (#4667)
+
+## v0.1.124 - 2026-12-22
+
+### Machine mesh
+
+- Shared the mesh log's 256-slot removal reserve across top-level invitation lineages (up to 32 slots per lineage) and
+  let removals fit wide concurrent heads once the open log is full. (#4122)
+
+## v0.1.123 - 2026-12-22
+
+### Desktop window
+
+- In light mode the lowest window opacity no longer washes out text: at 20% the sidebar, tab bar and terminals stay
+  93% opaque over the vibrancy or Mica, and higher settings scale up to fully opaque at 100%. Dark mode keeps the full
+  20% to 100% range, and the saved setting is the same in both modes. (#4617)
+
+### CI
+
+- Switched `Update the Homebrew cask` in `release.yml` from `HOMEBREW_TAP_TOKEN` to a short-lived GitHub App token (`actions/create-github-app-token`, scoped to `code-yeongyu/homebrew-tap` with `contents: write`) and omitted `--target` on `workflow_dispatch` in `Draft release`. (#4654)
+
+## v0.1.122 - 2026-12-21
+
+### Terminal
+
+- A program can now describe a panel in the Doriterm Surface Protocol and the pane draws it over the terminal instead of
+  as terminal cells: text, cards, tables, lists, tabs, trees, images, forms and icons, with clicks, picks and form
+  values sent back to the program. A `flow` surface sits in the scrollback on rows its program reserved. omo draws its
+  conversation this way, and the surface comes back after a reload or a reattach. It is off by default; turn on "Draw
+  omo natively" in Settings, then start the program again. (#4638)
+- Doriterm now installs the omo extension that makes omo draw this way, as `doriterm-dsp` under `~/.omo/agent/extensions`,
+  whenever it installs the agent skill and omo is set up on the machine. A running host updates it with itself, leaves
+  a copy you changed alone, and Settings lists it as "omo extension". (#4638)
+
+### Desktop updates
+
+- Show available updates as a thin, dismissible top banner on launch and connect with the version, an update action,
+  and a "Don't show again" option for that version. (#4056)
+
+### Settings
+
+- Added a Line loading limit setting under Terminal → Behavior to control how many scrollback lines load per batch when opening a terminal. (#4069)
+
+### CI
+
+- Supported Windows in `pre-push` and `check:fast`. (#4121)
+- Moved the Homebrew cask bump into each stable release workflow run. (#4596)
+- Omitted `--target "$GITHUB_SHA"` on tag pushes in `Draft release` so merging a workflow PR (such as #4596) during a release does not trigger GitHub's workflow-scope 403 (#4650). (#4651)
+
+## v0.1.121 - 2026-12-21
+
+### Terminal
+
+- A terminal panel that slides by a fraction of a pixel, as when a phone opens an agent, no longer re-measures its
+  font and restyles every row. (#4594)
+
+### Testing
+
+- Bound the shared `afterEach` cleanup hook in `machine.hc.test.ts` to `CORE_EXIT_BOUND_MS + DIAL_MARGIN_MS` instead of Bun's 5 s default. (#4578)
+- Reported the paired decision statistics directly in the web perf verdict table. (#4595)
+
+### CI
+
+- Enforced `import/no-cycle` in the standalone `skills/doriterm/scripts` oxlint configuration. (#4643)
+- Bumped `actions/setup-node` from v7.1.0 to v7.2.0 in the release workflow. (#4645)
+
+## v0.1.120 - 2026-12-21
+
+### Desktop
+
+- Rejected in-app render benchmark samples that record fewer than two frames instead of reporting 0 ms intervals. (#4640)
+- Detached the in-app render benchmark's CDP session in `finally` when a pane run fails so subsequent runs do not inherit a stale session. (#4644)
+
+## v0.1.119 - 2026-12-21
+
+### Testing
+
+- Probed browser IndexedDB key-storage behavior directly in `mesh-join-browser.e2e.ts` instead of guessing from browser name. (#4635)
+- Waited for the sidebar `ResizeObserver` `refit:end` mark before ending the CDP trace in `sidebar-refit-cost.e2e.ts`. (#4636)
+
+## v0.1.118 - 2026-12-21
+
+### Web app
+
+- Moved shared row layout classes out of `settings-layout.tsx` into `row-classes.ts` so class-only callers do not load Settings layout code. (#4581)
+- Stopped the web render benchmark sampler from requesting animation frames outside active measurement windows. (#4598)
+
+## v0.1.117 - 2026-12-21
+
+### CI
+
+- Batched TLA+ model checks run through a standalone worker file so argument handling stays identical under Bun and Node. (#4563)
+
+### Web app
+
+- Removed the unused `isAgentKind` alias in workspace agent-kind parsing. (#4588)
+
+## v0.1.116 - 2026-12-21
+
+### Terminal
+
+- Selected text stays readable when a theme or Ghostty configuration sets a selection colour close to the text's own.
+  (#4622)
+
+### Desktop window
+
+- An unfocused split pane keeps its card header in the macOS and Windows 11 desktop app instead of turning into a dark
+  band, and at 100% window opacity the workspace looks exactly as it does without the window material. (#4628)
+
+## v0.1.115 - 2026-12-21
+
+### Terminal
+
+- Drawing plain text creates less temporary data as output scrolls. (#4585)
+- Expanding tool results with inline PNG images in apps such as OmO now shows the images and the text that follows them sooner. (#4539)
+- Tabs and their drop targets now match the corners of terminal panes. (#4544)
+
+### Workspace
+
+- A slow Git refresh no longer switches a workspace back to an older branch or change count. (#4562)
+- The "an agent opened" offer is now a solid card, so the terminal's text no longer shows through its
+  title. (#4624)
+
+### Machine mesh
+
+- Stopping the host now keeps a pending machine retry from starting another check after shutdown. (#4589)
+
+### Web app
+
+- The PDF viewer uses PDF.js 6.5. (#4615)
+- The code and diff viewers run on @pierre/diffs 1.7.3. (#4618)
+
+### Desktop window
+
+- The desktop app is built on Electron 45.8.2. (#4615)
+
+### Settings
+
+- The selection slides between options without moving their labels. Theme names have more room, and switches stay round. (#4544)
+
+### Reliability
+
+- The host gateway runs on Hono 5, and the handshake, mesh and vault code use the 2.5 releases of the @noble
+  cryptography libraries. (#4615)
+- The post-quantum half of the handshake uses @noble/post-quantum 0.8.0, which does the same key exchange several times
+  faster; devices and hosts on older builds connect as before. (#4618)
+
+## v0.1.114 - 2026-12-20
+
+### Terminal
+
+- Expanding tool results with inline PNG images in apps such as OmO now shows the images and the text that follows them sooner. (#4539)
+- Tabs and their drop targets now match the corners of terminal panes. (#4544)
+
+### Workspace
+
+- A slow Git refresh no longer switches a workspace back to an older branch or change count. (#4562)
+
+### Settings
+
+- The selection slides between options without moving their labels. Theme names have more room, and switches stay round. (#4544)
+
+## v0.1.113 - 2026-12-20
+
+### Terminal
+
+- Lines an agent redraws in place, as after its pane was resized, no longer run into the line above them when copied
+  or after the next resize. (#4543)
+
+### Desktop window
+
+- On macOS and Windows 11 the window's vibrancy or Mica now shows through the whole workspace, not only the sidebar:
+  the tab bar, the status bar and the terminals let it through at one opacity, while colours a program draws stay
+  solid. Settings > Appearance > Window opacity sets it from 20% to 100% (72% by default) and keeps it for the next
+  launch. The setting appears only in a window drawn over the material, so not with Reduce transparency or high
+  contrast on. (#4548)
+
+### Desktop updates
+
+- Pressing Restart to update twice starts one installation. A late check or a repeated download notification no longer
+  dismisses a verified update. (#4545)
+- Turn on Install updates automatically in Settings to restart into a downloaded update after 15 minutes away.
+  Press a key or move the mouse during the one-minute warning to postpone the restart. The switch starts off. (#4546)
+
+### Telemetry
+
+- A tab that still sees yesterday no longer replaces today's usage counts, and a late write cannot resend a daily summary. (#4541)
+
+## v0.1.112 - 2026-12-20
+
+### CI
+
+- The WebKit QR camera cancellation test starts its capture when requested, avoiding a false timeout before the first detector frame. (#4466)
+
+## v0.1.111 - 2026-12-20
+
+### Workspace
+
+- The selected tab keeps keyboard focus when a split finishes opening in a background tab. (#3970, #4342)
+
+### Desktop updates
+
+- The Windows updater now uses full installers without logging a web installer warning. (#4089, #4338)
+
+### Render benchmark
+
+- The release report compares paired measurements from the same runner so a change in runner speed is less likely to
+  flag a rendering slowdown. (#4538)
+
+## v0.1.110 - 2026-12-20
+
+### Desktop performance benchmarks
+
+- On Windows, the benchmark now checks which processes belong to the app before quitting, so the detached terminal core can keep running. (#4411, #4412)
+- In the Linux 50-pane benchmark, narrow panes now keep the full readiness marker visible even when it wraps across both rows. (#3939, #4412)
+
+## v0.1.109 - 2026-12-20
+
+### Workspace
+
+- Screen readers now announce the new position of a machine when you reorder the list, even when the move saves immediately. (#4534)
+
+## v0.1.108 - 2026-12-20
+
+### Mobile
+
+- Phone keyboard controls keep their placement measurements with the shared placement rules. (#4344)
+
+## v0.1.107 - 2026-12-19
+
+### Terminal
+
+- Terminals that print a little at a time send fewer messages to acknowledge output. (#2398)
+
+### Build
+
+- Browser and core Sentry SDKs are aligned, with a typed transport fixture. (#4440)
+
+## v0.1.106 - 2026-12-19
+
+### CI and host
+
+- The Windows installer uses the refreshed NSIS and 7-Zip components. (#4521)
+- Local-only hosts stay offline during startup and do not contact the signed core release mirror. (#4523)
+- Agent-native mesh invites and remote localhost forwarding open in the embedded browser viewer with a visible route. (#4524)
+- Web e2e workers leave capacity for Chromium, host, and herdr-core processes during the full suite. (#4526)
+
+## v0.1.105 - 2026-12-19
+
+### Terminal
+
+- On macOS, typing consecutive Korean syllables with the 2-Set keyboard keeps the initial consonant of the next syllable. (#2734)
+- Terminals sharing a relay connection can send background output and flow-control updates in fewer messages. Keyboard input still goes out immediately. (#4490)
+
+## v0.1.104 - 2026-12-19
+
+### Terminal
+
+- Copying selected text in remote Codex now puts it on the clipboard of the device viewing the terminal. (#4494)
+
+## v0.1.103 - 2026-12-19
+
+### Terminal
+
+- Releasing a split divider while resizing the window sends each terminal its final size once, avoiding an extra redraw. (#4477)
+- Escape returns the keyboard to New tab after a click on a disabled menu item. (#4479)
+
+- Cmd+C with no terminal selection reaches programs using the Kitty keyboard protocol, so they can copy their own selection. (#4487)
+- Drop code into a terminal to paste it. Paste protection now also asks before a trailing newline can run a command. (#4487)
+- Copy on selection uses the final drag position even when you release outside the pane. (#4487)
+- Doriterm uses less CPU when several Codex sessions update their titles or a machine reconnects. (#4491)
+
+### Host install
+
+- Building from source, running host setup and using the Doriterm SDK now require Bun 1.5.0 or newer. (#4433)
+
+## v0.1.102 - 2026-12-19
+
+### Web app
+
+- Safari opens Machines after a mesh join instead of reloading the invite screen when navigation cancels a script download. (#4446)
+
+## v0.1.101 - 2026-12-19
+
+### Workspace
+
+- The command palette now uses a native dialog and returns focus to the terminal when you click outside it. (#4319)
+- The inspector shortcut now waits for the same editing controls as the toolbar. (#4320)
+- Filtering the sidebar waits for a machine’s layout before showing its tab count. (#4325)
+
+### Phone
+
+- Swiping back from Settings keeps the sheet moving offscreen even while another animation is running. (#4322)
+
+### Settings
+
+- Removing or saving a terminal setting keeps the drafts and error messages in other entries, even when they have the same saved value. (#4324)
+
+### Web
+
+- Text in a local terminal wraps as you drag a divider or the sidebar edge. The program receives the final size when you let go. (#3741)
+
+## v0.1.100 - 2026-12-19
+
+### Terminal
+
+- If a terminal ends before its tab is ready, a later tab close no longer takes you back to the previous screen by mistake. (#4309)
+- The terminal keeps its size until the sidebar finishes moving, even if you reverse the motion. (#4310)
+- Return now submits the line when a Korean input method commits the final syllable without sending a composition-end event. (#2734)
+- The Go notice now disappears when another device closes the pane that an agent asked you to open. (#4311)
+- Reordering panes on a phone now keeps each preview button with its pane. (#4312)
+
+## v0.1.99 - 2026-12-19
+
+### Terminal
+
+- Characters typed just after reconnecting no longer linger on the next shell prompt. (#4387)
+
+### Web app
+
+- Generic waiting status no longer clips desktop terminal output. Touch controls refresh their prompt from the cursor area during streaming output. (#4379)
+
+## v0.1.98 - 2026-12-19
+
+### Web app
+
+- The first page downloads less JavaScript before you open a terminal. (#4308)
+- Keyboard skip links now point to the terminal area and the active sidebar, including the control that restores a hidden sidebar. (#4135)
+- When a tablet window crosses into or out of the phone layout, the new view fades into place once. Reduced motion keeps the switch immediate. (#3581)
+
+## v0.1.97 - 2026-12-18
+
+### Host
+
+- A mesh connection now exits if the calling process goes away while output is still waiting for a reader. (#1829)
+
+## v0.1.96 - 2026-12-18
+
+### Terminal
+
+- Restoring a window now applies buffered output on both sides of a terminal resize before the first paint. (#4337)
+
+### Web app
+
+- Restoring a wide window from a tablet rail now resizes each terminal once instead of once per sidebar animation frame. (#3581)
+- Mermaid diagrams in Markdown previews show clearer outlines around nodes and groups in light and dark themes. (#4358)
+- After a hardware keyboard is detected on an Android tablet, tapping a terminal keeps the on-screen keyboard down. Show keyboard still opens it. (#2639)
+
+## v0.1.95 - 2026-12-18
+
+### Terminal
+
+- With a herdr-core that offers ordered size control, a URL the terminal wrapped before a reconnect, a reload or a switch
+  of devices opens whole with Cmd/Ctrl+click from any of its rows and copies as one line, and a view's grid and whether
+  it sets the terminal's size follow the core's own word in order with the output. (#3009, #4098)
+- Keys typed while another computer reconnects wait until its terminal is ready to receive them. (#4113)
+
+### Phone
+
+- The arrow pad has a grabber above it: drag it with one finger anywhere on the screen, and press the padlock beside it
+  to pin it there. The place and the lock are kept on that device, so the pad opens where you left it. A drag sends no
+  key and keeps the keyboard up. (#2616)
+
+### Web app
+
+- A tab that asks for an outdated script after a deployment reloads once to pick up the current app. (#4345)
+
+### Agent skill
+
+- `box.terminals.list()` and `box.terminals.get(id)` work alongside `box.terminals()`, `dt.terminals.list` guides callers
+  toward `{ on }` when given a string or `{ machine }`, and `SKILL.md` shows the machine filter up front. (#4348, #4349)
+- Fixed `herdr-bunshin` binary `m.files.read` (now refuses with `not_text` instead of returning U+FFFD), made
+  `m.spawn`/`machines.find`/`machines.fanout` option validation reject asynchronously, and updated `hc.md`, `sdk.md`,
+  `recipes.md`, and `bunshin.md` to match `hc` 0.1.23. (#4359, #4361)
+
+## v0.1.94 - 2026-12-18
+
+### Terminal
+
+- A terminal that starts while the workspace is still switching layouts now opens its tab in the layout on screen. (#4129)
+- Finishing an End request during a phone screen switch now leaves the terminal still on screen. Pane and space actions also follow the visible workspace while a switch is pending. (#4139)
+- Switching away from a phone tab before it opens no longer keeps a hidden copy of that screen. (#4150)
+- A key pressed while switching panes now sizes and predicts input for the terminal still on screen. (#4154)
+- After reconnecting, an agent row refreshes its task progress even when the agent’s status stayed the same. (#4177)
+- Closing the join dialog stops its pending retries even when two connection updates failed at once. (#4183)
+- Hidden terminal loading screens no longer watch for changes to motion settings. (#4188)
+- A completed approval card clears from the visible terminal even while the next screen is still loading. (#4210)
+- Relative links use the working folder of the visible terminal while a screen change is pending. (#4222)
+- Opening and closing many tabs at once takes less work, especially with several machines connected. (#4225)
+- Screen readers now announce the selected shortcut pack as a pressed button on phones. (#4232)
+- Cancelling a phone divider drag returns both panes to their previous sizes. (#4238)
+- A screen reader receives the new machine position with the saved list order. (#4252)
+- A pane waiting to close while its machine reconnects no longer redraws the workspace just to keep its place in the queue. (#4253)
+- If the connection changes while checking a pending End request, only the current connection can start ending the session. (#4259)
+- Scrolling and Find reuse their state without allocating a new store or match cache on each render. (#4271)
+- Opening a new session question no longer briefly shows an error or busy state from the previous one. (#4273)
+- When this computer reconnects and goes offline again, an earlier host restart can no longer block the next restart or show an outdated error. (#4281)
+- Hangul and other wide characters keep the correct width when composition updates overlap. (#4296)
+- A hidden pane’s late visibility report can no longer pause output in its replacement. (#4303)
+- On a phone, a selection made by holding a finger while the keyboard is up stays selected when the lift lowers the keyboard, and Copy copies it. (#4317)
+
+### Workspace
+
+- With more than one machine, a machine's header in the sidebar no longer shows 0 tabs before that machine's spaces have loaded; it shows no number until they do. (#4123)
+- While the next view loads, tab actions and drag gestures still apply to the view on screen. (#4130)
+- Escape returns the keyboard to New tab even after a click on a disabled menu item. (#4143)
+- The command palette hands typing back to search when you click a status filter, leaving clicks on empty space alone. (#4163)
+- A broken image address in a Markdown preview leaves the other images readable. (#4168)
+- When another app takes over a browser pane, the previous app releases its local connection. (#4198)
+- A browser pane opens the address that reached the screen, even when a page change was interrupted. (#4204)
+- Ending a wait as its delay changes clears the previous loading indicator. (#4206)
+- A PDF scroll or a pane resize during a screen switch now follows the viewer still on screen. (#4219)
+- Refresh in Files keeps reading the folders you see until the switch to another folder or machine finishes. (#4235)
+- A middle click on a tab closes it, as in a browser; a pinned tab stays open. Thanks to @StableFluffy. (#4241)
+- A commit message typed in Changes can no longer be saved to another space or folder while you switch views. (#4244)
+- Screen readers identify the file when you Tab into its changed lines. (#4250)
+- The Worktrees tab checks a refreshed checkout before offering Remove, even when you already have the confirmation open. (#4287)
+- After a partial Restore all failure, retrying starts only the sessions that have not yet started. (#4289)
+
+### Keys
+
+- Shortcuts keep working on the visible screen while the next screen loads. (#4142)
+
+### Phone
+
+- The terminal key bar draws its edge fades without rendering the row again. (#4134)
+- A terminal that becomes ready during a screen switch waits for its keyboard claim before raising the keyboard. (#4162)
+
+### Web app
+
+- The web app now links to its public guides and Doriterm skill from its document index and catalog. (#4136)
+- A new browser downloads less code before showing the invite field. (#4260)
+- Changing a PDF search starts at the first match. Image zoom and rotation settle in one update when saved. (#4285)
+- When the first connection fails, the heading stays in place as the retry controls appear. (#4286)
+
+### Settings
+
+- A phone or browser connected to a computer over the relay or the local network now sees that computer's paired
+  devices in Settings and Devices, as the desktop app on it does. Revoking a device stays with that computer's desktop
+  app or terminal. (#2002)
+- When you choose a second Ghostty config or keybindings file, its preview stays open even if the first file finishes reading later. Settings tells you if a file cannot be read. (#4132)
+- You can close and reopen the Soniox editor during a save. When the save finishes, the editor stays open with the saved model and a blank API key field. (#4144)
+- Machines keeps the installed skill version on screen when an older status check finishes late. (#4156)
+- Reopening Pair a device now waits for a new code before showing an offer. The previous pairing result no longer appears while you wait. (#4169)
+- New home-screen invites skip reconnecting machines. An open invite stays on the machine you are using, even if a previous machine comes back. (#4180)
+- Machines and Connections now explain why a reconnect failed while the app keeps trying. (#4189)
+- A new restore request starts with a blank comparison field, even if someone else answered the previous request while you were typing. (#4223)
+- Reordering the key bar while an earlier edit is being saved no longer brings back a removed key. (#4246)
+- When you import two themes in quick succession, both stay in your library and the last one you chose stays selected. (#4261)
+- MCP session details stay open when another device disconnects. A reconnecting host stops showing the previous connection’s round-trip time. (#4297)
+
+### Notifications
+
+- Opening a notification only requests its terminal once, even if the workspace mounts twice. (#4302)
+
+### Website
+
+- The public document index links directly to the guides, skill and privacy notices. (#4131)
+
+### Desktop
+
+- Closing and reopening Find no longer lets an earlier keyboard request select text in the new field. (#4301)
+
+### Pairing
+
+- Stop scanning releases the camera even while a QR code is being read. A result that arrives later is ignored. (#4199)
+- Desktop setup uses the full reading column on narrow windows. The join screen follows the app's text size when sizing its explanation. (#4284)
+- A delayed browser storage read can no longer restart an older join or replace the latest error when you return to the page. (#4288)
+
+### Agent skill
+
+- The Doriterm SDK is part of the `doriterm` skill: installing `doriterm` gives an agent the `hc` manual and the SDK
+  (`~/.agents/skills/doriterm/scripts/sdk.ts`) in one skill, with state and rules under `~/.local/state/doriterm` and
+  `~/.config/doriterm`. The website's skill download carries the SDK too. (#4339, #4340, #4343)
+
+## v0.1.93 - 2026-12-18
+
+### Web app
+
+- Finding text in a PDF right after turning pages keeps the matched page and highlight in view instead of jumping back
+  when an earlier page save finishes. (#4084)
+
+## v0.1.92 - 2026-12-18
+
+### Machine mesh
+
+- The mesh vault keeps the key it first saw for each member. If a member's vault key later changes, your devices keep
+  sealing to the old one until you confirm the new key in the desktop app, which shows short fingerprints of both.
+  Revoking the member and adding it again starts over. (#4094)
+
+### Web app
+
+- When a member's vault key change is waiting, Settings says so and the web app keeps using the old key until a
+  desktop confirms it. (#4094)
+
+### Connections
+
+- A machine that stays connected to the relay but stops answering no longer makes the app redial it every few seconds:
+  its redials now back off the way they do for an offline machine. (#4097)
+- Reconnecting to the relay opens one connection instead of three: the app reuses the route that answered fastest last
+  time on the same network, and races all three again when that route fails or the network changes. (#4100)
+
+## v0.1.91 - 2026-12-18
+
+### Web app
+
+- An agent's waiting card no longer shows a bare prompt sign such as `>` as the agent's question, or output above a
+  framed input box. (#4055)
+
+### Desktop window
+
+- The desktop app opens on a machine where the host already runs as a service (installed with the install line)
+  without failing with "another doriface-host is already running" and without starting a second host: it pairs with
+  that host as a device, so it shows in that host's devices list and can be revoked there. The app never receives the
+  host's client token, and quitting the app leaves the service running. (#4078)
+
+### Host install
+
+- The host takes control requests on its socket (pairing, revoking devices, mesh changes) only from its own user: a
+  process of another user that reaches the socket is refused and logged, and the host no longer starts in a state
+  folder that other users can open. (#4079)
+
+### CI
+
+- A push to dev cancels the From zero run of the dev head it supersedes instead of waiting behind it, and the merge of a
+  release pull request always finishes its own run. (#4090)
+
+## v0.1.90 - 2026-12-18
+
+### Terminal
+
+- A terminal reopened over a slow link no longer scrolls through its history from the top when its first output is late to arrive. (#4085)
+- New tab's menu stays open when a terminal you just started finishes connecting while the menu is open. (#4061)
+
+### Security
+
+- In the desktop app, only the app itself decides which devices receive the key that opens your saved keys. A page
+  script can no longer have it sealed to a device of its own, and the app keeps the vault only for a mesh this
+  computer's host belongs to, or one you confirm in its own dialog. (#4075)
+
+## v0.1.89 - 2026-12-17
+
+### Reliability
+
+- Nothing changes for users: this release is v0.1.88 rebuilt with a test-only fix. (#4073)
+
+### CI
+
+- The split write failure test counts only the split's own layout writes. (#4073)
+
+## v0.1.88 - 2026-12-17
+
+### Web app
+
+- A link drawn as a button, such as Connect a machine on the first screen, is a plain link again and no longer logs an
+  error in the browser console. (#2885)
+
+## v0.1.87 - 2026-12-17
+
+### Terminal
+
+- Terminals take less work to read a program's output before drawing it while output streams in. (#4047)
+
+## v0.1.86 - 2026-12-17
+
+### Machine mesh
+
+- Every exec, file read, write or edit, new terminal, terminal input and MCP tool call another machine or a paired
+  device makes on a host is recorded in an owner-only audit log on that host, with only the first words of the command,
+  redacted, and never its input, output, environment or file contents. `doriface-host audit status` shows where the log
+  is and whether any record could not be written. (#4031)
+
+## v0.1.85 - 2026-12-17
+
+### Terminal
+
+- Closing a split below a terminal that follows live output no longer briefly shows older lines. (#4048)
+
+### Phone
+
+- On an iPhone, in Safari and in the home-screen app, a tap on the status bar takes the list in view (Agents, Spaces,
+  a space's tabs, Settings) back to its top, as in any iOS app. (#2533, #4038)
+
+## v0.1.84 - 2026-12-17
+
+### Terminal
+
+- Terminals avoid unnecessary layout work while preparing wide characters during continuous output. (#4036)
+- Resizing a window takes less work when the terminal font and display scale stay the same. (#4037)
+
+### Workspace
+
+- A device keeps its open tab, the tab each space last showed, its space colours and the agents it has already looked at
+  when it reaches the other machines through a different machine (#2537). They used to be kept per machine the app went
+  through, so a reconnect through another machine could lose the open tab or change a space's colour. What a device kept
+  before is carried over the first time it opens; space colours saved before are taken as the colours of the machine
+  the app goes through on that first opening.
+- New tab stays available on a connected machine whose layout is still loading or cannot be read by this version: the
+  new terminal opens and stays on screen until the layout takes it. New tab waits only while the machine is offline past
+  its reconnect grace, and the palette's New tab follows the same rule. (#2569)
+- Doriterm starts loading the setup screen or workspace sooner when you open the app. (#4033)
+- Updating terminal titles and agent status takes less work in spaces with many terminals. (#4035)
+- On a phone, Back after the connection moves to another machine (a new gateway in Settings, or a reconnect through
+  another machine) opens the same space and terminal as before, instead of one of that machine's own or the list; the
+  finishes this device has already looked at stay with the route they were seen through, so none is taken for another
+  terminal's. (#4041)
+
+### Machine mesh
+
+- The machine order is one order for every device, whichever machine the app reaches the others through (#2531). It is
+  kept on every machine and the newest arrangement wins, so a phone and a laptop list the machines the same way, and a
+  reconnect that goes through another machine no longer reorders the list or puts that machine on top. Orders each
+  machine kept before are merged into one the first time a device opens. Before you arrange them, machines are listed by
+  name, and that first order is saved so every device starts from the same one. Settings no longer lists the machine the app goes through as a fixed first row, the status bar
+  and the phone's Spaces status line name no machine when no terminal is in view, and a folded machine stays folded
+  whichever machine the app reaches. The command palette's Hosts lists every machine.
+- On a phone paired with several machines, a reconnect while a terminal or space is open keeps the phone on that
+  machine, with Reconnecting shown, instead of moving to another machine; a page the browser reloads at that terminal or
+  space waits for it the same way. A failure no retry can help still moves on (#2532).
+- A machine that drops again while no view watches it waits the usual few seconds before its reason and Try again show,
+  instead of showing them at once. (#2592)
+
+### Phone
+
+- When one agent reports a change, the space screen refreshes that pane's preview without rereading the others. (#4034)
+
+### Settings
+
+- Turning off notifications from a machine now holds whichever host the page goes through, and a muted added machine's
+  agents no longer notify; mutes set before are kept. The machines are listed in your machine order. (#4042)
+
+## v0.1.83 - 2026-12-17
+
+### Terminal
+
+- A tab you switch back to shows its current output from the first frame, instead of the screen it had when it was
+  hidden for a frame or two. (#2391)
+
+### Workspace
+
+- When the saved tabs cannot be read after a reload (a slow or dropped connection), the workspace says so and tries
+  again by itself, instead of showing "No terminal open" as if there were no tabs; they come back as soon as a read
+  works. Pins, panel state and the machine order are read again the same way. (#2443)
+- Buttons, tabs, titles, rows and cards no longer select or highlight on a click, a drag or a long press, on the desktop
+  and the phone; the terminal, code, file viewers, error details, and codes and commands to copy still select. (#3966)
+- An agent whose tool or sub-agent reports that it is working is listed under Working, not Idle, and an agent that has
+  sent no status report is listed under Unknown instead of Idle. (#4024)
+
+### Machine mesh
+
+- On the Devices map, this machine's node, its terminal count and its name keep clear of the "This device" hub, and
+  no link line runs through the "This device" label. (#4023)
+
+### Web app
+
+- A disabled button or row with no fill of its own (a ghost or secondary button, "New space there", a menu item) now
+  draws its label about twice as faint as when it is enabled, so an unavailable action reads as unavailable at a
+  glance in the night theme too. It still holds 4.5:1 on every surface. (#4029)
+
+### Settings
+
+- A Mac reached through a mesh keeps the Mac keys in the key bar while it is unreachable, even when its name does not say
+  Mac. (#2385)
+
+### Typing on Android
+
+- With Samsung Keyboard, the first character typed into a password prompt (or any prompt that does not echo) is no
+  longer sent twice: `1q2w3e4r` arrives as `1q2w3e4r`, not `11q2w3e4r`. (#3948, #4026)
+
+## v0.1.82 - 2026-12-16
+
+### Terminal
+
+- Copying terminal text (copy-on-select, Ctrl/Cmd+C or the menu's Copy) lights the copied cells once and fades them, so
+  you can see what was copied. (#3979)
+- A terminal opened on an added machine while its layout was still loading now closes its tab when its program ends or
+  its tab is closed, instead of leaving a tab that stays open with nothing in the sidebar. (#3993)
+- A wheel scroll in the moment after new output arrives, before it is drawn, scrolls into the history instead of being
+  lost and pulled back to the bottom, with WebGL drawing. (#4008)
+
+### Workspace
+
+- Pinned tabs: a "Close tabs to the right" or "Close other tabs" question whose tabs were all pinned on another device
+  no longer comes back when one of them is unpinned, and a pinned tab always shows in front, even in a layout an older
+  version saved with it further along. (#3985)
+- A split whose pane closed while its terminal was starting opens that terminal in a new tab behind the tab you picked
+  in the meantime, instead of switching to it, and says so in either case. (#1763)
+- On this computer's workspace with the network gone, a terminal on an added machine now says Offline, with the
+  offline icon, instead of "Reconnecting to" that machine with a spinner; this computer's own terminals still say
+  nothing, since they need no network. (#2283)
+- When closing a tab or pane fails to end its sessions, the notice names each session with its own reason, and a
+  session whose program stopped but could not be removed is no longer said to keep running. (#3974)
+- A new terminal started on an added machine whose layout was still loading keeps the view you typed into once its tab
+  is saved, instead of showing it again in a new view and losing the screen you were typing on. (#4017)
+- A terminal that keeps printing now sends far fewer acknowledgments through the relay: automatic acknowledgments wait for 64 KiB of output or one quiet second instead of going out every 100 ms. Output still arrives immediately. (#2398)
+
+### Machine mesh
+
+- An added machine whose host already lists it under another name is now moved only when its line reached the core
+  its card names; a line that reached a different core, or whose core is unknown, removes nothing and says which
+  cores it saw. (#3969)
+
+### Pairing from a phone
+
+- When the network drops while you type a pairing code and comes back before you press Pair, the first Pair tries the
+  relay again instead of showing the old "cannot be reached" message; a code the relay refused is still not asked for
+  again until Pair is pressed a second time. (#3972)
+
+### Web app
+
+- The app starts on less code: the first download is about 113 KB smaller (gzip), since tooltips, the removed-membership
+  screen, join requests and restore notices now load when they are first shown. (#3980)
+
+### Desktop window
+
+- On macOS the workspace sidebar shows the system's sidebar vibrancy, and on Windows 11 (22H2 and later) the
+  window's Mica backdrop. Windows 10, Linux, Reduce transparency and high contrast keep the solid background. (#3977)
+
+### Notifications
+
+- A desktop notification no longer shows when you turn notifications off, or bring its pane into view, while its
+  terminal is still being looked up. (#1929)
+- A slow host no longer delays a notification: the host waits at most 1.5 s to name the terminal, then sends it with
+  the machine name alone, and it reads the terminal once for a permission or a question. (#1929)
+- Invisible characters such as soft hyphens and zero-width spaces are removed from notification text, and a name made
+  only of them is left out. Emoji joined into one picture keep their joiner. (#1929)
+
+### Reliability
+
+- On Windows, the host no longer fails now and then to open its private state files with "NtCreateFile failed (Windows
+  error 161)": the file name it passes to Windows stays alive for the whole call. (#4002)
+
+### Performance
+
+- Opening an agent on a phone no longer restyles the whole page each time its terminal measures itself: the open
+  restyles about 2,000 elements instead of about 40,000. (#3983)
+
+## v0.1.81 - 2026-12-16
+
+### Phone
+
+- In the switch sheet, the Needs you number matches the rows it lists: a split tab with two waiting panes counts once.
+  (#3973)
+
+## v0.1.80 - 2026-12-16
+
+### Workspace
+
+- When closing a space ends some of its sessions but not all, the panes of the sessions that ended disappear right away
+  instead of staying as dead panes until a reload. (#3967)
+
+## v0.1.79 - 2026-12-16
+
+### Machine mesh
+
+- A removed browser or phone can hold only one session at a time on the host to read that it was removed; a second one
+  is refused until the first ends, including when the first one's connection drops. (#3964)
+
+## v0.1.78 - 2026-12-16
+
+### Desktop window
+
+- The desktop app runs on Electron 45.7.0 (Chromium 156.0.8078.129, Node.js 24.23.0), which follows the system's
+  contrast setting and carries the upstream graphics and JavaScript engine fixes released since 45.2.1. (#3494)
+
+### Fixes
+
+- Android with Samsung Keyboard: the first character of a password typed into a no-echo prompt, such as zsh's `read -s`, no longer arrives twice when the keyboard's prediction holds it until the next key. (#3948)
+
+## v0.1.77 - 2026-12-16
+
+### Reliability
+
+- Terminal output no longer stalls or vanishes when a send is queued while the connection is closing or lost; the send now reports failure instead of hanging. (#3952)
+- Dragging a sheet is no longer disturbed by a second finger or stylus touching it, and repeated interruptions can no longer leave hidden drag listeners behind. (#3953)
+
+### Performance
+
+- Removing a member from a mesh whose membership log is full no longer stalls for over a second while the mesh recomputes who is a member. (#3957)
+
+### Fixes
+
+- Android with Samsung Keyboard: the first key typed after the terminal takes focus, such as a password's first character, no longer arrives twice. (#3948)
+
+## v0.1.76 - 2026-12-16
+
+### Terminal
+
+- On Android with Samsung Keyboard, each letter you type reaches the terminal once. Letters used to arrive twice
+  (`1q2w` became `1qq2ww`), every time in password prompts and now and then in vim or an agent's prompt. (#3950)
+
+## v0.1.75 - 2026-12-16
+
+### Reliability
+
+- The desktop app opens a direct connection only to an address it set up itself for one of your machines, and
+  refuses any other host or port before connecting.
+
+## v0.1.74 - 2026-12-16
+
+### Terminal
+
+- A tab whose shell you close with Ctrl+D or `exit` now goes as soon as the shell ends, even in its first five
+  seconds and whatever status it exits with. Only a program that ends before you have typed into it keeps its pane for
+  those seconds, so an error from a launch that failed stays readable. (#3844)
+
+## v0.1.73 - 2026-12-16
+
+### Terminal
+
+- On Windows, a terminal streaming Korean or other wide text no longer makes the whole machine stutter when a mouse,
+  clipboard or accessibility utility is running: the hidden text that screen readers and selection read is rebuilt
+  after output pauses, not every second while it streams. (#3941)
+- The app host no longer starts git in every terminal's folder every 5 seconds on Windows and macOS: it reads a
+  folder's branch and changes again only after something in it changed. (#3941)
+
+## v0.1.72 - 2026-12-15
+
+### Terminal
+
+- Streaming Korean or other new characters, or a spinner ticking in one row, sends the GPU only the new glyphs and
+  the rows that changed, instead of a whole band of the glyph atlas and every row of the terminal on each frame. (#3936)
+- With many panes open, terminal scrollbars no longer make the browser composite a pane-sized layer each, so busy
+  panes draw with less work. The bar is drawn in the pane's right margin; a press on the last sliver of text room left
+  of it now goes to the terminal. (#3937)
+
+### Reliability
+
+- The desktop performance probe measures each render bench pane count from the same starting state, so the 15-pane
+  bench no longer comes up blank when the 1-pane bench ran first in the same launch. (#3938)
+
+## v0.1.71 - 2026-12-15
+
+### Workspace
+
+- The host reads a space's git facts (branch, changes, ahead and behind) without starting any filter program a
+  repository's own configuration names; git-lfs and git-crypt keep working, and filters from your own git config run as
+  before. A file under a filter only the repository itself defines can show as changed until your next git command. (#3916)
+
+### Machine mesh
+
+- Removing a machine from a mesh always works, even when the mesh log is already full. (#3912)
+
+### Phone
+
+- On Android, a phone restored from a backup or set up by device-to-device transfer starts as a fresh install and is
+  paired again from a host or desktop, or joins through a mesh invite, as a new phone does; settings kept in the app's
+  web storage start at their defaults on that phone. (#3910)
+
+### Web app
+
+- A Markdown preview shows images from inside the file's project, or for a file outside any repository its
+  top folder, and no others. (#3900)
+
+### Desktop window
+
+- Ctrl/Cmd+Click in Files opens only known document types in their default app. Launchers, shortcuts, installers,
+  disk images, macro-enabled Office files and any type not on the document list are shown in their folder instead, and
+  a link is judged by the file it points at. (#3908)
+- The installed desktop app always starts as itself: it loads only the app it shipped with and no longer runs as Node or
+  opens a Node debugger when the command line or environment asks it to. (#3922)
+
+### Desktop updates
+
+- A downloaded update is installed only after it matches its release's signed checksum list, on every OS. (#3918)
+
+### Host install
+
+- The installer checks the release's signature itself, with the release key it carries, before anything it downloaded
+  runs. (#3904)
+- A host never takes an update manifest older than one it has already verified on its channel. (#3920)
+
+### Linux
+
+- The AppImage runs with Chromium's OS sandbox from every launch path wherever the machine allows it, including when it
+  is started from an installed desktop entry or a doriface: link; where neither user namespaces nor the setuid sandbox are
+  available it starts as before and says so in one line on the terminal. (#3923)
+
+### Documentation
+
+- `doriface-host --help` and the architecture overview recommend passing a known token through `DORIFACE_HOST_TOKEN`
+  rather than `--token`, whose value other local users can read in the process list. (#3906)
+
+### Host
+
+- The host answers `/healthz` and `/v1/suite` only when the request's Host is an IP address, `localhost`, the name it
+  listens on or this computer's own name (403 otherwise), and opens `/v1/e2ee` from a browser page only for the
+  desktop app, a loopback page or the Doriterm web app. (#3909)
+
+### Desktop
+
+- On macOS, the name of a space in the collapsed sidebar now opens to the right of its avatar instead of covering the
+  window's close and minimize buttons. (#3926)
+
+### Relay
+
+- Relay usage counted since the last save is no longer lost when the host stops cleanly. (#3884)
+
+## v0.1.70 - 2026-12-15
+
+### Terminal
+
+- On hosts that track output positions, a reconnected terminal can pick up at the last byte it received, even after you just opened the tab. (#3303)
+- Korean typed on an Android tablet's hardware keyboard reaches the terminal as whole syllables, not one jamo at a time.
+  (#3715)
+- If the browser misses a key release, the next keystroke clears stuck Shift, Ctrl, Alt or Meta keys. (#3876)
+
+### Machine mesh
+
+- A browser that joined a mesh names the machine it is attached to by its mesh name everywhere, so one machine no longer shows two names, and it keeps that name after the browser re-attaches through another machine. (#1902)
+
+### Settings
+
+- Each online machine in a browser's mesh shows its measured round trip. The value disappears when its connection closes or is replaced. (#1601)
+
+### Host
+
+- Stopping the host no longer leaves the revocation watch running: a devices.json change after the stop resolved
+  no longer runs closeRevoked against the stopped host's closed stores. (#3873)
+
+### Desktop
+
+- In Settings → This device, you can check for a signed herdr-core update and confirm the restart. Doriterm checks that your terminals are still listed after the update. (#2739)
+
+## v0.1.69 - 2026-12-15
+
+### Settings
+
+- In Settings, Machines, a machine whose session is being carried on after its connection dropped reads
+  "Reconnecting", as the status bar does, instead of "Online". (#2423)
+- In Settings, a machine whose session is being carried on after its connection dropped reads "Reconnecting" in the
+  Connections list too, and is not counted in "machines online" until it is back. (#2425)
+
+## v0.1.68 - 2026-12-15
+
+### Workspace
+
+- A Markdown preview has a Full width button beside Source, Split and Preview: pressed, the page fills the pane instead
+  of its 65-75 character reading measure, and the pane remembers it. (#3813)
+
+## v0.1.67 - 2026-12-14
+
+### Workspace
+
+- A tab's status sits where its close button shows, and the close button takes its place under the pointer, so a
+  working or finished tab no longer draws its status beside an empty close slot. With a finger, the selected tab shows
+  its close button there until the mouse is used again, and the other tabs keep their status. (#3848)
+- The host reads the git state behind a space row's branch with one git process per terminal folder every few seconds
+  instead of two, so a machine with many terminals open starts about half as many processes while it sits idle. (#3825)
+
+### Host
+
+- Stopping the host no longer waits out the core handshake deadline when the core never answers the hello: the
+  stop aborts the in-flight resume handshake at once and closes its link. (#3852)
+
+## v0.1.66 - 2026-12-14
+
+### Workspace
+
+- The command palette's Agents group lists the same agents as the sidebar's Agents list: a shell at its prompt is no
+  longer listed there, and stays reachable through its space. (#3820)
+
+### Machine mesh
+
+- With one terminal open, the Devices map's stats line reads "1 terminal", not "1 terminals", as the status bar
+  under it does. (#3819)
+
+## v0.1.65 - 2026-12-14
+
+### Web app
+
+- The PDF viewer closes a security gap when opening untrusted documents. (#3838)
+
+### Reliability
+
+- Security fixes cover desktop WebSocket connections and the XML reader used to open vaults. (#3840)
+
+## v0.1.64 - 2026-12-14
+
+### Workspace
+
+- Every tab keeps a place for its close button, which shows while the pointer is over the tab, so selecting or hovering a
+  tab never resizes it or moves the tabs after it; a tab is never narrower than one titled "1" and no wider than the
+  selected tab was before. A click on a tab's close button always closes it, never renames it. (#3812)
+- Beside the open sidebar the first tab starts where the panes below it start. (#3812)
+- The sidebar's Spaces and Agents titles sit on their buttons' line, and Spaces starts right under the titlebar. (#3812)
+- The sidebar toggle and Command palette icons draw one even line weight. (#3812)
+
 ## v0.1.63 - 2026-12-14
 
 ### Reliability

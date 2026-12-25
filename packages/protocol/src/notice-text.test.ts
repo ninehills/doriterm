@@ -107,6 +107,18 @@ describe("a notification's text (#1908)", () => {
       body: "通知工作正常",
     });
   });
+
+  test("invisible format characters are dropped, a joined emoji is kept, and an all-invisible name is no name (#1929)", () => {
+    const { title, body } = noticeText("done", {
+      agent: "co\u200Bdex\u2060\uFEFF",
+      machine: "\u00AD",
+      terminal: "\u200B\u2060",
+      space: "web\u200D\u{1F469}\u200D\u{1F4BB}",
+    });
+    expect(title).toBe("codex");
+    expect(body).toBe("web\u{1F469}\u200D\u{1F4BB} — Finished its turn");
+    expect(parseNoticeContext({ machine: "\u00AD" })).toBeUndefined();
+  });
 });
 
 describe("what the host names about a terminal (#1908)", () => {

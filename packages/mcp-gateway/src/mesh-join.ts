@@ -35,16 +35,14 @@ import { CloseCode, connectRelayClient, lookupPairSlot, PairLookupError, relayOr
 import { sha256 } from "@noble/hashes/sha2.js";
 
 export type InviteInput =
-  | { readonly kind: "link"; readonly link: string }
-  | { readonly kind: "code"; readonly code: string };
+  { readonly kind: "link"; readonly link: string } | { readonly kind: "code"; readonly code: string };
 
 export interface ResolvedInvite {
   readonly hostId: string;
   readonly noiseStaticPub: Uint8Array;
   readonly signPub: Uint8Array;
   readonly secret:
-    | { readonly mode: "link"; readonly linkSecret: Uint8Array }
-    | { readonly mode: "code"; readonly code: string };
+    { readonly mode: "link"; readonly linkSecret: Uint8Array } | { readonly mode: "code"; readonly code: string };
   readonly relayUrl: string;
 }
 

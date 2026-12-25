@@ -1,7 +1,7 @@
 import { base64urlDecode, base64urlEncode, CloseCode, hostIdOf, PAIRING_TTL_MS } from "@doriface/crypto";
 import { door } from "../door.ts";
 import { hashOf, memberCardOf, meshIdOf, parseRecord, signCard } from "../records/codec.ts";
-import { MAX_RECORDS, type MemberKind, type Signed } from "../records/types.ts";
+import { MAX_STORED_RECORDS, type MemberKind, type Signed } from "../records/types.ts";
 import { viewOf } from "../view/engine.ts";
 import { cardBodyFor, type MemberIdentity, type OwnCard } from "./card.ts";
 import { inviteKindOf, type MeshInvite } from "./invite.ts";
@@ -53,7 +53,7 @@ async function welcome(lines: MeshLines, records: Signed[] = []): Promise<readon
   if (line.t === "refused") throw new JoinRefused(`the inviting member refused: ${line.reason}`);
   if (line.t !== "records") throw new JoinRefused(`unexpected ${line.t} line in the welcome`);
   records.push(...line.records);
-  if (records.length > MAX_RECORDS) return tooLarge(lines, "the welcome holds more records than a mesh may");
+  if (records.length > MAX_STORED_RECORDS) return tooLarge(lines, "the welcome holds more records than a mesh may");
   return welcome(lines, records);
 }
 

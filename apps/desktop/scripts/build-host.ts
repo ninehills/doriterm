@@ -55,6 +55,35 @@ export function resolveTargets(
 }
 
 /**
+ * The `bun build` arguments that compile `entry` for `name` into `outfile`. The app starts the host in the person's home
+ * folder, so the binary must not load a `.env` or `bunfig.toml` it finds in its working folder: either would reach the
+ * host's environment and every terminal it starts (#2347).
+ */
+export function compileArgs(
+  name: Target,
+  outfile: string,
+  version?: string,
+  sentryDsn?: string,
+  entry: string = cli,
+): string[] {
+  const define = version === undefined ? [] : ["--define", `DORIFACE_BUILD_VERSION=${JSON.stringify(version)}`];
+  // Only a release build reports crashes, and only once its user turns crash reports on (#3469).
+  if (version !== undefined && sentryDsn !== undefined)
+    define.push("--define", `DORIFACE_SENTRY_DSN=${JSON.stringify(sentryDsn)}`);
+  return [
+    "build",
+    "--compile",
+    "--no-compile-autoload-dotenv",
+    "--no-compile-autoload-bunfig",
+    `--target=${TARGETS[name]}`,
+    ...define,
+    entry,
+    "--outfile",
+    outfile,
+  ];
+}
+
+/**
  * Compiles the host for `name` into `outfile`. A `version` (a release's, prerelease suffix included) is what the host
  * then reports; without one it reports apps/desktop/package.json's.
  */
@@ -64,17 +93,10 @@ export async function compileHost(
   version?: string,
   sentryDsn?: string,
 ): Promise<number> {
-  const define = version === undefined ? [] : ["--define", `DORIFACE_BUILD_VERSION=${JSON.stringify(version)}`];
-  // Only a release build reports crashes, and only once its user turns crash reports on (#3469).
-  if (version !== undefined && sentryDsn !== undefined)
-    define.push("--define", `DORIFACE_SENTRY_DSN=${JSON.stringify(sentryDsn)}`);
-  const proc = Bun.spawn(
-    [process.execPath, "build", "--compile", `--target=${TARGETS[name]}`, ...define, cli, "--outfile", outfile],
-    {
-      stdout: "inherit",
-      stderr: "inherit",
-    },
-  );
+  const proc = Bun.spawn([process.execPath, ...compileArgs(name, outfile, version, sentryDsn)], {
+    stdout: "inherit",
+    stderr: "inherit",
+  });
   return proc.exited;
 }
 

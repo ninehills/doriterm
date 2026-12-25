@@ -14,7 +14,7 @@
   "dependencies": {
     "@doriface/client": "workspace:*",
     "@doriface/protocol": "workspace:*",
-    "@noble/curves": "2.4.0"
+    "@noble/curves": "2.5.1"
   },
   "devDependencies": {
     "@doriface/crypto": "workspace:*"

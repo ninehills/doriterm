@@ -49,6 +49,9 @@ export interface GatewaySetup {
   readonly mcp?: McpSwitch;
   readonly serveMcp?: GatewayOptions["mcp"];
   readonly push?: GatewayOptions["push"];
+  readonly audit?: GatewayOptions["audit"];
+  /** The mesh's round after a start or a return, which members' sessions wait for. */
+  readonly round?: NonNullable<GatewayOptions["e2ee"]>["meshRound"];
 }
 
 /** A gateway on a mesh of `founder` (this host) and `member`. */
@@ -65,11 +68,13 @@ export function gatewayOn(founder: Machine, member: Machine, setup: GatewaySetup
   const sessions = new LiveSessions(devices, log, mesh, mcp);
   const deps = { identity: founder.identity, devices, pairing: new PairingStore(setup.dir), mesh, log };
   const gateway = createGateway({
+    hostNames: new Set(),
     token: "t".repeat(32),
     hostVersion: "0",
     hcVersion: "0",
     mcp: setup.serveMcp,
     push: setup.push,
+    audit: setup.audit,
     openPipe: () => {
       opened++;
       return setup.openPipe?.() ?? pipe.child;
@@ -82,6 +87,7 @@ export function gatewayOn(founder: Machine, member: Machine, setup: GatewaySetup
       sessions,
       policy: OPEN_POLICY,
       live: { count: (replacing) => sessions.count(replacing) },
+      ...(setup.round === undefined ? {} : { meshRound: setup.round }),
     },
   });
   return { gateway, devices, logs, pipe, sessions, opened: () => opened };
@@ -89,7 +95,7 @@ export function gatewayOn(founder: Machine, member: Machine, setup: GatewaySetup
 
 /** Dials `setup`'s gateway with `key` over a real Noise handshake; `early` rides in message 1. */
 export async function dial(
-  setup: ReturnType<typeof gatewayOn>,
+  setup: Pick<ReturnType<typeof gatewayOn>, "gateway">,
   key: Machine["identity"]["noise"],
   founder: Machine,
   early?: string,

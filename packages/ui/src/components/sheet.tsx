@@ -32,30 +32,6 @@ export interface SheetProps {
 }
 
 /** A panel that slides in from an edge; on phones the bottom sheet replaces popovers. */
-/** The sheet's panel drawn in place, for static compositions. */
-export function SheetPanel({ title, side = "bottom", children }: Pick<SheetProps, "title" | "side" | "children">) {
-  const t = useT();
-  return (
-    <div
-      role="dialog"
-      aria-label={typeof title === "string" ? title : undefined}
-      className={cn(
-        "flex flex-col border-border bg-popover text-popover-foreground shadow-overlay",
-        wrapAnywhere,
-        side === "bottom" ? "rounded-t-xl border-t" : "border-l",
-      )}
-    >
-      <div className={TITLE_ROW}>
-        <p className="min-w-0 flex-1 text-xl font-semibold">{title}</p>
-        <Button variant="ghost" size="sm" className={DONE}>
-          {t("Done")}
-        </Button>
-      </div>
-      <div className="px-4 pb-4">{children}</div>
-    </div>
-  );
-}
-
 export function Sheet({ title, side = "right", children, trigger, open, onOpenChange, finalFocus }: SheetProps) {
   const t = useT();
   const popup = useRef<HTMLDivElement>(null);

@@ -1,23 +1,21 @@
-import { HcRpcError, type MachineView, type MeshReplacedMachine, replacedMachineText } from "@doriface/protocol";
+import { type MachineView, type MeshReplacedMachine, replacedMachineText } from "@doriface/protocol";
 import type { Clock } from "./clock.ts";
 import type { HcMachines } from "./hc-machines.ts";
 import { fallbacks } from "@doriface/mesh";
 import type { MemberEntry } from "./authorize-index.ts";
 import type { MeshView } from "./mesh-view.ts";
 import { machinesOf } from "./mesh-view.ts";
-import { type AddReservation, BUDGET_REFUSAL } from "./line-grants.ts";
+import { type AddReservation, BUDGET_REFUSAL, reservedAdd } from "./line-grants.ts";
 import { meshHostOf, meshVia } from "./via.ts";
 import { renameToMeshName } from "./line-names.ts";
 import { replacedOf } from "./replaced.ts";
 import { ProbeBackoff } from "./probe-backoff.ts";
 import { migrate } from "./migration.ts";
-import { addRefusalOf, messageOf } from "./add-refusal.ts";
+import { addRefusalOf, messageOf, reachedRefusalOf } from "./add-refusal.ts";
+import { ListedLines, type MeshEntry } from "./listed-lines.ts";
 
 /** Section 8.1: a named STUCK state is retried when the view or `machine.list` changes, or every 10 minutes. */
 export const STUCK_RETRY_MS = 600_000;
-
-/** How long a status read waits for herdr's `machine.list` before it reports the last list it holds (#754). */
-export const LIVE_LINES_MS = 1_500;
 
 export type LineStatus =
   | { readonly state: "ok"; readonly replaced?: MeshReplacedMachine }
@@ -37,11 +35,11 @@ export interface ReconcilerOptions {
    * only when the dial budget has room for herdr's probe and the line together (section 8.2, #106).
    */
   readonly reserve?: (hostId: string) => Promise<AddReservation>;
-}
-
-export interface MeshEntry {
-  readonly machine: MachineView;
-  readonly hostId: string;
+  /**
+   * The core id the latest hello on the member's mesh line came from (#1735): the core that line reached. Unset, or
+   * undefined for a member, no core is known, and a migration removes nothing.
+   */
+  readonly reachedCore?: (hostId: string) => string | undefined;
 }
 
 interface Attempt {
@@ -76,21 +74,14 @@ export class Reconciler {
   #running: Promise<void> = Promise.resolve();
   #queued = false;
   #cancelRetry: () => void = () => undefined;
-
-  #listed: readonly MeshEntry[] = [];
-  /** Reads of the list in the order they started: a slower, older read never replaces a newer one's answer. */
-  #reads = 0;
-  #listedRead = 0;
-  /** The last failed refresh's log line: a herdr that keeps failing the same way is logged once, not every read (#1240). */
-  #refreshFailure: string | undefined;
+  readonly #listed: ListedLines;
   /** An earlier entry a migration removed, kept for its member until the line is added, by whichever attempt (#728). */
   readonly #replaced = new Map<string, MeshReplacedMachine>();
 
   constructor(options: ReconcilerOptions) {
     this.#options = options;
-    this.#retries = new ProbeBackoff(options.clock, () => {
-      if (this.#latest !== undefined) void this.reconcile(this.#latest);
-    });
+    this.#listed = new ListedLines(options);
+    this.#retries = new ProbeBackoff(options.clock, this.#retry);
   }
 
   /** Coalesces: while one run is busy, the next runs once with the newest view. */
@@ -108,7 +99,7 @@ export class Reconciler {
 
   /** The names of this host's mesh machines still in its core; rejects when herdr does not answer. */
   async remaining(): Promise<readonly string[]> {
-    return (await this.#entries()).map((entry) => entry.machine.name);
+    return (await this.#listed.entries()).map((entry) => entry.machine.name);
   }
 
   /** The host is stopping: no retry fires after this. */
@@ -142,7 +133,7 @@ export class Reconciler {
     this.#retries.present(member.hostId);
     let entries: readonly MeshEntry[];
     try {
-      entries = await this.#entries();
+      entries = await this.#listed.entries();
     } catch (error) {
       return this.#options.log(`mesh: presence of ${member.name}: herdr did not answer: ${messageOf(error)}`);
     }
@@ -174,44 +165,15 @@ export class Reconciler {
 
   /** The mesh machines herdr listed at the latest read: a reconcile's end, or a status read's refresh. */
   lines(): readonly MeshEntry[] {
-    return this.#listed;
+    return this.#listed.latest;
   }
 
   /**
    * Reads herdr's list again for a status read (#754), so a line herdr has connected since the last reconcile reads
    * connected. Status cannot wait on herdr long: past `LIVE_LINES_MS`, or when herdr fails, `lines()` keeps the last list.
    */
-  async refreshLines(): Promise<void> {
-    const deadline = Promise.withResolvers<undefined>();
-    const cancel = this.#options.clock.after(LIVE_LINES_MS, () => deadline.resolve(undefined));
-    try {
-      await Promise.race([this.#readListed(), deadline.promise]);
-      this.#refreshFailure = undefined;
-    } catch (error) {
-      const line = `mesh: status kept the last machine list: herdr did not answer: ${messageOf(error)}`;
-      if (line !== this.#refreshFailure) this.#options.log(line);
-      this.#refreshFailure = line;
-    } finally {
-      cancel();
-    }
-  }
-
-  async #readListed(): Promise<void> {
-    const read = ++this.#reads;
-    const listed = await this.#entries();
-    if (read < this.#listedRead) return;
-    this.#listedRead = read;
-    this.#listed = listed;
-  }
-
-  async #entries(): Promise<readonly MeshEntry[]> {
-    const { program, stateDir } = this.#options;
-    const entries: MeshEntry[] = [];
-    for (const machine of await this.#options.machines.list()) {
-      const hostId = machine.via === true ? meshHostOf(machine.target, program, stateDir) : undefined;
-      if (hostId !== undefined) entries.push({ machine, hostId });
-    }
-    return entries;
+  refreshLines(): Promise<void> {
+    return this.#listed.refresh();
   }
 
   async #run(view: MeshView): Promise<void> {
@@ -223,7 +185,7 @@ export class Reconciler {
     const desired = new Map(others.map((m) => [m.hostId, m]));
     this.#retries.clearExcept((hostId) => desired.has(hostId));
     for (const hostId of this.#replaced.keys()) if (!desired.has(hostId)) this.#replaced.delete(hostId);
-    const entries = await this.#entries();
+    const entries = await this.#listed.entries();
     const stale = entries.filter(
       (entry) => !desired.has(entry.hostId) || (entry.machine.why ?? "").includes(DIFFERENT_CORE),
     );
@@ -243,8 +205,8 @@ export class Reconciler {
     );
     const key = JSON.stringify([view.members.map((m) => [m.hostId, m.name]), list.map((m) => m.name).toSorted()]);
     await Promise.all(missing.map((member) => this.#add(member, list, key)));
-    await this.#readListed();
-    this.#armRetry(view);
+    await this.#listed.read();
+    this.#armRetry();
   }
 
   async #add(member: MemberEntry, list: readonly MachineView[], key: string): Promise<void> {
@@ -269,7 +231,8 @@ export class Reconciler {
       return this.#stick(member, attempt.key, `name_taken: "${member.name}" and its fallbacks are used on this core`);
     }
     try {
-      await this.#reservedAdd(member, name, attempt.via);
+      const { machines, reserve } = this.#options;
+      await reservedAdd(machines, reserve === undefined ? undefined : () => reserve(member.hostId), name, attempt.via);
       this.#retries.clear(member.hostId);
       const replaced = this.#replaced.get(member.hostId);
       this.#replaced.delete(member.hostId);
@@ -295,10 +258,15 @@ export class Reconciler {
    * herdr checks a name before it dials, so the line could only reach `already_added` under a name the old entry did not
    * hold, and that entry may hold the member's own name. The machine keeps its core id, so its documents, terminals and
    * the tabs keyed by that id carry over. A second `already_added` means another entry still holds the core.
+   * `already_added` names no core: the entry replaced is the one holding the core the line's own hello came from, and
+   * only when that is the card's core (#1735). A line that reached another core, or none known, removes nothing.
    */
   async #migrate(member: MemberEntry, attempt: Attempt, tried: string): Promise<void> {
     const { program, stateDir, machines, reserve, log } = this.#options;
-    const old = attempt.list.find((machine) => machine.id === member.hcId);
+    const reached = this.#options.reachedCore?.(member.hostId);
+    const unproven = reachedRefusalOf(member, reached);
+    if (unproven !== undefined) return this.#stick(member, attempt.key, unproven);
+    const old = attempt.list.find((machine) => machine.id === reached);
     const copied = `copied core: ${member.name}'s core is another member's`;
     if (old === undefined || meshHostOf(old.target, program, stateDir) !== undefined) {
       return this.#stick(member, attempt.key, copied);
@@ -324,24 +292,6 @@ export class Reconciler {
     this.#retries.later(member.hostId, !done.reason.includes(BUDGET_REFUSAL));
   }
 
-  /** `machine.add` once both of its upgrades are reserved; a refused reservation throws as herdr's refusal would. */
-  async #reservedAdd(member: MemberEntry, name: string, via: string): Promise<void> {
-    const reserved = await this.#options.reserve?.(member.hostId);
-    if (reserved !== undefined && !reserved.ok) {
-      throw new HcRpcError({
-        code: -32000,
-        message: `doriface-host connect: ${reserved.reason}`,
-        data: { kind: "unreachable" },
-      });
-    }
-    try {
-      await this.#options.machines.add(name, via);
-    } catch (error) {
-      if (reserved?.ok === true) reserved.failed();
-      throw error;
-    }
-  }
-
   #stick(member: MemberEntry, key: string, reason: string): void {
     this.#retries.clear(member.hostId);
     this.#stuck.set(member.hostId, { key, until: this.#options.clock.now() + STUCK_RETRY_MS });
@@ -349,9 +299,14 @@ export class Reconciler {
     this.#options.log(`mesh: STUCK ${member.name}: ${reason}`);
   }
 
-  #armRetry(view: MeshView): void {
+  #armRetry(): void {
     this.#cancelRetry();
-    if (this.#stuck.size === 0) return;
-    this.#cancelRetry = this.#options.clock.after(STUCK_RETRY_MS, () => void this.reconcile(this.#latest ?? view));
+    if (this.#latest === undefined || this.#stuck.size === 0) return;
+    this.#cancelRetry = this.#options.clock.after(STUCK_RETRY_MS, this.#retry);
   }
+
+  /** A timer already due when the host stops must not restore the view that armed it. */
+  readonly #retry = (): void => {
+    if (this.#latest !== undefined) void this.reconcile(this.#latest);
+  };
 }

@@ -26,7 +26,7 @@ export interface PairOffersOptions {
   readonly pairing: PairingStore;
   readonly devices: DeviceStore;
   /** Opens a fresh offer, replacing any pending one (the running host's `pairDevice`); `agent` asks for approval. */
-  readonly open: (agent: boolean) => Promise<PendingPairing>;
+  readonly open: (agent: boolean, ttlMs?: number) => Promise<PendingPairing>;
   readonly relayUrl: string;
   /** Whether an agent's pairing waits for an owner's approval now (the host's pending joins). */
   readonly agentWaiting?: (() => boolean) | undefined;
@@ -46,8 +46,8 @@ export class PairOffers {
     this.#options = options;
   }
 
-  async open(agent = false): Promise<PairState> {
-    const offer = await this.#options.open(agent);
+  async open(agent = false, ttlMs?: number): Promise<PairState> {
+    const offer = await this.#options.open(agent, ttlMs);
     this.#opened = { expiresAt: offer.expiresAt, at: this.#now(), agent };
     return { state: "pending", offer: this.#view(offer) };
   }
@@ -55,7 +55,8 @@ export class PairOffers {
   state(): PairState {
     const now = this.#now();
     const pending = this.#options.pairing.read();
-    if (pending !== undefined && now < pending.expiresAt) return { state: "pending", offer: this.#view(pending) };
+    // A mesh invite can take the offer's place: its link pairs no device, so this surface's offer has ended.
+    if (pending?.mesh === false && now < pending.expiresAt) return { state: "pending", offer: this.#view(pending) };
     const opened = this.#opened;
     if (opened === undefined) return { state: "none" };
     if (pending !== undefined || now >= opened.expiresAt) return { state: "expired" };

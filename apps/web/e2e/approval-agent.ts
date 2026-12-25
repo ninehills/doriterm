@@ -1,6 +1,7 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { askAgent } from "./agent-signal.ts";
 import { endAgent } from "./agents.ts";
 import { coreDoc, setCoreDoc } from "./core-doc.ts";
 import { hcOn } from "./machine-switch.ts";
@@ -63,7 +64,7 @@ export function startAskingAgent(
       return Array.isArray(records) ? records : [];
     },
     typeInTerminal: (...keys) => void hcOn("host", ["keys", address, ...keys]),
-    ask: () => writeFileSync(`${log}.go`, ""),
+    ask: () => askAgent(log),
     end: () => {
       endAgent("host", address);
       setCoreDoc(doc, null);

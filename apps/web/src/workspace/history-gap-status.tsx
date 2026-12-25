@@ -1,19 +1,9 @@
 import { Button, StatusBarItem, useT } from "@doriface/ui";
 import { History, Keyboard, X } from "lucide-react";
 import type { ReactNode } from "react";
-import { dismissHistoryGap, type HistoryGapCause, useHistoryGap } from "../terminal/history-gap-notice.ts";
+import { GAP_DETAIL, GAP_LABEL } from "./connection-notices.ts";
+import { dismissHistoryGap, useHistoryGap } from "../terminal/history-gap-notice.ts";
 import { unsentInput } from "../terminal/unsent-notice.ts";
-
-export const GAP_LABEL: Record<HistoryGapCause, string> = {
-  reconnect: "Output from while disconnected may be missing",
-  stream: "Output from while the terminal reattached may be missing",
-};
-export const GAP_DETAIL: Record<HistoryGapCause, string> = {
-  reconnect:
-    "After the reconnect, output older than what could be read back from your host is not in this terminal's history.",
-  stream:
-    "The terminal's stream ended and it attached again: output older than what could be read back is not in its history.",
-};
 
 /** One terminal's note in the desktop status bar: small, outside the terminal, with its own Dismiss (#2257). */
 function NoteStatus(props: {
@@ -62,14 +52,18 @@ export function HistoryGapStatus({ address }: { readonly address: string | null 
 /** The note for the focused terminal when what was typed for it never reached its program (unsent-notice.ts). */
 export function UnsentStatus({ address }: { readonly address: string | null }) {
   const t = useT();
-  const why = unsentInput.use(address);
-  if (address === null || why === null) return null;
+  const note = unsentInput.use(address);
+  if (address === null || note === null) return null;
+  const suffix = ". Type it again.";
+  const detail = note.detail.endsWith(suffix)
+    ? t("{reason}. Type it again.", { reason: note.detail.slice(0, -suffix.length) })
+    : t(note.detail);
   return (
     <NoteStatus
       mark="data-unsent-input"
       icon={<Keyboard aria-hidden />}
-      label={t("Typed input was not sent")}
-      detail={t("{reason}. Type it again.", { reason: why })}
+      label={t(note.label)}
+      detail={detail}
       onDismiss={() => unsentInput.dismiss(address)}
     />
   );

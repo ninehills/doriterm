@@ -647,4 +647,19 @@ export const ZH_CN_FLOWS: Readonly<Record<string, string>> = {
   "Needs attention": "需要处理",
   "Markdown view: {mode}": "Markdown 视图：{mode}",
   "Resizing…": "正在调整大小…",
+
+  // Voice copy updates, herdr-core setup & desktop key gate
+  "Dictation didn't start": "听写未能启动",
+  "The speech recognizer on this computer failed to start. Nothing was typed. Try again. If it fails again, report the message below.":
+    "此电脑上的语音识别器启动失败，未输入任何内容。请重试；如果仍然失败，请反馈下方错误信息。",
+  "Dictation in {language} doesn't work on this PC": "此电脑不支持 {language} 听写",
+  "Windows has no offline speech recognizer for {language} here. You can dictate in English: choose English (United States) in Settings > Voice input. If English is missing too, add its speech pack in Windows Settings. No audio left this PC.":
+    "Windows 在此设备上未安装 {language} 的离线语音识别器。你可以改用英语听写：在“设置 > 语音输入”中选择“英语（美国）”。如果英语也缺失，请在 Windows 设置中添加对应的语音包。没有任何音频离开此电脑。",
+  "Checking for herdr-core…": "正在检查 herdr-core…",
+  "Verifying herdr-core…": "正在验证 herdr-core…",
+  "Setting up this computer": "正在配置此电脑",
+  "Doriterm installs herdr-core, which runs your terminals, for your user only.":
+    "Doriterm 将仅为当前用户安装用于运行终端的 herdr-core。",
+  "Doriterm is locked": "Doriterm 已锁定",
+  "Unlock it to reach your terminals.": "请解锁以访问你的终端。",
 };

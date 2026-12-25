@@ -10,7 +10,6 @@ import { desktopBridge } from "../desktop/bridge.ts";
 import { meshLineHostId } from "../mesh/groups.ts";
 import { findMeshMember, useMeshStatus, useMeshUplink } from "../mesh/use-mesh-uplink.ts";
 import { useHostRoundTrip } from "../settings/use-host-round-trip.ts";
-import { useMachineLine } from "../terminal/use-machine-line.ts";
 import { agentStatus, nextNeedingYou } from "./attention.ts";
 import { machineOf, type Session } from "./model.ts";
 import { HistoryGapStatus, UnsentStatus } from "./history-gap-status.tsx";
@@ -19,20 +18,23 @@ import { useMachineDownWhy } from "./machine-down.tsx";
 import { MeshOfflineStatus, useMeshOffline } from "./mesh-offline-status.tsx";
 import { awaitingReplacementStatus, useMeshRecovery } from "./mesh-recovery.ts";
 import { useFocusedPanel } from "./focused-panel.ts";
-import { useMachinesContext } from "./use-machines.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
 import { reachableMachines } from "../devices/devices-model.ts";
+import { useCutOff } from "../roster/line-wait.ts";
 
-/** The desktop shell's restart of this computer's host, read once: absent in a browser and in an older shell. */
-const restartThisHost = desktopBridge()?.restartLocalHost;
 import {
   ConnectedStatus,
   ConnectionPathItem,
   MachineLineStatus,
   MachineOfflineStatus,
   ReconnectStatus,
-  useAwayShown,
   useConnectionNotice,
+  useMachineAway,
 } from "./reconnect-status.tsx";
+import { useMachineLine } from "../terminal/use-machine-line.ts";
+
+/** The desktop shell's restart of this computer's host, read once: absent in a browser and in an older shell. */
+const restartThisHost = desktopBridge()?.restartLocalHost;
 
 export interface TabletStatus {
   readonly panes: number;
@@ -52,8 +54,8 @@ export interface DesktopStatusBarProps {
   readonly loaded: boolean;
   readonly focusedAddress: string | null;
   readonly focusedTerminal: Session | undefined;
-  /** The focused terminal's machine, else the connected core's. */
-  readonly focusedMachine: string;
+  /** The focused terminal's machine; undefined with nothing focused (#2531). */
+  readonly focusedMachine: string | undefined;
   /** Opens a terminal as the sidebar's row does. */
   readonly onOpen: (address: string) => void;
   readonly onPalette: () => void;
@@ -63,127 +65,17 @@ export interface DesktopStatusBarProps {
 
 /** The desktop's footer: where the focused terminal is, how many there are and who needs you, and the palette. */
 export function DesktopStatusBar(props: DesktopStatusBarProps) {
-  const {
-    connection,
-    terminals,
-    live,
-    loaded,
-    focusedAddress,
-    focusedTerminal,
-    focusedMachine,
-    onOpen,
-    onPalette,
-    tablet,
-  } = props;
   const t = useT();
+  const { tablet, onPalette, loaded } = props;
   const paletteKeys = useActionKeys("app.palette");
-  const blocked = live.filter((terminal) => agentStatus(terminal) === "blocked").length;
-  const next = nextNeedingYou(terminals, focusedAddress);
-  // Until the connection is back nothing is known to be missing yet: the bar says it reconnects, as the phone line does.
-  const reconnecting = useConnectionNotice() !== null;
-  const watched = focusedTerminal?.offline === true ? null : focusedAddress;
-  // The focused terminal's machine past its grace: the bar says so, never the page's own Connected beside its name.
-  const offline = focusedTerminal?.offline === true && focusedAddress !== null ? machineOf(focusedAddress) : undefined;
-  const away = useAwayShown(useMachineLine(connection, watched ?? "", watched !== null));
-  const awayWhy = useMachineDownWhy(connection, away ?? "");
-  const restart = staysOnThisComputer(useConnectionSettings()) ? restartThisHost : undefined;
-  const meshStatus = useMeshStatus(connection);
-  const uplink = useMeshUplink(connection, restart !== undefined && awaitingReplacementStatus(connection));
-  const meshOffline = useMeshOffline(uplink);
-  const recovery = useMeshRecovery(connection, uplink, meshOffline !== null && !reconnecting, restart);
-  const { entries, views } = useMachinesContext();
-  const roundTrip = useHostRoundTrip(connection);
-  const focusedRemote = focusedAddress !== null ? machineOf(focusedAddress) : undefined;
-  const focusedView = focusedRemote === undefined ? undefined : views.find((view) => view.name === focusedRemote);
-  const focusedMember =
-    focusedRemote === undefined
-      ? undefined
-      : findMeshMember(meshStatus, focusedRemote, focusedView === undefined ? undefined : meshLineHostId(focusedView));
-  const remoteHop =
-    focusedRemote !== undefined && focusedMember?.transport !== undefined
-      ? {
-          hostName: connection.hello.core.name,
-          machineName: focusedRemote,
-          transport: focusedMember.transport,
-          rttMs: focusedMember.directRttMs,
-        }
-      : undefined;
-  // With the Devices panel focused the place item says how many machines answer, as mockup 04's bar does (#3195).
-  const reachable = useFocusedPanel() === DEVICES_MOD ? reachableMachines(entries).spoken : null;
   return (
     <StatusBar
       {...(tablet?.compact === true ? { className: "gap-2 px-2.5 [&>div:first-child]:gap-2.5" } : {})}
       start={
         <>
-          {/* A terminal on another machine shows its full hc address (build-box/t3): what hc commands take. */}
-          {tablet === undefined || focusedTerminal === undefined ? null : (
-            <StatusBarItem>{`${terminalSpaceName(focusedTerminal)} · ${machineOf(focusedTerminal.address) ?? focusedMachine}`}</StatusBarItem>
-          )}
-          <span data-status-machine className={tablet === undefined ? "flex min-w-0" : "hidden"}>
-            <span className="sr-only">{t("Machine:")} </span>
-            <StatusBarItem icon={<Monitor aria-hidden />}>
-              {reachable !== null
-                ? reachable
-                : focusedAddress !== null && machineOf(focusedAddress) !== undefined
-                  ? focusedAddress
-                  : focusedMachine}
-            </StatusBarItem>
-          </span>
-          {focusedTerminal === undefined || tablet !== undefined ? null : (
-            // The space gives way first, so a long name never pushes the terminal count out of the bar.
-            <span data-status-space className="-ml-2.5 flex max-w-48 min-w-0 items-center gap-1.5">
-              {/* One breadcrumb with the machine (#1456): the bar's gap closes up and a separator a reader skips joins them. */}
-              <span aria-hidden data-status-place-separator="" className="shrink-0">
-                ›
-              </span>
-              <span className="sr-only">{t("Space:")} </span>
-              <StatusBarItem>{terminalSpaceName(focusedTerminal)}</StatusBarItem>
-            </span>
-          )}
-          {loaded ? (
-            // The live count as a value, whatever the line's words (a tablet's counts panes): what a reader of the bar checks.
-            <span data-terminal-count={live.length} className="flex shrink-0 items-center gap-1">
-              <StatusBarItem>
-                {tablet === undefined
-                  ? live.length === 1
-                    ? t("1 terminal")
-                    : t("{count} terminals", { count: live.length })
-                  : tablet.panes === 1
-                    ? t("1 pane")
-                    : t("{count} panes", { count: tablet.panes })}
-              </StatusBarItem>
-              {/* Beside the words, not inside their ellipsis box: the button's hit area would widen it (#1448). */}
-              {next === null ? null : (
-                <>
-                  <span aria-hidden>·</span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    title={t("Open the next terminal that needs you")}
-                    onClick={() => onOpen(next)}
-                    className="h-5 px-1 text-xs text-status-blocked-text hover:text-status-blocked-text"
-                  >
-                    {t("{count} needs you", { count: blocked })}
-                  </Button>
-                </>
-              )}
-            </span>
-          ) : null}
-          {recovery.outage === null ? <ReconnectStatus /> : null}
-          <HostDownHelp />
-          {/* Past its grace the pane says the machine is offline in place, so the bar no longer says it reconnects. */}
-          {reconnecting || away === null ? null : <MachineLineStatus machine={away} why={awayWhy} />}
-          {offline === undefined ? null : <MachineOfflineStatus machine={offline} />}
-          {/* One connection item at a time: the focused terminal's machine, when it is down, takes Connected's place, */}
-          {/* and so does this machine's own host while the mesh cannot reach it (#2378). */}
-          {away !== null || offline !== undefined ? null : recovery.outage === null ? (
-            <ConnectedStatus />
-          ) : (
-            <MeshOfflineStatus uplink={recovery.outage} recovery={recovery} />
-          )}
-          {reconnecting ? null : <HistoryGapStatus address={focusedAddress} />}
-          <UnsentStatus address={focusedAddress} />
-          <ConnectionPathItem rttMs={roundTrip} remoteHop={remoteHop} />
+          <WorkspacePlace {...props} />
+          {loaded ? <TerminalCount {...props} /> : null}
+          <ConnectionItems {...props} />
         </>
       }
       end={
@@ -223,5 +115,133 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
         )
       }
     />
+  );
+}
+
+function WorkspacePlace({ focusedAddress, focusedTerminal, focusedMachine, tablet }: DesktopStatusBarProps) {
+  const t = useT();
+  const { entries } = useMachinesContext();
+  // With the Devices panel focused the place item says how many machines answer, as mockup 04's bar does (#3195).
+  const cutOff = useCutOff();
+  const reachable = useFocusedPanel() === DEVICES_MOD ? reachableMachines(entries, cutOff).spoken : null;
+  const remoteAddress = focusedAddress !== null && machineOf(focusedAddress) !== undefined ? focusedAddress : null;
+  return (
+    <>
+      {/* A terminal on another machine shows its full hc address (build-box/t3): what hc commands take. */}
+      {tablet === undefined || focusedTerminal === undefined ? null : (
+        <StatusBarItem>{`${terminalSpaceName(focusedTerminal)} · ${machineOf(focusedTerminal.address) ?? focusedMachine}`}</StatusBarItem>
+      )}
+      {reachable === null && focusedMachine === undefined ? null : (
+        <span data-status-machine className={tablet === undefined ? "flex min-w-0" : "hidden"}>
+          <span className="sr-only">{t("Machine:")} </span>
+          <StatusBarItem icon={<Monitor aria-hidden />}>{reachable ?? remoteAddress ?? focusedMachine}</StatusBarItem>
+        </span>
+      )}
+      {focusedTerminal === undefined || tablet !== undefined ? null : (
+        // The space gives way first, so a long name never pushes the terminal count out of the bar.
+        <span data-status-space className="-ml-2.5 flex max-w-48 min-w-0 items-center gap-1.5">
+          {/* One breadcrumb with the machine (#1456): the bar's gap closes up and a separator a reader skips joins them. */}
+          <span aria-hidden data-status-place-separator="" className="shrink-0">
+            ›
+          </span>
+          <span className="sr-only">{t("Space:")} </span>
+          <StatusBarItem>{terminalSpaceName(focusedTerminal)}</StatusBarItem>
+        </span>
+      )}
+    </>
+  );
+}
+
+function TerminalCount({ live, terminals, focusedAddress, tablet, onOpen }: DesktopStatusBarProps) {
+  const t = useT();
+  const blocked = live.filter((terminal) => agentStatus(terminal) === "blocked").length;
+  const next = nextNeedingYou(terminals, focusedAddress);
+  return (
+    // The live count as a value, whatever the line's words (a tablet's counts panes): what a reader of the bar checks.
+    <span data-terminal-count={live.length} className="flex shrink-0 items-center gap-1">
+      <StatusBarItem>
+        {tablet === undefined
+          ? live.length === 1
+            ? t("1 terminal")
+            : t("{count} terminals", { count: live.length })
+          : tablet.panes === 1
+            ? t("1 pane")
+            : t("{count} panes", { count: tablet.panes })}
+      </StatusBarItem>
+      {/* Beside the words, not inside their ellipsis box: the button's hit area would widen it (#1448). */}
+      {next === null ? null : (
+        <>
+          <span aria-hidden>·</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            title={t("Open the next terminal that needs you")}
+            onClick={() => onOpen(next)}
+            className="h-5 px-1 text-xs text-status-blocked-text hover:text-status-blocked-text"
+          >
+            {t("{count} needs you", { count: blocked })}
+          </Button>
+        </>
+      )}
+    </span>
+  );
+}
+
+function useStatusRecovery(connection: HcConnection, reconnecting: boolean) {
+  const restart = staysOnThisComputer(useConnectionSettings()) ? restartThisHost : undefined;
+  const uplink = useMeshUplink(connection, restart !== undefined && awaitingReplacementStatus(connection));
+  const meshOffline = useMeshOffline(uplink);
+  return useMeshRecovery(connection, uplink, meshOffline !== null && !reconnecting, restart);
+}
+
+function ConnectionItems({ connection, focusedTerminal, focusedAddress }: DesktopStatusBarProps) {
+  // Until the connection is back nothing is known to be missing yet: the bar says it reconnects, as the phone line does.
+  const reconnecting = useConnectionNotice() !== null;
+  const watched = focusedTerminal?.offline === true ? null : focusedAddress;
+  // The focused terminal's machine past its grace: the bar says so, never the page's own Connected beside its name.
+  const offline = focusedTerminal?.offline === true && focusedAddress !== null ? machineOf(focusedAddress) : undefined;
+  const away = useMachineAway(connection, watched ?? "", watched !== null);
+  const awayWhy = useMachineDownWhy(connection, away?.machine ?? "");
+  // Said as Reconnecting only once it has lasted; until then the bar says nothing, never that it is connected (#5314).
+  const lineDown = useMachineLine(connection, watched ?? "", watched !== null) !== null;
+  const recovery = useStatusRecovery(connection, reconnecting);
+  const meshStatus = useMeshStatus(connection);
+  const { views } = useMachinesContext();
+  const roundTrip = useHostRoundTrip(connection);
+  const focusedRemote = focusedAddress !== null ? machineOf(focusedAddress) : undefined;
+  const focusedView = focusedRemote === undefined ? undefined : views.find((view) => view.name === focusedRemote);
+  const focusedMember =
+    focusedRemote === undefined
+      ? undefined
+      : findMeshMember(meshStatus, focusedRemote, focusedView === undefined ? undefined : meshLineHostId(focusedView));
+  const remoteHop =
+    focusedRemote !== undefined && focusedMember?.transport !== undefined
+      ? {
+          hostName: connection.hello.core.name,
+          machineName: focusedRemote,
+          transport: focusedMember.transport,
+          rttMs: focusedMember.directRttMs,
+        }
+      : undefined;
+  return (
+    <>
+      {recovery.outage === null ? <ReconnectStatus /> : null}
+      <HostDownHelp />
+      {/* Past its grace the pane says the machine is offline in place, so the bar no longer says it reconnects. */}
+      {reconnecting || away === null ? null : <MachineLineStatus away={away} why={awayWhy} />}
+      {offline === undefined ? null : <MachineOfflineStatus machine={offline} />}
+      {/* One connection item at a time: the focused terminal's machine, when it is down, takes Connected's place, */}
+      {/* and so does this machine's own host while the mesh cannot reach it (#2378). */}
+      {away !== null || offline !== undefined ? null : recovery.outage === null ? (
+        lineDown ? null : (
+          <ConnectedStatus />
+        )
+      ) : (
+        <MeshOfflineStatus uplink={recovery.outage} recovery={recovery} />
+      )}
+      {reconnecting ? null : <HistoryGapStatus address={focusedAddress} />}
+      <UnsentStatus address={focusedAddress} />
+      <ConnectionPathItem rttMs={roundTrip} remoteHop={remoteHop} />
+    </>
   );
 }

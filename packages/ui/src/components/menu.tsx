@@ -9,7 +9,7 @@ import {
   type ReactElement,
   type ReactNode,
   type RefObject,
-  type SyntheticEvent,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -17,6 +17,8 @@ import {
   useState,
 } from "react";
 import { cn } from "../lib/cn.ts";
+import { type Waiting, waitingProps } from "../lib/waiting.ts";
+import { skipMenuHandler } from "./menu-events.ts";
 import { Kbd } from "./kbd.tsx";
 import { fitsViewportWidth, modalLayer, overlaySurface } from "./overlay.ts";
 
@@ -27,6 +29,8 @@ export interface MenuProps {
   readonly className?: string;
   readonly defaultOpen?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
+  /** Before an enabled item handles a pointer or keyboard activation, including in a submenu. */
+  readonly onItemPress?: (popup: HTMLElement) => void;
   /** Keeps the requested side even near a viewport edge; for static previews. */
   readonly fixedSide?: boolean;
   /** Where focus goes once it closes (Base UI's finalFocus); by default back to the trigger. */
@@ -37,6 +41,8 @@ export interface MenuProps {
   readonly modal?: boolean;
   /** The trigger cannot open the menu now: Base UI's trigger owns the button's disabled state, so it is set here. */
   readonly disabled?: boolean;
+  /** Given while what the menu offers waits (its trigger's `waiting`): a press runs this, which says why, and opens nothing. */
+  readonly refuse?: (() => void) | undefined;
 }
 
 /**
@@ -61,22 +67,29 @@ export function Menu(props: MenuProps) {
     className,
     defaultOpen,
     onOpenChange,
+    onItemPress,
     fixedSide = false,
     finalFocus,
     popupRef,
     modal,
     disabled = false,
+    refuse,
   } = props;
   const popup = useRef<HTMLDivElement | null>(null);
   const actions = useRef<BaseMenu.Root.Actions | null>(null);
   const anchor = useRef<HTMLButtonElement>(null);
   const surface = useSurfaceRef("floating", popup, anchor);
+  const close = useCallback(() => actions.current?.close(), []);
   return (
     <BaseMenu.Root
       actionsRef={actions}
       {...(defaultOpen === undefined ? {} : { defaultOpen })}
       {...(modal === undefined ? {} : { modal })}
-      {...(onOpenChange === undefined ? {} : { onOpenChange: (open: boolean) => onOpenChange(open) })}
+      onOpenChange={(open, details) => {
+        if (!open || refuse === undefined) return onOpenChange?.(open);
+        details.cancel();
+        refuse();
+      }}
       onOpenChangeComplete={(open) => open && revealCurrent(popup.current)}
     >
       <BaseMenu.Trigger ref={anchor} render={trigger} disabled={disabled} />
@@ -93,10 +106,17 @@ export function Menu(props: MenuProps) {
               surface(element);
               if (popupRef !== undefined) popupRef.current = element;
             }}
+            onClickCapture={(event) => {
+              if (onItemPress === undefined || !(event.target instanceof Element)) return;
+              const item = event.target.closest('[role="menuitem"]');
+              if (item !== null && !item.matches('[aria-disabled="true"],[data-disabled]')) {
+                onItemPress(event.currentTarget);
+              }
+            }}
             {...(finalFocus === undefined ? {} : { finalFocus })}
             className={cn(overlaySurface, "min-w-48 p-1", bounded, className)}
           >
-            <CloseMenu.Provider value={() => actions.current?.close()}>{children}</CloseMenu.Provider>
+            <CloseMenu.Provider value={close}>{children}</CloseMenu.Provider>
           </BaseMenu.Popup>
         </BaseMenu.Positioner>
       </BaseMenu.Portal>
@@ -115,24 +135,6 @@ export interface ContextMenuProps {
   readonly finalFocus?: ComponentProps<typeof BaseContextMenu.Popup>["finalFocus"];
   /** Set to the popup element while it is mounted, for a finalFocus that must tell its own popup from another menu. */
   readonly popupRef?: RefObject<HTMLDivElement | null>;
-}
-
-/**
- * Keeps Base UI's own handler for this event from running, from a handler on the element a menu renders as its
- * trigger: e.g. a strip that opens the menu on a held touch itself instead of Base UI's long-press timer.
- */
-export function skipMenuHandler(event: SyntheticEvent): void {
-  const prevent: unknown = Reflect.get(event, "preventBaseUIHandler");
-  if (typeof prevent === "function") Reflect.apply(prevent, event, []);
-}
-
-/**
- * Leaves a touch's contextmenu (a held press, as Android Chrome sends it) to the trigger's own press: a held row lifts
- * for a drag, a held pane header drags the pane. Only a mouse, a pen or a key opens the menu.
- */
-export function skipTouchMenu(event: MouseEvent): void {
-  const press = event.nativeEvent;
-  if (press instanceof PointerEvent && press.pointerType === "touch") skipMenuHandler(event);
 }
 
 export function ContextMenu({ trigger, children, open, onOpenChange, finalFocus, popupRef }: ContextMenuProps) {
@@ -166,6 +168,8 @@ export interface PointMenuProps {
   readonly children: ReactNode;
   /** Names the menu for assistive tech. */
   readonly label: string;
+  /** The lowest the menu may reach, in viewport px, when something under it must stay in reach; by default the screen's end. */
+  readonly bottom?: number;
 }
 
 /**
@@ -180,25 +184,37 @@ export interface PointMenuProps {
  * opening menu first commits its root closed and opens it in a layout effect, before the browser paints: the popup
  * still scales and fades in, and the close still animates out.
  */
-export function PointMenu({ at, onClose, children, label }: PointMenuProps) {
+export function PointMenu(props: PointMenuProps) {
+  const [mounted, setMounted] = useState(false);
+  if (props.at === null && !mounted) return null;
+  return <MountedPointMenu {...props} mounted={mounted} setMounted={setMounted} />;
+}
+
+interface MountedPointMenuProps extends PointMenuProps {
+  readonly mounted: boolean;
+  readonly setMounted: (mounted: boolean) => void;
+}
+
+function MountedPointMenu({ at, onClose, children, label, bottom, mounted, setMounted }: MountedPointMenuProps) {
   const surface = useSurfaceRef("floating");
   const open = at !== null;
-  /** The root has been committed for this opening and its close has not finished yet. */
-  const [shown, setShown] = useState(false);
-  useLayoutEffect(() => {
-    if (open) setShown(true);
-  }, [open]);
-  if (!open && !shown) return null;
+  useLayoutEffect(() => setMounted(true), [setMounted]);
   const anchor =
     at === null ? null : { getBoundingClientRect: () => DOMRect.fromRect({ x: at.x, y: at.y, width: 0, height: 0 }) };
   return (
     <BaseMenu.Root
-      open={open && shown}
+      open={open && mounted}
       onOpenChange={(next) => !next && onClose()}
-      onOpenChangeComplete={(next) => !next && !open && setShown(false)}
+      onOpenChangeComplete={(next) => !next && !open && setMounted(false)}
     >
       <BaseMenu.Portal>
-        <BaseMenu.Positioner anchor={anchor} sideOffset={6} positionMethod="fixed" className={modalLayer}>
+        <BaseMenu.Positioner
+          anchor={anchor}
+          sideOffset={6}
+          positionMethod="fixed"
+          {...(bottom === undefined ? {} : { collisionPadding: { bottom: window.innerHeight - bottom } })}
+          className={modalLayer}
+        >
           <BaseMenu.Popup ref={surface} aria-label={label} className={cn(overlaySurface, "min-w-48 p-1", bounded)}>
             {children}
           </BaseMenu.Popup>
@@ -213,29 +229,46 @@ export function MenuCaption({ children }: { readonly children: ReactNode }) {
   return <div className="max-w-80 px-2 pt-1 pb-1.5 font-mono text-xs break-all text-muted-foreground">{children}</div>;
 }
 
+/** Why the items below it are disabled, in a sentence; they name it by `id` in aria-describedby. */
+export function MenuReason({ id, children }: { readonly id: string; readonly children: ReactNode }) {
+  return (
+    <p id={id} className="max-w-64 px-2 pt-1 pb-1.5 text-xs text-pretty text-muted-foreground">
+      {children}
+    </p>
+  );
+}
+
 /** A menu item lights at once and fades over --duration-micro when the pointer or the keys move on (DESIGN.md 6). */
 const HIGHLIGHT_FEEL = "transition-[background-color] duration-(--duration-micro) ease-out data-highlighted:duration-0";
 
 const ITEM = cn(
   // A label too long for the menu's width wraps, so the row grows from its usual height instead of running out.
-  "flex min-h-(--row) cursor-default items-center gap-2.5 rounded-md px-2 py-1 text-sm outline-none select-none",
+  "flex min-h-(--row) cursor-default items-center gap-2.5 rounded-[calc(var(--radius-lg)-0.25rem-1px)] px-2 py-1 text-sm outline-none",
   "data-highlighted:bg-hover [&_svg:not([data-slot=spinner])]:size-3.5 [&_svg]:text-muted-foreground",
   HIGHLIGHT_FEEL,
 );
 
-const DISABLED = "data-disabled:text-muted-foreground data-disabled:[&_svg]:text-muted-foreground";
+const DISABLED = cn(
+  "data-disabled:text-disabled-ink data-disabled:[&_svg]:text-disabled-ink",
+  // Highlighted (a disabled item stays reachable by the keys), it sits on the hover wash, where only the muted ink keeps
+  // 4.5:1 in every theme.
+  "data-disabled:data-highlighted:text-muted-foreground data-disabled:data-highlighted:[&_svg]:text-muted-foreground",
+);
 
 export interface MenuItemProps extends Omit<ComponentProps<typeof BaseMenu.Item>, "className" | "children"> {
   readonly icon?: ReactNode;
   readonly keys?: readonly string[];
   readonly destructive?: boolean;
+  /** Cannot run now and says why; a press still reaches `onClick`, which tells the person instead of acting. */
+  readonly waiting?: Waiting | null | undefined;
   readonly children: ReactNode;
 }
 
-export function MenuItem({ icon, keys, destructive = false, children, ...props }: MenuItemProps) {
+export function MenuItem({ icon, keys, destructive = false, waiting, children, ...props }: MenuItemProps) {
   return (
     <BaseMenu.Item
       {...props}
+      {...waitingProps(waiting)}
       className={cn(ITEM, destructive && "text-destructive [&_svg]:text-destructive", DISABLED)}
     >
       {icon}
@@ -342,7 +375,7 @@ export function MenuRadioItem({
       value={value}
       closeOnClick
       className={cn(
-        "flex h-(--row) cursor-default items-center gap-2.5 rounded-md px-2 text-sm outline-none select-none",
+        "flex h-(--row) cursor-default items-center gap-2.5 rounded-[calc(var(--radius-lg)-0.25rem-1px)] px-2 text-sm outline-none",
         "data-highlighted:bg-hover [&_svg:not([data-slot=spinner])]:size-3.5 [&_svg]:text-muted-foreground",
         HIGHLIGHT_FEEL,
       )}

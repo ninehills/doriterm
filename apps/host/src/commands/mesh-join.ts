@@ -1,11 +1,11 @@
 import { fingerprintOf, formatPairingCode, pairingWebOrigin, relayWebSocketUrl } from "@doriface/crypto";
-import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { renderUnicodeCompact } from "uqr";
 import { parseTarget } from "../connect/target.ts";
 import { controlIsLive, requestControl } from "../control.ts";
 import { readHcCore } from "../mesh/hc-core.ts";
 import { joinMesh } from "../mesh/join-dial.ts";
+import { linkInFile } from "../mesh/link-file.ts";
 import { openReadOnlyRelayPasses } from "../relay/relay-passes.ts";
 import { resolveRelayTraffic } from "../relay/traffic.ts";
 import { defaultStateDir, isRecord } from "../state/files.ts";
@@ -45,11 +45,7 @@ export function joinTargetOf(positional: string | undefined, fromFile: string | 
     if (positional === undefined) throw new Error("mesh join needs a mesh pairing link or code");
     return positional;
   }
-  const given =
-    readFileSync(fromFile, "utf8")
-      .split("\n")
-      .map((line) => line.trim())
-      .find((line) => line !== "") ?? "";
+  const given = linkInFile(fromFile);
   if (given === "") throw new Error(`${fromFile} holds no mesh pairing link or code`);
   return given;
 }

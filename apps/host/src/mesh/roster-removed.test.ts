@@ -1,9 +1,11 @@
-import { base64urlEncode } from "@doriface/crypto";
+import { base64urlEncode, CloseCode } from "@doriface/crypto";
+import { nextClose } from "@doriface/crypto/testing";
 import { parseRecord, type Signed, signCard } from "@doriface/mesh";
 import { MeshLines } from "@doriface/mesh/join";
 import { afterEach, expect, test } from "bun:test";
 import { sessionPeer } from "../e2ee/authorize.ts";
 import { cardBody } from "../state/mesh.ts";
+import { REMOVED_READING } from "./roster-removal.ts";
 import { clearPropagation, roster } from "../testing/client-propagation-harness.ts";
 import { side, type Side } from "../testing/join-harness.ts";
 import { noiseOf, signPubOf } from "../testing/mesh-history.ts";
@@ -98,6 +100,70 @@ test("a card under another signing key on a removed browser's key reads nothing"
   const { records, end } = await rosterReply(f, f.c, ownCard(f.c, side("stranger")));
   expect(records).toEqual([]);
   expect(end.t).toBe("refused");
+});
+
+/** A removed browser's first roster session, served up to the host's offer; `ended` settles when the host side closes. */
+async function firstRemovedSession(f: ReturnType<typeof fixture>, client: Side) {
+  const dial = await open(f, "roster", client);
+  const host = required(dial.host);
+  const ended = new Promise<void>((resolve) => host.onClose(() => resolve()));
+  const lines = new MeshLines(required(dial.joined), ["offer", "records", "done", "refused"]);
+  f.host.roster(host);
+  const offer = await lines.next();
+  if (offer.t !== "offer") throw new Error("no roster offer");
+  return { dial, lines, offer, ended };
+}
+
+test("a removed key holds one roster session at a time, and its slot frees when that session ends", async () => {
+  const f = await removedBrowser();
+  const first = await firstRemovedSession(f, f.c);
+  const extra = await Promise.all(Array.from({ length: 4 }, () => open(f, "roster", f.c)));
+  for (const dial of extra) if (dial.host !== undefined) f.host.roster(dial.host);
+  expect(extra.map((dial) => dial.host === undefined)).toEqual([true, true, true, true]);
+  for (const dial of extra) {
+    expect(dial.hostEnd.closeCode).toBe(CloseCode.RateLimited);
+    expect(dial.refusal).toMatchObject({ code: CloseCode.RateLimited, cause: { message: REMOVED_READING } });
+  }
+  first.lines.send(ownCard(f.c)(first.offer));
+  await first.ended;
+  const again = await open(f, "roster", f.c);
+  expect(again.host).toBeDefined();
+});
+
+test("a removed key's roster slot frees when its transport drops without a card, and a new session is admitted", async () => {
+  const f = await removedBrowser();
+  const key = base64urlEncode(f.c.m.identity.noise.publicKey);
+  const first = await firstRemovedSession(f, f.c);
+  const refused = await open(f, "roster", f.c);
+  expect(refused.host).toBeUndefined();
+  // The transport under the secure link drops: no card, no close frame, only the link ending on the host side.
+  first.dial.clientEnd.close();
+  await first.ended;
+  expect(f.host.removedRosterHeld(key)).toBe(false);
+  const again = await open(f, "roster", f.c);
+  expect(again.host).toBeDefined();
+});
+
+test("of two roster sessions a removed key got past the handshake with, the later is closed and the slot stays held", async () => {
+  const f = await removedBrowser();
+  const key = base64urlEncode(f.c.m.identity.noise.publicKey);
+  const [first, later] = await Promise.all([open(f, "roster", f.c), open(f, "roster", f.c)]);
+  const host = required(first.host);
+  const ended = new Promise<void>((resolve) => host.onClose(() => resolve()));
+  const lines = new MeshLines(required(first.joined), ["offer", "records", "done", "refused"]);
+  f.host.roster(host);
+  const offer = await lines.next();
+  if (offer.t !== "offer") throw new Error("no roster offer");
+  const closed = nextClose(required(later.joined));
+  f.host.roster(required(later.host));
+  expect(await closed).toMatchObject({ code: CloseCode.RateLimited, message: REMOVED_READING });
+  expect(later.hostEnd.closeCode).toBe(CloseCode.RateLimited);
+  expect(f.host.removedRosterHeld(key)).toBe(true);
+  lines.send(ownCard(f.c)(offer));
+  await ended;
+  expect(f.host.removedRosterHeld(key)).toBe(false);
+  const again = await open(f, "roster", f.c);
+  expect(again.host).toBeDefined();
 });
 
 test("a removed browser cannot resume a join", async () => {

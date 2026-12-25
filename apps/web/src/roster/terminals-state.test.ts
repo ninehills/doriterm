@@ -42,6 +42,13 @@ describe("sameShape: what a terminal shows is not its shape; what places or list
     expect(sameShape(state([other]), state([{ ...other, foreground: shell }]))).toBe(false);
   });
 
+  test("a field from a newer core arriving or disappearing changes the shape even with a new title", () => {
+    const updated = { ...one, title: "vim", newField: false };
+    expect(sameShape(state([one]), state([updated]))).toBe(false);
+    expect(sameShape(state([updated]), state([one]))).toBe(false);
+    expect(sameShape(state([updated]), state([{ ...updated, title: "sh" }]))).toBe(true);
+  });
+
   test("a terminal added, removed or moved in the list changes the shape", () => {
     expect(sameShape(state([one, other]), state([one]))).toBe(false);
     expect(sameShape(state([one, other]), state([other, one]))).toBe(false);

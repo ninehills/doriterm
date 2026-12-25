@@ -1,11 +1,12 @@
 import type { HcConnection } from "@doriface/client";
 import type { FilesState } from "@doriface/protocol/panels";
-import { Button, DelayedSpinner, EmptyState, useT } from "@doriface/ui";
+import { Button, DelayedSpinner, EmptyState, useCommittedRef, useT } from "@doriface/ui";
 import { Unplug, WifiOff } from "lucide-react";
 import { type KeyboardEvent, type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RetryButton } from "../workspace/retry-button.tsx";
-import { useMachinesContext } from "../workspace/use-machines.ts";
-import type { Panels } from "../workspace/use-panels.ts";
+import { useCutOff } from "../roster/line-wait.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
+import type { Panels } from "../panels/use-panels.ts";
 import { FilesPathBar } from "./files-breadcrumbs.tsx";
 import { FilesMachineChip, FilesMachineRail } from "./files-machine-rail.tsx";
 import { filesMachines, machineUnavailable } from "./files-machines.ts";
@@ -18,7 +19,8 @@ import {
   updateFilterState,
   updateTreeState,
 } from "./files-state.ts";
-import { FilesTreeBody, useMachineHome } from "./files-tree-body.tsx";
+import { useMachineHome } from "./use-machine-home.ts";
+import { FilesTreeBody } from "./files-tree-body.tsx";
 
 const RAIL_MIN_WIDTH = 480;
 
@@ -61,94 +63,50 @@ export function FilesView({ connection, folder, on, saved, save, openPanel }: Fi
 
   const { entries, views, machinesListed, retry } = useMachinesContext();
 
-  const normalizedOn = on === null || on === "" ? null : on;
-
-  const propState: FilesState = useMemo(
-    () => ({
-      ...(saved?.places === undefined ? {} : { places: saved.places }),
-      ...(saved?.expanded === undefined ? {} : { expanded: saved.expanded }),
-      ...(saved?.selected === undefined ? {} : { selected: saved.selected }),
-      ...(saved?.filter === undefined ? {} : { filter: saved.filter }),
-      folder,
-      ...(normalizedOn === null ? {} : { on: normalizedOn }),
-    }),
-    [folder, normalizedOn, saved],
-  );
-
-  const [sync, setSync] = useState<{
-    readonly prop: FilesState;
-    readonly pending: FilesState | null;
-    readonly inFlight: readonly FilesState[];
-  }>(() => ({ prop: propState, pending: null, inFlight: [] }));
-
-  if (!sameFilesState(sync.prop, propState)) {
-    const hit = sync.inFlight.findIndex((each) => sameFilesState(each, propState));
-    if (hit === -1) {
-      setSync({ prop: propState, pending: null, inFlight: [] });
-    } else {
-      const rest = sync.inFlight.slice(hit + 1);
-      setSync({ prop: propState, pending: rest.length === 0 ? null : sync.pending, inFlight: rest });
-    }
-  }
-
-  const active = sync.pending ?? propState;
-  const activeRef = useRef(active);
-  activeRef.current = active;
-  const focusRoot = useRef<string | null>(null);
-
-  const commit = useCallback(
-    (next: FilesState) => {
-      activeRef.current = next;
-      setSync((before) => ({
-        ...before,
-        pending: next,
-        inFlight: [...before.inFlight, next],
-      }));
-      save(next);
-    },
-    [save],
-  );
+  const { active, activeRef, commit } = useFilesState({ folder, on, saved, save });
+  const [focusRoot, setFocusRoot] = useState<string | null>(null);
 
   const currentOn = active.on === undefined || active.on === "" ? null : active.on;
   const unavailable = machineUnavailable(currentOn, entries, views, machinesListed);
+  const cutOff = useCutOff() !== null;
   const machines = useMemo(
-    () => filesMachines(entries, connection.hello.core, currentOn),
+    () => filesMachines(entries, connection.hello.core, currentOn, cutOff),
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- recompute translated labels when locale changes
-    [entries, connection.hello.core, currentOn, t],
+    [entries, connection.hello.core, currentOn, cutOff, t],
   );
   const homes = useMachineHome(connection, currentOn, unavailable === null);
 
   const selectMachine = useCallback(
     (nextOn: string | null) => {
       if ((activeRef.current.on ?? null) === nextOn) return;
-      focusRoot.current = null;
+      setFocusRoot(null);
       commit(switchMachineState(activeRef.current, nextOn));
     },
-    [commit],
+    [activeRef, commit],
   );
 
   const navigateTo = useCallback(
     (nextFolder: string, selected?: readonly string[]) => {
       const next = navigateFolderState(activeRef.current, nextFolder, selected);
       if (sameFilesState(activeRef.current, next)) return;
-      focusRoot.current = `${placeKey(next.on)}\0${next.folder}`;
+      setFocusRoot(`${placeKey(next.on)}\0${next.folder}`);
       commit(next);
     },
-    [commit],
+    [activeRef, commit],
   );
 
   const onUpdateTree = useCallback(
     (patch: { readonly expanded?: readonly string[]; readonly selected?: readonly string[] }) => {
       commit(updateTreeState(activeRef.current, patch));
     },
-    [commit],
+    [activeRef, commit],
   );
 
   const onUpdateFilter = useCallback(
     (query: string) => {
       commit(updateFilterState(activeRef.current, query));
     },
-    [commit],
+    [activeRef, commit],
   );
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -218,7 +176,7 @@ export function FilesView({ connection, folder, on, saved, save, openPanel }: Fi
             connection={connection}
             state={active}
             homes={homes}
-            focusTree={focusRoot.current === rootKey}
+            focusTree={focusRoot === rootKey}
             onUpdateTree={onUpdateTree}
             onUpdateFilter={onUpdateFilter}
             onNavigateFolder={(relative) => navigateTo(underFolder(activeRef.current.folder, relative))}
@@ -228,4 +186,55 @@ export function FilesView({ connection, folder, on, saved, save, openPanel }: Fi
       </div>
     </div>
   );
+}
+
+/** Keep local edits visible until the host acknowledges them, without losing more recent edits. */
+function useFilesState({ folder, on, saved, save }: Pick<FilesViewProps, "folder" | "on" | "saved" | "save">) {
+  const normalizedOn = on === null || on === "" ? null : on;
+
+  const propState: FilesState = useMemo(
+    () => ({
+      ...(saved?.places === undefined ? {} : { places: saved.places }),
+      ...(saved?.expanded === undefined ? {} : { expanded: saved.expanded }),
+      ...(saved?.selected === undefined ? {} : { selected: saved.selected }),
+      ...(saved?.filter === undefined ? {} : { filter: saved.filter }),
+      folder,
+      ...(normalizedOn === null ? {} : { on: normalizedOn }),
+    }),
+    [folder, normalizedOn, saved],
+  );
+
+  const [sync, setSync] = useState<{
+    readonly prop: FilesState;
+    readonly pending: FilesState | null;
+    readonly inFlight: readonly FilesState[];
+  }>(() => ({ prop: propState, pending: null, inFlight: [] }));
+
+  if (!sameFilesState(sync.prop, propState)) {
+    const hit = sync.inFlight.findIndex((each) => sameFilesState(each, propState));
+    if (hit === -1) {
+      setSync({ prop: propState, pending: null, inFlight: [] });
+    } else {
+      const rest = sync.inFlight.slice(hit + 1);
+      setSync({ prop: propState, pending: rest.length === 0 ? null : sync.pending, inFlight: rest });
+    }
+  }
+
+  const active = sync.pending ?? propState;
+  const activeRef = useCommittedRef(active);
+
+  const commit = useCallback(
+    (next: FilesState) => {
+      activeRef.current = next;
+      setSync((before) => ({
+        ...before,
+        pending: next,
+        inFlight: [...before.inFlight, next],
+      }));
+      save(next);
+    },
+    [activeRef, save],
+  );
+
+  return { active, activeRef, commit };
 }

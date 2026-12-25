@@ -67,7 +67,7 @@ async function mountPhoneRoute(): Promise<Harness> {
 
   let latest: PhoneNavigation | null = null;
   function Screen(): null {
-    latest = usePhoneRoute(true, NO_IDS);
+    latest = usePhoneRoute(true, NO_IDS, "c");
     return null;
   }
 

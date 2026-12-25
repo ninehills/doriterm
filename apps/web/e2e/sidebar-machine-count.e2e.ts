@@ -103,8 +103,8 @@ test.describe("on a phone", () => {
     await expect(space.getByLabel(/^\d+ tabs$/)).toHaveText("1", { timeout: 20_000 });
     await expect(
       spaces
+        .getByRole("region", { name: "studio" })
         .locator("[data-machine-header]")
-        .first()
         .getByLabel(/^\d+ tabs$/),
     ).toHaveText("1");
     // The space's own screen lists that one tab, as its count said.

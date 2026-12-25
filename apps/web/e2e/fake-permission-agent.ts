@@ -10,10 +10,11 @@
 // multi: numbers toggle boxes, → moves to the review, `1` submits. codex: Codex's command approval (`app: codex`), where
 // `1`/`y`, `2`/`p` and `3`/Esc answer. keys: an omo agent blocked on `Continue? [Y/n]`, a prompt no card is drawn for.
 //
-// With `later` after the scenario it reports working and asks only once <log>.go appears, so a view can be open and
-// settled first: a file, not a key, because input into the terminal is activity that makes the core apply a viewer's size.
-import { appendFileSync, watch } from "node:fs";
-import { basename, dirname } from "node:path";
+// With `later` after the scenario it reports working and asks only once it is signalled (agent-signal.ts), so a view can
+// be open and settled first: a signal, not a key, because input into the terminal is activity that makes the core apply
+// a viewer's size.
+import { appendFileSync } from "node:fs";
+import { ASK_SIGNAL, recordAgentPid } from "./agent-signal.ts";
 import { CLAUDE_PROMPT_SCREEN, CODEX_PROMPT_SCREEN } from "../../../packages/protocol/src/testing/approval-screens.ts";
 import {
   CLAUDE_MULTI_SCREEN,
@@ -209,14 +210,12 @@ if (start === undefined) throw new Error(`no scenario ${scenario}`);
 let step: Step | null = null;
 if (when === "later") {
   const app = scenario === "codex" ? "codex" : scenario === "keys" ? "omo" : "claude-code";
+  process.once(ASK_SIGNAL, () => {
+    step ??= start();
+  });
+  recordAgentPid(log);
   report(`state=working:app=${app}`);
   process.stdout.write("working…\r\n");
-  const go = `${basename(log)}.go`;
-  const watcher = watch(dirname(log), (_event, file) => {
-    if (file !== go || step !== null) return;
-    watcher.close();
-    step = start();
-  });
 } else step = start();
 
 process.stdin.setRawMode(true);

@@ -1,16 +1,20 @@
+import { t, useCommittedRef } from "@doriface/ui";
 import type { Terminal } from "@doriface/protocol";
-import { t } from "@doriface/ui";
 import { type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type Axis,
   type DocEdit,
+  DocWriteError,
   freshId,
   renameTab as renameDocTab,
   closeSet,
   pinEdit,
   placePinned,
+  type SentWrite,
+  UnansweredWriteError,
 } from "@doriface/protocol/layout";
-import { loadView, rememberSeen, saveView, tabKey, type Seen, type View } from "../layout/view.ts";
+import { dropPerHostViews, loadView, rememberSeen, saveView, tabKey, type Seen, type View } from "../layout/view.ts";
+import { seenOn, storedSeen, storedView, viewOn } from "../layout/view-keys.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
 import { type PaneAt, splitWrite, stillInView, transientSplitWrite, viewInstead, written } from "./pane-writes.ts";
 import {
@@ -30,17 +34,17 @@ import {
   newMounts,
   selectionOf,
 } from "./layout-model.ts";
-import { tabAddress, tabKey as terminalKey } from "./tab-keys.ts";
+import { storedTerminalKey, tabAddress, tabKey as terminalKey, terminalKeyOn } from "../layout/tab-keys.ts";
 import { usePaneMoves, type PaneMoves } from "./use-pane-moves.ts";
 import { splitLanding } from "./split-landing.ts";
 import type { TabMove } from "./tab-order.ts";
 import type { Leaving } from "./use-drop-pane.ts";
 import { useTabClose } from "./use-tab-close.ts";
 import { useTabOpening } from "./use-tab-opening.ts";
-import { type Panels, usePanels } from "./use-panels.ts";
+import { type Panels, usePanels } from "../panels/use-panels.ts";
 import { useTabMoves } from "./use-tab-moves.ts";
 import { type TerminalDrops, useTerminalDrops } from "./use-terminal-drops.ts";
-import { layoutsRestored, type MachineLayout } from "./use-layout-docs.ts";
+import { layoutsRestored, type MachineLayout, unreadReason } from "./use-layout-docs.ts";
 
 export interface Layout extends PaneMoves, TerminalDrops {
   /** Every tab of every machine's document, and this screen's own. */
@@ -57,10 +61,11 @@ export interface Layout extends PaneMoves, TerminalDrops {
   /**
    * Focuses the pane that shows the terminal, or appends a new tab to the selected space,
    * when the terminal is on that space's machine; else, or with `newSpace`, as the first tab of a new space. With `space`
-   * (a `spaceKey` of the terminal's machine) the new tab goes into that space, also one with no tab to select.
+   * (a `spaceKey` of the terminal's machine) the new tab goes into that space, also one with no tab to select. With
+   * `select` false the tab in view stays.
    */
   /** Settles once its tab's write has been saved or refused (at once when nothing is written). */
-  readonly openTerminal: (address: string, newSpace?: boolean, space?: string) => Promise<unknown>;
+  readonly openTerminal: (address: string, newSpace?: boolean, space?: string, select?: boolean) => Promise<unknown>;
   /**
    * Focuses the pane that shows the terminal, or opens it in a new tab in the space adoption would put it in (`placeOf`:
    * its labels, else its folder, else Home), so an agent picked from a list before its adoption lands where it belongs.
@@ -112,6 +117,8 @@ export interface Layout extends PaneMoves, TerminalDrops {
    * documents hold, so a tab showing up now is an arrival, not the restored screen.
    */
   readonly restored: boolean;
+  /** Why the saved tabs are not on screen: a read that failed and has not landed since, else null (#2443). */
+  readonly unread: string | null;
 }
 
 export interface PaneTarget {
@@ -145,6 +152,24 @@ export function withoutClaim(place: () => void): void {
   }
 }
 
+/** An edit caught by a lost link. `sent`: its write the core may have taken all the same, so the replay looks for it. */
+interface Pending {
+  readonly machine: string | null;
+  readonly change: DocEdit;
+  interrupted: boolean;
+  tries: number;
+  sent?: SentWrite;
+}
+
+/**
+ * Notes the write a refused edit may have left behind, and returns whether the edit may be made again: one that another
+ * device's write hides could be made twice, so the person is told instead.
+ */
+function noteRefusal(pending: Pending, cause: unknown): boolean {
+  if (cause instanceof UnansweredWriteError) pending.sent = cause.sent;
+  return !(cause instanceof DocWriteError && cause.kind === "unconfirmed");
+}
+
 /** How many times an edit the link went down under is made again after the reconnect before it is said to have failed. */
 const REPLAY_TRIES = 5;
 
@@ -162,31 +187,60 @@ export function useLayout(
   machinesListed = true,
 ): Layout {
   const [view, setView] = useState<View>(() => loadView(core));
+  const ids = useMemo(() => layoutIds(layouts), [layouts]);
+  const idsNow = useCommittedRef(ids);
   const [fresh, setFresh] = useState<string | null>(null);
   const [claimed, setClaimed] = useState<string | null>(null);
   // A finish this screen has shown is noted with what it asked from (its turn, or when it finished), so the agent stops
   // asking here and the next finish asks again; one already noted is not written, so looking at an agent stops there.
-  const remember = useCallback((marks: Seen): void => setView((prev) => rememberSeen(prev, marks)), []);
+  // Marks are kept by machine id (#2537): `idsNow` names the machines as this page addresses them when a mark is made.
+  const remember = useCallback(
+    (marks: Seen): void => setView((prev) => rememberSeen(prev, storedSeen(marks, core, idsNow.current))),
+    [core, idsNow],
+  );
   // Read through a ref: the toast it raises re-renders the workspace, which must not count as another write.
-  const tellUnsaved = useRef(unsaved);
-  tellUnsaved.current = unsaved;
+  const tellUnsaved = useCommittedRef(unsaved);
   const refused = useRef(false);
+  const dropped = useRef(false);
+  // The route can move mid-session (a drop that reconnects through another host): the view in memory is keyed for the
+  // core it was loaded through, so it is re-keyed for the new one before anything is saved under it (#2538 review).
+  // Re-keyed during render, not in an effect: no render (and no effect of it) ever sees the old route's keys.
+  const [keyedFor, setKeyedFor] = useState(core);
+  if (keyedFor !== core) {
+    setKeyedFor(core);
+    setView((prev) => viewOn(storedView(prev, keyedFor), core));
+  }
   useEffect(() => {
+    if (keyedFor !== core) return;
     const reason = saveView(core, view);
     if (reason === null) {
+      // The per-host views read at load are dropped once the one view has been saved (#2537).
+      if (!dropped.current) dropPerHostViews();
+      dropped.current = true;
       refused.current = false;
     } else if (!refused.current) {
       refused.current = true;
       tellUnsaved.current(reason);
     }
-  }, [core, view]);
+  }, [core, view, keyedFor, tellUnsaved]);
   // Terminals opened while their machine's layout took no edits; this screen shows them as tabs of its own. Each is kept
   // by what its terminal is remembered by (tab-keys.ts), as a document tab is, so a machine rename moves it to the new
   // address instead of leaving it on one that no longer exists (#459). `setLoose` takes and gives addresses.
   const [looseKeys, setLooseKeys] = useState<readonly string[]>([]);
-  const ids = useMemo(() => layoutIds(layouts), [layouts]);
-  const idsNow = useRef(ids);
-  idsNow.current = ids;
+  // Loose tabs are kept by terminal key, `local:` only on the route through their core: re-keyed with the view (#2538 review).
+  const [looseFor, setLooseFor] = useState(core);
+  if (looseFor !== core) {
+    setLooseFor(core);
+    setLooseKeys((keys) => keys.map((key) => terminalKeyOn(storedTerminalKey(key, looseFor), core)));
+  }
+  const seen = useMemo(() => seenOn(view.seen, core, ids), [view.seen, core, ids]);
+  // A mark made before its machine was named kept its address; once the list names it, it is kept by id (#2538 review).
+  useEffect(() => {
+    setView((prev) => {
+      const kept = storedSeen(prev.seen, core, ids);
+      return JSON.stringify(kept) === JSON.stringify(prev.seen) ? prev : { ...prev, seen: kept };
+    });
+  }, [core, ids]);
   const loose = useMemo(
     () =>
       looseKeys.flatMap((key) => {
@@ -195,27 +249,31 @@ export function useLayout(
       }),
     [looseKeys, ids],
   );
-  const setLoose = useCallback((change: SetStateAction<readonly string[]>): void => {
-    setLooseKeys((keys) => {
-      const now = idsNow.current;
-      const held = keys.map((key) => ({ key, address: tabAddress(key, now) }));
-      const before = held.flatMap(({ address }) => (address === undefined ? [] : [address]));
-      const after = typeof change === "function" ? change(before) : change;
-      // A key whose machine machine.list does not name now stays until it does.
-      const kept = held.filter(({ address }) => address === undefined || after.includes(address)).map(({ key }) => key);
-      const added = after.filter((address) => !before.includes(address)).map((address) => terminalKey(address, now));
-      return [...kept, ...added];
-    });
-  }, []);
-  const mounts = useRef(newMounts());
+  const setLoose = useCallback(
+    (change: SetStateAction<readonly string[]>): void => {
+      setLooseKeys((keys) => {
+        const now = idsNow.current;
+        const held = keys.map((key) => ({ key, address: tabAddress(key, now) }));
+        const before = held.flatMap(({ address }) => (address === undefined ? [] : [address]));
+        const after = typeof change === "function" ? change(before) : change;
+        const next = new Set(after);
+        const previous = new Set(before);
+        // A key whose machine machine.list does not name now stays until it does.
+        const kept = held.filter(({ address }) => address === undefined || next.has(address)).map(({ key }) => key);
+        const added = after.filter((address) => !previous.has(address)).map((address) => terminalKey(address, now));
+        return [...kept, ...added];
+      });
+    },
+    [idsNow],
+  );
+  const [mounts] = useState(newMounts);
   const tabs = useMemo(
-    () => keepMounts(buildTabs(layouts, terminals, loose), mounts.current, ids),
-    [layouts, terminals, loose, ids],
+    () => keepMounts(buildTabs(layouts, terminals, loose), mounts, ids),
+    [layouts, terminals, loose, ids, mounts],
   );
   const { active, focused, zoomed } = pick(tabs, view, fresh);
   // Read when a start answers, which can be after the person picked another tab: the tab in view now, not then.
-  const activeNow = useRef(active);
-  activeNow.current = active;
+  const activeNow = useCommittedRef(active);
   // A loose tab can inherit the mount of a refused write. Keep selecting it by that mount: the saved tab will inherit
   // the same mount, not the loose key. Only the saved tab has a new key worth remembering across reloads.
   const takenOver =
@@ -233,19 +291,24 @@ export function useLayout(
     setView((prev) => ({ ...prev, spaces: { ...prev.spaces, [active.spaceKey]: active.key } }));
   }, [active, remembered]);
   const focusedIn = view.focused;
-  // An edit the link went down under is made again on the document as the reconnect reads it: a DocEdit is a change to
-  // whatever the document holds then, so nothing the person did is lost and nothing asks them to redo it. Such an edit
-  // may be refused, or never settle at all (its write and the re-read after it went with the link), so an edit still in
-  // flight when the link went down is made again too. Only an edit refused on a live link, or refused again after the
-  // reconnect, is said to have failed.
-  type Pending = { readonly machine: string | null; readonly change: DocEdit; interrupted: boolean; tries: number };
+  // An edit refused because the link went down is made again on the document as the reconnect reads it: a DocEdit is a
+  // change to whatever the document holds then, so nothing the person did is lost and nothing asks them to redo it. An
+  // edit not refused is still under way, even with the link back: a session carried on over a new socket (contract
+  // v1.11) keeps its calls, and making that edit again would swap two panes back or move a divider twice. Only an edit
+  // refused on a live link, or refused again after the reconnect, is said to have failed.
   const afterReconnect = useRef<Pending[]>([]);
+  // Counts the edits refused, so one refused only after the link is back is made again without waiting for a read.
+  const [, setRefusals] = useState(0);
   const inFlight = useRef(new Set<Pending>());
-  const linkUpNow = useRef(linkUp);
-  linkUpNow.current = linkUp;
+  const linkUpNow = useCommittedRef(linkUp);
+  const byMachine = useMemo(() => {
+    const index = new Map<string | null, MachineLayout>();
+    for (const layout of layouts) if (!index.has(layout.machine)) index.set(layout.machine, layout);
+    return index;
+  }, [layouts]);
   const layoutOf = useCallback(
     (machine: string | null) => {
-      const layout = layouts.find((each) => each.machine === machine);
+      const layout = byMachine.get(machine);
       if (layout === undefined) return undefined;
       const edit = (change: DocEdit): Promise<boolean> => {
         const pending: Pending = { machine, change, interrupted: !linkUpNow.current, tries: 0 };
@@ -253,70 +316,74 @@ export function useLayout(
         return layout
           .edit(change)
           .catch((cause: unknown) => {
-            if (pending.interrupted || !linkUpNow.current) afterReconnect.current.push(pending);
-            else failed(cause instanceof Error ? cause.message : String(cause));
+            if (noteRefusal(pending, cause) && (pending.interrupted || !linkUpNow.current)) {
+              afterReconnect.current.push(pending);
+              setRefusals((count) => count + 1);
+            } else failed(cause instanceof Error ? cause.message : String(cause));
             return false;
           })
           .finally(() => inFlight.current.delete(pending));
       };
       return { ...layout, edit };
     },
-    [failed, layouts],
+    [byMachine, failed, linkUpNow],
   );
+  // After every render, not only when a layout changed: an edit refused here goes back on the list after the read it
+  // waited for may already have been drawn.
   useEffect(() => {
     if (!linkUp) {
       for (const pending of inFlight.current) pending.interrupted = true;
       return;
     }
-    // Back up: an edit still waiting on a write the link took with it will not settle; it is made again now.
-    for (const pending of inFlight.current) {
-      if (!pending.interrupted) continue;
-      inFlight.current.delete(pending);
-      afterReconnect.current.push(pending);
-    }
     for (const pending of afterReconnect.current.splice(0)) {
       const { machine, change } = pending;
-      const layout = layouts.find((each) => each.machine === machine);
+      const layout = byMachine.get(machine);
       // The reconnect reads the document again first: the edit waits until it is loaded and takes edits.
       if (layout === undefined || !layout.loaded || layout.readOnly !== null) afterReconnect.current.push(pending);
       else {
         pending.tries += 1;
-        // The session can be back a moment before its documents are read anew: an edit refused then is tried again on
-        // the next read, a few times, before it is said to have failed.
-        void layout.edit(change).catch((cause: unknown) => {
-          if (pending.tries < REPLAY_TRIES) afterReconnect.current.push(pending);
-          else failed(cause instanceof Error ? cause.message : String(cause));
+        // The session can be back a moment before its documents are read anew: an edit refused then is tried again a few
+        // times, each once the document has been read again (LayoutDoc), before it is said to have failed.
+        void layout.edit(change, "at once", pending.sent).catch((cause: unknown) => {
+          if (noteRefusal(pending, cause) && pending.tries < REPLAY_TRIES) {
+            afterReconnect.current.push(pending);
+            setRefusals((count) => count + 1);
+          } else failed(cause instanceof Error ? cause.message : String(cause));
         });
       }
     }
-  }, [failed, layouts, linkUp]);
+  });
 
   // Panes focused per tab, oldest first, as herdr-app's `before`: moving focus prefers the pane left last.
   const history = useRef(new Map<string, string[]>());
-  const picked = useRef({ tabs, focused: view.focused });
-  picked.current = { tabs, focused: view.focused };
-  const show = useCallback((key: string, pane: string | null, select = true): void => {
-    // Picking a tab claims the pane it focuses, so that terminal takes the keyboard from the tab left behind (#1704).
-    const landing = pane ?? landingPane(picked.current.tabs, picked.current.focused, key);
-    const tab = select ? picked.current.tabs.find((each) => each.key === key) : undefined;
-    const selected = tab === undefined ? key : selectionOf(tab);
-    if (landing !== null && !placingQuietly) setClaimed(landing);
-    if (pane !== null) {
-      const visited = (history.current.get(key) ?? []).filter((id) => id !== pane);
-      history.current.set(key, [...visited, pane].slice(-HISTORY));
-    }
-    setView((prev) => {
-      // Focus leaving a zoomed pane shows every pane again, as herdr-app and Ghostty unzoom on a focus move or a split,
-      // so focus never sits on a pane the zoom hides and a close never acts on one out of view.
-      const { [key]: inTab, ...others } = prev.zoomed;
-      return {
-        ...prev,
-        active: select ? selected : prev.active,
-        focused: pane === null ? prev.focused : { ...prev.focused, [key]: pane },
-        zoomed: pane === null || inTab === undefined || inTab === pane ? prev.zoomed : others,
-      };
-    });
-  }, []);
+  const picked = useCommittedRef({ tabs, focused: view.focused });
+  const show = useCallback(
+    (key: string, pane: string | null, select = true): void => {
+      // Picking a tab claims the pane it focuses, so that terminal takes the keyboard from the tab left behind (#1704).
+      // A pane placed in a tab that is not shown (`select` false: a late split, #1539) claims nothing, so the tab in
+      // view keeps the keyboard (#3970).
+      const landing = pane ?? landingPane(picked.current.tabs, picked.current.focused, key);
+      const tab = select ? picked.current.tabs.find((each) => each.key === key) : undefined;
+      const selected = tab === undefined ? key : selectionOf(tab);
+      if (select && landing !== null && !placingQuietly) setClaimed(landing);
+      if (pane !== null) {
+        const visited = (history.current.get(key) ?? []).filter((id) => id !== pane);
+        history.current.set(key, [...visited, pane].slice(-HISTORY));
+      }
+      setView((prev) => {
+        // Focus leaving a zoomed pane shows every pane again, as herdr-app and Ghostty unzoom on a focus move or a split,
+        // so focus never sits on a pane the zoom hides and a close never acts on one out of view.
+        const { [key]: inTab, ...others } = prev.zoomed;
+        return {
+          ...prev,
+          active: select ? selected : prev.active,
+          focused: pane === null ? prev.focused : { ...prev.focused, [key]: pane },
+          zoomed: pane === null || inTab === undefined || inTab === pane ? prev.zoomed : others,
+        };
+      });
+    },
+    [picked],
+  );
 
   /**
    * The pane asked for (`asked`) is shown at `there` in the document of the machine `machineId` instead: its terminal
@@ -339,11 +406,11 @@ export function useLayout(
 
   /** A tab of this screen's own for a terminal its machine's layout could not take. */
   const keepHere = useCallback(
-    (address: string): void => {
+    (address: string, select = true): void => {
       setLoose((prev) => (prev.includes(address) ? prev : [...prev, address]));
-      show(looseKey(address, idsNow.current), TRANSIENT);
+      show(looseKey(address, idsNow.current), TRANSIENT, select);
     },
-    [setLoose, show],
+    [idsNow, setLoose, show],
   );
 
   const { addTab, openTerminal, placeTerminal } = useTabOpening({
@@ -357,6 +424,15 @@ export function useLayout(
     setLoose,
   });
   const panels = usePanels({ active, tabs, layoutOf, show, focused });
+  // A split whose pane closed while its terminal started opens it in a new tab, in view only while the person is still on
+  // the tab it was asked from (`asked`, null once that tab closed too): a tab picked meanwhile stays in view (#1763).
+  const tabInstead = useCallback(
+    (address: string, asked: LayoutTab | null): void => {
+      void addTab(address, false, undefined, undefined, asked !== null && stillInView(asked, activeNow.current));
+      told(t("The pane you split had closed, so the new terminal opened in a new tab."));
+    },
+    [activeNow, addTab, told],
+  );
   const selectSpace = useCallback(
     (key: string): void => {
       const inSpace = tabs.filter((tab) => tab.spaceKey === key);
@@ -371,6 +447,7 @@ export function useLayout(
       const tab = target === undefined ? active : (tabs.find((each) => each.key === target.tab) ?? null);
       // A named pane may not be on screen yet (a split still being written); the document edit finds it.
       const from = target === undefined ? focused : { id: target.pane };
+      if (tab === null && target !== undefined) return tabInstead(address, null);
       if (tab === null || from === null) return void addTab(address);
       trackFeatureUsed("terminal_split");
       const layout = layoutOf(tab.machine);
@@ -390,9 +467,9 @@ export function useLayout(
         const source = localOf(tab.panes[0]?.address ?? "");
         const asked = tabKey(layout.machineId, copy.id);
         void layout
-          .edit((doc) => {
+          .edit((doc, trial) => {
             const write = transientSplitWrite(doc, source, localOf(address), copy, { axis, block, container }, space);
-            adopted = write.instead;
+            if (trial !== true) adopted = write.instead;
             return write.doc;
           })
           .then((placed) => {
@@ -408,10 +485,9 @@ export function useLayout(
       // Whether the edit last found the pane gone; a write that failed instead was already reported by `edit`.
       let gone = false;
       void layout
-        .edit((doc) => {
+        .edit((doc, trial) => {
           const write = splitWrite(doc, tab.id, from.id, localOf(address), { axis, block, container }, away);
-          gone = write.gone;
-          adopted = write.instead;
+          if (trial !== true) ({ gone, instead: adopted } = write);
           return write.doc;
         })
         .then((placed) => {
@@ -421,10 +497,7 @@ export function useLayout(
             return placed;
           }
           const landing = splitLanding(placed, gone);
-          if (landing === "own-tab") {
-            addTab(address);
-            told(t("The pane you split had closed, so the new terminal opened in a new tab."));
-          }
+          if (landing === "own-tab") tabInstead(address, tab);
           if (landing === "here") keepHere(address);
           return placed;
         });
@@ -433,7 +506,7 @@ export function useLayout(
       // its pane in this tab, but their pick stays in view (#1539).
       return show(tab.key, pane, stillInView(tab, activeNow.current));
     },
-    [active, addTab, focused, goInstead, keepHere, layoutOf, show, tabs, told],
+    [active, activeNow, addTab, focused, goInstead, keepHere, layoutOf, show, tabInstead, tabs],
   );
 
   // As herdr-app's remove_pane: focus goes back to the pane focused before the closed one that is still there. A write
@@ -480,17 +553,17 @@ export function useLayout(
   const renameTab = useCallback(
     async (key: string, name: string): Promise<void> => {
       const tab = tabs.find((each) => each.key === key);
-      const layout = tab === undefined ? undefined : layouts.find((each) => each.machine === tab.machine);
+      const layout = tab === undefined ? undefined : byMachine.get(tab.machine);
       if (tab === undefined || tab.transient || layout === undefined) throw new Error(t("This tab is not saved yet."));
       if (layout.readOnly !== null) throw new Error(layout.readOnly);
       await layout.edit((doc) => (doc === null ? null : renameDocTab(doc, tab.id, name)));
     },
-    [layouts, tabs],
+    [byMachine, tabs],
   );
   const pinTab = useCallback(
     async (key: string, pinned: boolean): Promise<void> => {
       const tab = tabs.find((each) => each.key === key);
-      const layout = tab === undefined ? undefined : layouts.find((each) => each.machine === tab.machine);
+      const layout = tab === undefined ? undefined : byMachine.get(tab.machine);
       if (tab === undefined || tab.transient || layout === undefined) throw new Error(t("This tab is not saved yet."));
       if (layout.readOnly !== null) throw new Error(layout.readOnly);
       if (layout.editPins === undefined) throw new Error(t("The pins of this machine cannot take changes now."));
@@ -501,18 +574,18 @@ export function useLayout(
         layout.edit((doc) => (doc === null ? null : placePinned(doc, tab.id, pins))),
       ]);
     },
-    [layouts, tabs],
+    [byMachine, tabs],
   );
   const closeSetOf = useCallback(
     (key: string, which: "right" | "others"): readonly string[] => {
       const tab = tabs.find((each) => each.key === key);
-      const doc = tab === undefined ? null : (layouts.find((each) => each.machine === tab.machine)?.doc ?? null);
+      const doc = tab === undefined ? null : (byMachine.get(tab.machine)?.doc ?? null);
       if (tab === undefined || doc === null) return [];
       const pins = new Set(tabs.filter((each) => each.machine === tab.machine && each.pinned).map((each) => each.id));
       const closing = new Set(closeSet(doc, tab.id, which, pins));
       return tabs.filter((each) => each.spaceKey === tab.spaceKey && closing.has(each.id)).map((each) => each.key);
     },
-    [layouts, tabs],
+    [byMachine, tabs],
   );
 
   return {
@@ -533,7 +606,7 @@ export function useLayout(
     closeTab,
     fresh,
     claimed,
-    seen: view.seen,
+    seen,
     remember,
     ...moves,
     ...drops,
@@ -543,5 +616,6 @@ export function useLayout(
     closeSetOf,
     lastMove,
     restored: layoutsRestored(machinesListed, layouts),
+    unread: unreadReason(layouts),
   };
 }

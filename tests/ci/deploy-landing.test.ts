@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 type Step = { name?: string; run?: string; uses?: string };
-type Job = { needs?: string; if?: string; steps: Step[] };
+type Job = { needs?: string | string[]; if?: string; env?: Record<string, string>; steps: Step[] };
 type Workflow = {
   on: { push: { branches: string[]; paths: string[] }; pull_request: { paths?: string[] } };
   jobs: Record<string, Job>;
@@ -30,12 +30,25 @@ test("a push deploys and probes staging only; production needs a manual run on d
   if (staging === undefined || production === undefined) throw new Error("deploy-landing.yml lacks a job");
   expect(runs(staging)).toEqual(
     expect.arrayContaining([
-      'bunx "$WRANGLER" deploy --env staging',
+      "bun .github/scripts/deploy-wrangler.ts deploy",
       "bun .github/scripts/probe-landing.ts https://staging.dori.ninehills.tech",
     ]),
   );
-  expect(runs(staging)).not.toContain('bunx "$WRANGLER" deploy --env ""');
-  expect(production.needs).toBe("staging");
+  expect([staging.env?.["DEPLOY_ENV"], production.env?.["DEPLOY_ENV"]]).toEqual(["staging", ""]);
+  expect(staging.env?.["DEPLOY_HOSTS"]).toBe("staging.dori.ninehills.tech");
+  // The build ran once, on Blacksmith, with no token; both deploys take its tar by sha256 (#3832).
+  expect([workflow.jobs["build"]?.needs, staging.needs, production.needs]).toEqual([
+    undefined,
+    "build",
+    ["build", "staging"],
+  ]);
+  for (const job of [staging, production]) {
+    expect(runs(job).some((run) => run.includes("bun install") || run.includes("bun run"))).toBe(false);
+    expect(runs(job)).toContain(
+      'echo "$HANDED  $RUNNER_TEMP/handed/landing-dist.tar" | sha256sum --check --strict\ntar -xf "$RUNNER_TEMP/handed/landing-dist.tar" -C apps/landing\n',
+    );
+  }
+  expect(JSON.stringify(workflow.jobs["build"])).not.toContain("secrets.");
   expect(production.if).toContain("github.ref == 'refs/heads/dev'");
   expect(production.if).toContain("github.event_name == 'workflow_dispatch'");
   expect(production.if).toContain("inputs.production");
@@ -45,7 +58,7 @@ test("a push deploys and probes staging only; production needs a manual run on d
 test("production deploys only after dori.ninehills.tech answers, then probes it", () => {
   const steps = runs(workflow.jobs["production"] ?? { steps: [] });
   const guard = steps.findIndex((run) => run.includes("https://dori.ninehills.tech"));
-  const deploy = steps.indexOf('bunx "$WRANGLER" deploy --env ""');
+  const deploy = steps.indexOf("bun .github/scripts/deploy-wrangler.ts deploy");
   expect(guard).toBeGreaterThanOrEqual(0);
   expect(deploy).toBeGreaterThan(guard);
   const probe = steps.indexOf("bun .github/scripts/probe-landing.ts https://dori.ninehills.tech");
@@ -68,6 +81,7 @@ test("/healthz and the pages run the Worker before the assets on staging, and ev
     "/healthz",
     "/",
     "/docs/*",
+    "/skill/*",
     "/privacy/*",
     "/telemetry/*",
   ]);

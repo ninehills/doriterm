@@ -16,11 +16,11 @@ const overlap = (a: Box, b: Box) =>
   Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) *
   Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 
-const labelBox = (label: MapLabel, h: number): Box => ({
+const labelBox = (label: MapLabel): Box => ({
   x: label.anchor === "start" ? label.x : label.anchor === "end" ? label.x - label.width : label.x - label.width / 2,
   y: label.y,
   w: label.width,
-  h,
+  h: label.height,
 });
 
 /**
@@ -41,9 +41,10 @@ export function placeLabel(
     y: node.y - m.labelH / 2,
     anchor,
     width,
+    height: m.labelH,
   });
-  const below: MapLabel = { x: node.x, y: node.y + node.r + 5, anchor: "middle", width };
-  const above: MapLabel = { x: node.x, y: node.y - node.r - 5 - m.labelH, anchor: "middle", width };
+  const below: MapLabel = { x: node.x, y: node.y + node.r + 5, anchor: "middle", width, height: m.labelH };
+  const above: MapLabel = { x: node.x, y: node.y - node.r - 5 - m.labelH, anchor: "middle", width, height: m.labelH };
   const vertical = Math.abs(Math.sin(node.angle)) > 0.92;
   const slots = vertical
     ? [Math.sin(node.angle) > 0 ? below : above, side(outward), side(inward)]
@@ -51,7 +52,7 @@ export function placeLabel(
   let best = slots[0] ?? below;
   let bestCost = Infinity;
   for (const slot of slots) {
-    const box = labelBox(slot, m.labelH);
+    const box = labelBox(slot);
     const outside = box.w * box.h - overlap(box, bounds) > 0 ? box.w * box.h - overlap(box, bounds) + 1 : 0;
     const cost = taken.reduce((sum, other) => sum + overlap(box, other), outside);
     if (cost < bestCost) {
@@ -60,6 +61,6 @@ export function placeLabel(
     }
     if (cost === 0) break;
   }
-  taken.push(labelBox(best, m.labelH));
+  taken.push(labelBox(best));
   return best;
 }

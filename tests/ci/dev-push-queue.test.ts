@@ -32,6 +32,7 @@ const policy = (concurrency: Concurrency, event: Event): { cancels: Value; queue
 
 test("the workflows a dev push starts are the ones this policy covers", () => {
   expect(onDevPush.map(({ file }) => file).toSorted()).toEqual([
+    "bench-cache.yml",
     "ci.yml",
     "deploy-get.yml",
     "deploy-landing.yml",
@@ -40,23 +41,12 @@ test("the workflows a dev push starts are the ones this policy covers", () => {
   ]);
 });
 
-/** CI's run on a dev push, as it starts: what starts deploy-web.yml's production path (#3103, #3296). */
-const ciOnDev: Event = {
-  github: {
-    event_name: "workflow_run",
-    ref: "refs/heads/dev",
-    run_id: 104,
-    event: { action: "in_progress", workflow_run: { conclusion: null, event: "push" } },
-  },
-};
-
 // A deploy must not be lost: each waiting dev deploy is kept, in order (#2361, #1783, #868).
 test("every dev deploy waits its turn: none is cancelled, running or waiting", () => {
   const deploys = [
     ["deploy-get.yml", push],
     ["deploy-landing.yml", push],
     ["deploy-web.yml", push],
-    ["deploy-web.yml", ciOnDev],
   ] as const;
   for (const [file, event] of deploys) {
     const concurrency = workflows.find((entry) => entry.file === file)?.workflow.concurrency;
@@ -67,8 +57,10 @@ test("every dev deploy waits its turn: none is cancelled, running or waiting", (
 
 // CI on dev never cancels a running job. Each dev push's run has a group of its own commit, so its Check starts at once
 // and production follows it within minutes (#3296): one group for the whole run kept one run going and one waiting, and
-// a newer push replaced the waiting run before any of its jobs ran. from-zero.yml keeps one run going and one waiting.
-test("each dev push's CI run starts at once in a group of its own commit; from-zero keeps one running and one waiting", () => {
+// a newer push replaced the waiting run before any of its jobs ran. A dev push's from-zero.yml run cancels the run of the
+// head it supersedes rather than waiting about 50 minutes behind it, except the run of a release pull request's merge,
+// the commit a release tag goes on: that one has a group of its own, so it always finishes (#4090).
+test("each dev push's CI run starts at once in a group of its own commit; from-zero cancels a superseded run but a release merge's", () => {
   const ci = onDevPush.find((entry) => entry.file === "ci.yml")?.workflow.concurrency;
   const fromZero = onDevPush.find((entry) => entry.file === "from-zero.yml")?.workflow.concurrency;
   if (ci === undefined || fromZero === undefined) throw new Error("ci.yml or from-zero.yml has no concurrency group");
@@ -81,11 +73,29 @@ test("each dev push's CI run starts at once in a group of its own commit; from-z
   expect(filled({ github: { ...pullRequest.github, workflow: "CI" } })).toBe("CI-refs/pull/7/merge");
   expect(filled({ github: { event_name: "schedule", ref: "refs/heads/dev", workflow: "CI" } })).toBe("CI-nightly");
   expect(policy(ci, push)).toEqual({ cancels: false, queue: "single" });
-  expect(policy(fromZero, push)).toEqual({ cancels: false, queue: "single" });
+  expect(policy(fromZero, push)).toEqual({ cancels: true, queue: "single" });
+  const fromZeroGroup = (event: Event): string =>
+    fromZero.group.replace(/\$\{\{([\s\S]*?)\}\}/g, (expression) => String(evaluate(expression, { contexts: event })));
+  const devPush = (sha: string, message: string): Event => ({
+    github: { ...push.github, workflow: "From zero", sha, event: { head_commit: { message } } },
+  });
+  expect(fromZeroGroup(devPush("aaa", "Merge pull request #4087 from sisyphuslabs/fix/2932-close-window"))).toBe(
+    "From zero-refs/heads/dev",
+  );
+  expect(fromZeroGroup(devPush("bbb", "Merge pull request #4088 from sisyphuslabs/release/v0.1.90"))).toBe(
+    "From zero-refs/heads/dev-bbb",
+  );
+  expect(
+    fromZeroGroup({ github: { event_name: "schedule", ref: "refs/heads/dev", workflow: "From zero", sha: "ccc" } }),
+  ).toBe("From zero-refs/heads/dev");
+  expect(policy(fromZero, { github: { event_name: "schedule", ref: "refs/heads/dev" } }).cancels).toBe(false);
 });
 
 type CiJob = { concurrency?: Concurrency; strategy?: { matrix?: Record<string, unknown> } };
-const ciJobs = (Bun.YAML.parse(readFileSync(join(DIR, "ci.yml"), "utf8")) as { jobs: Record<string, CiJob> }).jobs;
+const jobsOf = (file: string): Record<string, CiJob> =>
+  (Bun.YAML.parse(readFileSync(join(DIR, file), "utf8")) as { jobs: Record<string, CiJob> }).jobs;
+// ci.yml calls the Windows job's own workflow, which holds the group (#1886).
+const ciJobs = { ...jobsOf("ci.yml"), ...jobsOf("windows-private-state.yml") };
 /** The values of a matrix job's one dimension (shard, or arch from include), or [{}] for a plain job. */
 const cells = (job: CiJob): Record<string, Value>[] => {
   const matrix = job.strategy?.matrix;
@@ -97,23 +107,17 @@ const cells = (job: CiJob): Record<string, Value>[] => {
 const jobGroup = (job: CiJob, event: Event, matrix: Record<string, Value>): Value =>
   evaluate(job.concurrency?.group ?? "", { contexts: { ...event, matrix } });
 
-// The expensive jobs keep "newest wins" across dev pushes: one runs, the newest waits, a newer push replaces the waiting
-// one before a runner takes it, so the newest commit always gets a complete run. A matrix job's group carries its cell,
-// or the shards of one run would replace each other.
-test("a dev push's expensive jobs share one group per job and per matrix cell across pushes, never cancelling a running job", () => {
+// The hosted platform jobs keep "newest wins" across dev pushes: one runs, the newest waits, a newer push replaces the
+// waiting one before a runner takes it, so the org's few hosted macOS and Windows runners serve the newest commit. A
+// matrix job's group carries its cell, or the cells of one run would replace each other.
+const PLATFORM = ["desktop-macos", "install-macos", "ios", "windows-private-state"];
+// The jobs a dev push runs on E2B each get a sandbox of their own, so they share no group with another run: a group
+// across pushes made a newer push's copy wait 4-11 min for the older one and GitHub's release of the group (#3870).
+const E2B = ["android", "desktop", "install-linux", "relay-e2e-part", "web-e2e-shard"];
+
+test("a dev push's hosted platform jobs share one group per job and per matrix cell across pushes, never cancelling a running job", () => {
   const grouped = Object.entries(ciJobs).filter(([, job]) => job.concurrency !== undefined);
-  expect(grouped.map(([id]) => id).toSorted()).toEqual([
-    "android",
-    "desktop",
-    "desktop-macos",
-    "install-linux",
-    "install-macos",
-    "ios",
-    "relay-e2e-part",
-    "web-e2e-shard",
-    "windows-private-state",
-  ]);
-  expect(ciJobs["check"]?.concurrency).toBeUndefined();
+  expect(grouped.map(([id]) => id).toSorted()).toEqual(PLATFORM);
   const groups: Value[] = [];
   for (const [id, job] of grouped) {
     expect({ id, cancels: job.concurrency?.["cancel-in-progress"] }).toEqual({ id, cancels: false });
@@ -128,8 +132,21 @@ test("a dev push's expensive jobs share one group per job and per matrix cell ac
     }
   }
   expect(new Set(groups).size).toBe(groups.length);
-  expect(groups).toContain("ci-dev-web-e2e-shard-4");
   expect(groups).toContain("ci-dev-windows-private-state-arm64");
+});
+
+test("the jobs a dev push runs on E2B, and Check, never wait on another run's copy of themselves", () => {
+  for (const id of [...E2B, "check"]) {
+    const job = ciJobs[id];
+    if (job === undefined) throw new Error(`ci.yml has no job ${id}`);
+    expect({ id, concurrency: job.concurrency }).toEqual({ id, concurrency: undefined });
+  }
+  // Every routed E2B job is one of these or a short bookkeeping job, none of which has a group either.
+  const routed = Object.entries(ciJobs)
+    .filter(([, job]) => JSON.stringify(job).includes("doriterm-ci-"))
+    .map(([id]) => id);
+  for (const id of routed) expect({ id, concurrency: ciJobs[id]?.concurrency }).toEqual({ id, concurrency: undefined });
+  expect(routed).toEqual(expect.arrayContaining(E2B));
 });
 
 // Pull requests, the merge queue and the nightly keep today's behaviour: each run's jobs have groups of that run only.
@@ -196,7 +213,7 @@ const prEvent = (draft: boolean): Event => ({
 /**
  * The name a job reports under. A running job's name that is one expression is evaluated; a skipped job's is not:
  * GitHub reports it as the expression's text (seen on #3241's draft run). A name with a matrix value inside ("Web e2e
- * (${{ matrix.shard }}/4)") is never a merge check, so it is kept as written.
+ * (${{ matrix.shard }}/6)") is never a merge check, so it is kept as written.
  */
 const nameOf = (id: string, job: Job, event: Event, runs: boolean): string => {
   const name = job.name?.trim() ?? id;
@@ -236,11 +253,18 @@ test("a draft pull request runs no job and reports no merge check; ready for rev
     "capture-text.yml",
     "changelog.yml",
     "ci.yml",
+    "core-windows-arm64.yml",
     "deploy-get.yml",
     "deploy-landing.yml",
     "deploy-web-pr.yml",
     "from-zero.yml",
+    "perf.yml",
+    "react-doctor.yml",
     "render-bench.yml",
+    "review-evidence.yml",
+    "update-rehearsal.yml",
+    "via-cleanup.yml",
+    "windows-dictation.yml",
   ]);
   const reported: string[] = [];
   for (const { file, workflow } of pullRequestWorkflows) {
@@ -268,6 +292,7 @@ test("a draft pull request runs no job and reports no merge check; ready for rev
 test.each([
   ["ci.yml", ["check", "web-e2e-shard"]],
   ["render-bench.yml", ["bench"]],
+  ["perf.yml", ["scenarios"]],
 ] as const)("%s runs for a ready pull request changing only a dependency patch", (file, ids) => {
   const workflow = pullRequestWorkflows.find((entry) => entry.file === file)?.workflow;
   if (!workflow) throw new Error(`no pull request trigger in ${file}`);
@@ -336,10 +361,11 @@ test("a cancelled run skips the e2e reporters and reports no required check; a f
   }
 });
 
-// #3296: a job group lets the LAST job to arrive win, so an older run whose jobs reach a group late (its shard plan or
+// #3296: a job group lets the LAST job to arrive win, so an older run whose platform jobs reach their group late (its
 // macOS scope waited for a runner) would replace the newest head's waiting jobs. Those jobs skip on a dev push whose
-// commit is no longer dev's head, read just before they would enter the group.
-test("a dev push no longer at dev's head never sends its late jobs into a shared group; other events are unaffected", async () => {
+// commit is no longer dev's head, read just before they would enter the group. The e2e parts have no group (#3870); they
+// skip the same way, because the newer push's run carries the same commits and runs them.
+test("a dev push no longer at dev's head skips its late jobs; other events are unaffected", async () => {
   const late = {
     "relay-e2e-part": "shard-plan",
     "web-e2e-shard": "shard-plan",

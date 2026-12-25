@@ -16,7 +16,8 @@ import { PairSection } from "./pair-section.tsx";
 import { PrivacySection } from "./privacy-section.tsx";
 import { RelayUsageSection } from "./relay-usage-section.tsx";
 import { McpPage } from "./remote-mcp-section.tsx";
-import { SectionHeader, SettingsCard, captionClass } from "./settings-layout.tsx";
+import { captionClass } from "./row-classes.ts";
+import { SectionHeader, SettingsCard } from "./settings-layout.tsx";
 import { CONNECT_GROUP, type SectionId } from "./settings-sections.tsx";
 import { TerminalSection } from "./terminal-section.tsx";
 import { VoiceSection } from "./voice-section.tsx";
@@ -60,7 +61,7 @@ export function FromTerminalDetails({ defaultOpen }: { readonly defaultOpen: boo
   const tr = useT();
   return (
     <details id={CONNECT_GROUP} open={defaultOpen} className="group flex flex-col">
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 select-none [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden">
         <ChevronRight
           aria-hidden
           className="mb-2 size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"

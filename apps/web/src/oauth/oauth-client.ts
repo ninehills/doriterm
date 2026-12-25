@@ -42,12 +42,10 @@ export interface OAuthAuthorizeInfo {
 }
 
 export type OAuthInfoResult =
-  | { readonly ok: true; readonly info: OAuthAuthorizeInfo }
-  | { readonly ok: false; readonly error: string };
+  { readonly ok: true; readonly info: OAuthAuthorizeInfo } | { readonly ok: false; readonly error: string };
 
 export type OAuthInviteInput =
-  | { readonly kind: "link"; readonly link: string }
-  | { readonly kind: "code"; readonly code: string };
+  { readonly kind: "link"; readonly link: string } | { readonly kind: "code"; readonly code: string };
 
 export interface OAuthDialRequest {
   readonly clientId: string;
@@ -99,8 +97,7 @@ export interface OAuthApi {
 }
 
 export type ParsedOAuthInvite =
-  | { readonly ok: true; readonly invite: OAuthInviteInput }
-  | { readonly ok: false; readonly reason: string };
+  { readonly ok: true; readonly invite: OAuthInviteInput } | { readonly ok: false; readonly reason: string };
 
 const INSTALL_COMMAND = /(?:^|\s)curl\s|DORIFACE_JOIN=|install\.sh/i;
 

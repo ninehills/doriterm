@@ -34,7 +34,10 @@ export function MeshJoinGuide() {
             {t("run this command and paste the printed link or 8-character code below:")}
           </span>
           <div className="flex items-center gap-2 rounded-md border border-border bg-background px-3 py-1.5">
-            <code className="min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap text-foreground select-all">
+            <code
+              data-selectable="all"
+              className="min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap text-foreground"
+            >
               {MESH_PAIR_COMMAND}
             </code>
             <Button type="button" size="sm" variant="secondary" onClick={copy}>

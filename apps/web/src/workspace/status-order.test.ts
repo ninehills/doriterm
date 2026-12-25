@@ -72,7 +72,7 @@ describe("one state order everywhere: Needs you, Done, Working, Idle (#3020)", (
     const rows = paletteCommands({
       terminals: fleet,
       host: "studio",
-      route: "relay",
+      machines: ["studio"],
       platform: "mac",
       keymap: resolveKeymap("mac", new Map()),
       actions: [],

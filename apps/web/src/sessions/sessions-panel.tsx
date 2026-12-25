@@ -2,8 +2,9 @@ import type { HcConnection } from "@doriface/client";
 import type { JsonObject } from "@doriface/protocol";
 import { Notice, useT } from "@doriface/ui";
 import { use, useState, useSyncExternalStore } from "react";
+import { useLines } from "../roster/line-wait.ts";
 import { NO_TERMINALS } from "../roster/terminals-state.ts";
-import { LiveTerminalsContext } from "../workspace/use-shown.ts";
+import { LiveTerminalsContext } from "../roster/live-terminals.ts";
 import { restorable } from "./restorable.ts";
 import { restoreAll } from "./restore-run.ts";
 import { running } from "./running.ts";
@@ -32,6 +33,7 @@ const nothing = (): (() => void) => () => undefined;
 export function SessionsPanel({ connection, host, heading = true }: SessionsPanelProps) {
   const t = useT();
   const live = use(LiveTerminalsContext);
+  const lines = useLines();
   const terminals = useSyncExternalStore(
     live?.subscribe ?? nothing,
     () => (live?.state ?? NO_TERMINALS).terminals,
@@ -43,15 +45,19 @@ export function SessionsPanel({ connection, host, heading = true }: SessionsPane
   const settle = (addresses: readonly string[]): void => setHandled((was) => new Set([...was, ...addresses]));
   const runningNow = running(terminals, host.spaceOf);
   const restore = (addresses: readonly string[]): void => {
-    const picked = rows.filter((row) => addresses.includes(row.address));
+    const retry = new Set(addresses);
+    const picked = rows.filter((row) => retry.has(row.address));
+    // Before the rows leave the list: a press that starts nothing changes nothing (#5085).
+    if (picked.some((row) => lines.refused(row.machine ?? null))) return;
     settle(addresses);
     setFailure(null);
     restoreAll(picked, {
       run: (params) => connection.call("terminal.run", params),
+      onStarted: (address) => retry.delete(address),
       editLayout: host.editLayout,
       typeWhenShown: host.typeWhenShown,
     }).catch((cause: unknown) => {
-      setHandled((was) => new Set([...was].filter((address) => !addresses.includes(address))));
+      setHandled((was) => new Set([...was].filter((address) => !retry.has(address))));
       setFailure(cause instanceof Error ? cause.message : String(cause));
     });
   };
@@ -66,6 +72,7 @@ export function SessionsPanel({ connection, host, heading = true }: SessionsPane
         rows={rows}
         now={Date.now()}
         onRestore={restore}
+        waitOf={(machine) => lines.of(machine ?? null)}
         onDismiss={settle}
         running={runningNow}
         onShow={host.show}

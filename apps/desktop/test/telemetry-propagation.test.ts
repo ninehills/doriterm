@@ -61,6 +61,7 @@ describe("Desktop to bundled Host telemetry propagation", () => {
     });
     const token = "desktop-host-token";
     const gateway = createGateway({
+      hostNames: new Set(),
       token,
       hostVersion: "0.1.38",
       hcVersion: "0.1.22",

@@ -1,13 +1,14 @@
 import type { CDPSession, Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { type Attribution, type AttributionMetrics, attribute } from "./attribution.ts";
 import { type FrameMetrics, frameMetrics } from "./frame-metrics.ts";
 import { percentile } from "./key-probe.ts";
 import { nextPaint, type ProbeRecord, recording } from "./probe.ts";
 import { type TraceEvent, summarizeTrace } from "./trace-summary.ts";
 
 /** One scenario's numbers from one round of one build. Chromium-only fields are null on WebKit. */
-export interface ScenarioRun extends FrameMetrics {
+export interface ScenarioRun extends FrameMetrics, AttributionMetrics {
   readonly scenario: string;
   readonly build: string;
   readonly engine: string;
@@ -22,12 +23,21 @@ export interface ScenarioRun extends FrameMetrics {
   /** Key -> the host's echo on the grid (not a prediction), median and p95, where the scenario reports it. */
   readonly echoP50Ms: number | null;
   readonly echoP95Ms: number | null;
+  /** Start of the wait -> the person can type, where the scenario is a wait (load.perf.ts), else null. */
+  readonly readyMs: number | null;
+  /** Which interaction INP was and which scripts the long frames ran (Event Timing + LoAF, #3459 M4). */
+  readonly attribution: Attribution;
 }
 
 /** What a typing scenario's action hands back: each key's time to its painted glyph, in ms. */
 export interface TypedKeys {
   readonly keyMs: readonly number[];
   readonly echoMs?: readonly number[];
+}
+
+/** What a scenario that is one wait hands back: how long it lasted, in ms. */
+export interface Waited {
+  readonly readyMs: number;
 }
 
 const BUILD = process.env["PERF_BUILD"] ?? "candidate";
@@ -78,12 +88,13 @@ async function heapAfterGc(cdp: CDPSession): Promise<number> {
 /**
  * Runs `action` once while recording, then writes its numbers to PERF_OUT as `<build>-<engine>-<scenario>-<round>.json`
  * and returns them. Chromium traces the action (CPU ms, restyled elements, forced passes) and reads the heap after a
- * full collection; every engine records frames, long frames and INP through the in-page probe.
+ * full collection; every engine records frames, long frames and INP through the in-page probe, attributed to their
+ * interaction and scripts where the engine reports them (perf/attribution.ts).
  */
 export async function measure(
   page: Page,
   scenario: string,
-  action: () => Promise<void | TypedKeys>,
+  action: () => Promise<void | TypedKeys | Waited>,
 ): Promise<ScenarioRun> {
   const engine = engineOf(page);
   const cdp = await cdpOf(page);
@@ -95,10 +106,13 @@ export async function measure(
     });
   let events: TraceEvent[] | null = null;
   let record: ProbeRecord;
-  let typed: TypedKeys | void = undefined;
+  let typed: TypedKeys | undefined;
+  let readyMs: number | null = null;
   try {
     await recording(page, true);
-    typed = await action();
+    const result = await action();
+    if (result && "readyMs" in result) readyMs = result.readyMs;
+    else if (result) typed = result;
     await nextPaint(page);
   } finally {
     // A scenario that throws still ends its trace (tracing is browser-wide, and the next scenario starts its own) and
@@ -107,6 +121,7 @@ export async function measure(
     if (cdp !== null) events = await readTrace(cdp);
   }
   const frames = frameMetrics(record);
+  const { metrics, inp, top } = attribute(record);
   const trace = events === null ? null : summarizeTrace(events);
   const run: ScenarioRun = {
     scenario,
@@ -114,6 +129,7 @@ export async function measure(
     engine,
     round: ROUND,
     ...frames,
+    ...metrics,
     cpuMs: trace?.cpuMs ?? null,
     restyled: trace?.restyled ?? null,
     forced: trace?.forced ?? null,
@@ -122,6 +138,8 @@ export async function measure(
     keyP95Ms: typed ? percentile(typed.keyMs, 95) : null,
     echoP50Ms: typed?.echoMs ? percentile(typed.echoMs, 50) : null,
     echoP95Ms: typed?.echoMs ? percentile(typed.echoMs, 95) : null,
+    readyMs,
+    attribution: { inp, top },
   };
   mkdirSync(OUT, { recursive: true });
   writeFileSync(join(OUT, `${BUILD}-${engine}-${scenario}-${ROUND}.json`), `${JSON.stringify(run, null, 2)}\n`);

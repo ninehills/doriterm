@@ -2,7 +2,7 @@ import { HcRpcError } from "@doriface/protocol";
 import { fallbacks } from "@doriface/mesh";
 import type { MemberEntry } from "./authorize-index.ts";
 import type { HcMachines } from "./hc-machines.ts";
-import type { MeshEntry } from "./reconciler.ts";
+import type { MeshEntry } from "./listed-lines.ts";
 
 async function renameTo(
   machines: HcMachines,

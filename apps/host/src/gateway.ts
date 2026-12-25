@@ -10,24 +10,28 @@ import {
 import { requireWithin } from "@doriface/policy";
 import type { WebSocketHandler } from "bun";
 import { type Context, Hono, type Next } from "hono";
-import { type BunWebSocketData, upgradeWebSocket } from "hono/bun";
+import { type BunWebSocketData, upgradeWebSocket } from "@hono/bun";
 import type { WSEvents } from "hono/ws";
 import { attachAfterRun } from "./attach-after-run.ts";
+import { auditCallerOf } from "./audit/audit-caller.ts";
+import { type AuditCaller, auditedLink } from "./audit/audit-tap.ts";
 import { checkHandshake } from "./auth.ts";
 import { bridge } from "./bridge.ts";
 import { acceptE2ee, type E2eeTransport } from "./e2ee/accept.ts";
-import { meshPeer } from "./e2ee/authorize.ts";
+import { meshPeer, type Peer } from "./e2ee/authorize.ts";
 import { firstLineRefusal, gateHello } from "./e2ee/first-line.ts";
 import { type E2eeWire, plaintextLink, WsByteLink } from "./e2ee/links.ts";
-import { helloOnly } from "./e2ee/pairing-session.ts";
+import { helloAlone, helloOnly } from "./e2ee/pairing-session.ts";
 import { PeekedWire } from "./e2ee/peeked-wire.ts";
 import { ResumableSessions } from "./e2ee/resumes.ts";
 import { classOfSession } from "./e2ee/session-class.ts";
 import { withoutFirstLine } from "./e2ee/speculative-hello.ts";
+import { withoutLateInput } from "./late-input/late-input.ts";
 import type { Link } from "./link.ts";
 import type { AuthorizeIndex } from "./mesh/authorize-index.ts";
 import { mountOwnerRoutes } from "./owner-routes.ts";
 import { LOOPBACK_OWNER } from "./push/subscriptions.ts";
+import { hostGate, originAllowed } from "./request-guard.ts";
 import { DIRECT_IDLE_MS, WsLink } from "./ws-link.ts";
 import type { ChildLink, Gateway, GatewayOptions } from "./gateway-types.ts";
 
@@ -37,6 +41,7 @@ export function createGateway(options: GatewayOptions): Gateway {
   const links = new WeakMap<WSEvents, WsLink<BunWebSocketData>>();
   const sockets = new Set<WsLink<BunWebSocketData>>();
   const lanSockets = new Set<WsLink<BunWebSocketData>>();
+  const relayIdleWindow = { deadline: 0 };
   const children = new Set<Promise<unknown>>();
   const e2eeEvents = new WeakSet<WSEvents>();
   const lanE2eeEvents = new WeakSet<WSEvents>();
@@ -46,14 +51,17 @@ export function createGateway(options: GatewayOptions): Gateway {
 
   const app = new Hono();
   const lanApp = new Hono();
+  const ownHost = hostGate(options.hostNames);
   for (const target of [app, lanApp]) {
-    target.get("/healthz", (c) => c.json({ ok: true, hostVersion: options.hostVersion, hcVersion: options.hcVersion }));
+    target.get("/healthz", ownHost, (c) =>
+      c.json({ ok: true, hostVersion: options.hostVersion, hcVersion: options.hcVersion }),
+    );
     if (e2ee === undefined) continue;
     const suite = e2ee.suite;
     // The host's suite record (contract v1.14): public and self-verifying, so it needs no token on either listener.
     if (suite !== undefined) {
       // A key file the host refuses publishes no record: the route answers as if there were none.
-      target.get("/v1/suite", (c) => {
+      target.get("/v1/suite", ownHost, (c) => {
         const record = suite.hostSuite()?.record;
         return record === undefined
           ? c.notFound()
@@ -64,6 +72,7 @@ export function createGateway(options: GatewayOptions): Gateway {
       "/v1/e2ee",
       async (c, next) => {
         if (c.req.header("upgrade")?.toLowerCase() !== "websocket") return c.text("websocket upgrade required", 426);
+        if (!originAllowed(c.req.header("origin"))) return c.text("refused origin", 403);
         await next();
         return undefined;
       },
@@ -100,20 +109,45 @@ export function createGateway(options: GatewayOptions): Gateway {
   );
   mountOwnerRoutes(app, options);
 
-  const pipeTo = (link: Link, closeClient: (code: number, reason: string) => void, maxOutputBytes?: number): void => {
-    let pipe: ChildLink;
+  /** `audited` names the remote caller whose calls the audit log records; a local client's are not recorded. */
+  const pipeTo = (
+    link: Link,
+    closeClient: (code: number, reason: string) => void,
+    maxOutputBytes?: number,
+    audited?: { readonly caller: AuditCaller; readonly via: string },
+  ): void => {
+    let pipe: ChildLink | undefined;
     try {
-      pipe = options.openPipe(maxOutputBytes === undefined ? undefined : { maxOutputBytes });
+      const idleWindow = audited?.via === "relay" ? relayIdleWindow : undefined;
+      pipe = options.openPipe(maxOutputBytes === undefined && !idleWindow ? undefined : { maxOutputBytes, idleWindow });
     } catch (error) {
       log(`cannot start hc connect: ${String(error)}`);
       closeClient(1011, "hc connect failed to start");
       return;
     }
+    if (pipe === undefined) return closeClient(1001, "host shutting down");
     const exited = pipe.exited.finally(() => children.delete(exited));
     children.add(exited);
-    void bridge(link, attachAfterRun(pipe, options.runTokens?.(), options.home), (error) =>
-      log(`connection closed: ${String(error)}`),
+    const core = attachAfterRun(pipe, options.runTokens?.(), options.home);
+    const sink = options.audit;
+    void bridge(
+      link,
+      withoutLateInput(
+        sink === undefined || audited === undefined ? core : auditedLink(core, { ...audited, sink }),
+        log,
+      ),
+      (error) => log(`connection closed: ${String(error)}`),
     );
+  };
+
+  /**
+   * A mesh member's session waits, unanswered, while this host brings its records up to date; its admission then reads
+   * them. The mesh stream never waits: it is what brings the records. Sessions of keys outside the mesh never wait.
+   */
+  const roundOver = async (secure: SecureLink): Promise<void> => {
+    const round = e2ee?.meshRound;
+    if (round?.running !== true || secure.kind !== SessionKind.Session || secure.stream === "mesh") return;
+    if (meshPeer(e2ee?.mesh?.authorizeIndex(), base64urlEncode(secure.remoteStatic)) !== undefined) await round.over();
   };
 
   const serveE2ee = async (raw: E2eeWire, transport: E2eeTransport): Promise<void> => {
@@ -136,14 +170,20 @@ export function createGateway(options: GatewayOptions): Gateway {
         if (transport.kind === "relay" && sessionClass !== undefined) transport.classify?.(sessionClass);
         return e2ee.sessions.allows(session);
       };
+      const held = resumes.named(first);
+      if (held !== undefined) await roundOver(held);
       if (!resumes.accept(wire, first, wire.drain(), allows))
         wire.close(CloseCode.ResumeRefused, "cannot resume this session");
       else if (resumed !== undefined) raw.peerKnown?.(resumed);
       return;
     }
-    const secure = await acceptE2ee(wire, { ...e2ee, speculative: options.speculative }, transport);
+    // While the round runs, no hello is answered early: whose session it is, and whether it waits, is known only after.
+    const speculative = e2ee.meshRound?.running === true ? undefined : options.speculative;
+    const secure = await acceptE2ee(wire, { ...e2ee, speculative }, transport);
     if (secure === undefined) return;
     raw.peerKnown?.(secure);
+    await roundOver(secure);
+    if (secure.closed) return;
     e2ee.restoreTouch?.(secure);
     e2ee.meshPresence?.(secure);
     if (secure.stream === "mesh") return serveMesh(secure);
@@ -162,21 +202,33 @@ export function createGateway(options: GatewayOptions): Gateway {
     }
     if (secure.stream === "mcp") return serveMcp(secure);
     if (secure.stream === "attached") return serveAttached(secure);
+    if (
+      secure.kind !== SessionKind.Session &&
+      e2ee.devices.scopes(base64urlEncode(secure.remoteStatic)) !== undefined
+    ) {
+      const refuse = (): void => secure.close(CloseCode.UnknownDevice, "this device is paired for MCP only");
+      const alone = helloAlone(plaintextLink(secure, wire), refuse);
+      return pipeTo(
+        helloOnly(alone, () => secure.close(1000, "paired for MCP")),
+        (code, reason) => secure.close(code, reason),
+      );
+    }
     // A pairing session is not gated by authorize's session limit, yet the new device keeps it as its workspace.
     const room =
       secure.kind === SessionKind.Session ? undefined : requireWithin(e2ee.policy, "sessions", e2ee.sessions.count());
     if (!e2ee.sessions.admitHc(secure, e2ee.policy)) return;
-    const gate = hcGateFor(base64urlEncode(secure.remoteStatic), (code, reason) => secure.close(code, reason));
-    if (gate === undefined) return;
+    const gated = hcGateFor(base64urlEncode(secure.remoteStatic), (code, reason) => secure.close(code, reason));
+    if (gated === undefined) return;
+    const audited = { caller: auditCallerOf(gated.peer, secure.remoteStatic), via: transport.kind };
     e2ee.mesh?.recordClientSession(base64urlEncode(secure.remoteStatic));
     // An hc session outlives its socket: a client whose link drops comes back to it instead of attaching anew.
     resumes.register(secure);
-    const link = gate(plaintextLink(secure, wire));
+    const link = gated.gate(plaintextLink(secure, wire));
     const answered = options.speculative?.settle(secure) === "answered";
     const hc = e2ee.sessions.guardHc(secure, answered ? withoutFirstLine(link) : link);
     const close = (code: number, reason: string): void => secure.close(code, reason);
     const maxOutputBytes = secure.recordBatching ? MAX_BATCH_PLAINTEXT : undefined;
-    if (room === undefined || room.allowed) return pipeTo(hc, close, maxOutputBytes);
+    if (room === undefined || room.allowed) return pipeTo(hc, close, maxOutputBytes, audited);
     log(`plan: a pairing session ends after its hello: ${room.message}`);
     pipeTo(
       helloOnly(hc, () => close(CloseCode.RateLimited, room.message)),
@@ -235,7 +287,7 @@ export function createGateway(options: GatewayOptions): Gateway {
   const hcGateFor = (
     key: string | undefined,
     close: (code: number, reason: string) => void,
-  ): ((link: Link) => Link) | undefined => {
+  ): { readonly gate: (link: Link) => Link; readonly peer: Peer } | undefined => {
     let index: AuthorizeIndex | undefined;
     try {
       index = e2ee?.mesh?.authorizeIndex();
@@ -244,8 +296,8 @@ export function createGateway(options: GatewayOptions): Gateway {
       close(1011, "cannot read the mesh state");
       return undefined;
     }
-    const peer = (key === undefined ? undefined : meshPeer(index, key)) ?? { kind: "device" as const };
-    return (link) =>
+    const peer: Peer = (key === undefined ? undefined : meshPeer(index, key)) ?? { kind: "device" };
+    const gate = (link: Link): Link =>
       gateHello(
         link,
         (coreId) => firstLineRefusal(peer, coreId, index),
@@ -254,6 +306,7 @@ export function createGateway(options: GatewayOptions): Gateway {
           close(code, reason);
         },
       );
+    return { gate, peer };
   };
 
   const websocket: WebSocketHandler<BunWebSocketData> = {
@@ -282,9 +335,9 @@ export function createGateway(options: GatewayOptions): Gateway {
         return;
       }
       const close = (code: number, reason: string): void => link.close(code, reason);
-      const gate = hcGateFor(undefined, close);
-      if (gate === undefined) return;
-      pipeTo(gate(link), close);
+      const gated = hcGateFor(undefined, close);
+      if (gated === undefined) return;
+      pipeTo(gated.gate(link), close);
     },
     message(ws, message) {
       links.get(ws.data.events)?.receive(message);

@@ -8,7 +8,6 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
-  watch,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,6 +15,7 @@ import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { LAUNCH_TRACE_ENV, LAUNCH_TRACE_PROMPT_ENV, type LaunchTrace } from "../src/shared/launch-trace.ts";
+import { fileAppears } from "./file-appears.ts";
 import { scratchHcSession } from "./hc-session.ts";
 import { launchBreakdown, outOfOrder, type LaunchBreakdown } from "./launch-breakdown.ts";
 import { guardedEnv, launchOptions, packagedExecutable, pressNewTab } from "./launch.ts";
@@ -46,23 +46,6 @@ interface Launch {
   readonly breakdown: LaunchBreakdown;
   readonly versions: LaunchTrace["versions"];
   readonly memory: Omit<TreeMemory, "processes"> | undefined;
-}
-
-/** Resolves once `file` exists, watching its folder; rejects after `ms`. */
-async function fileAppears(file: string, ms: number): Promise<void> {
-  const folder = join(file, "..");
-  const seen = Promise.withResolvers<void>();
-  const watcher = watch(folder, () => {
-    if (existsSync(file)) seen.resolve();
-  });
-  const timer = setTimeout(() => seen.reject(new Error(`${file} did not appear in ${ms} ms`)), ms);
-  if (existsSync(file)) seen.resolve();
-  try {
-    await seen.promise;
-  } finally {
-    clearTimeout(timer);
-    watcher.close();
-  }
 }
 
 /** The guard wrapper's record of the real host it started after `since`, as epoch milliseconds. */

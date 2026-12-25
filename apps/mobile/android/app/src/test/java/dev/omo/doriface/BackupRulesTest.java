@@ -10,7 +10,9 @@ import org.junit.Test;
 
 /**
  * The push keys are sealed under a Keystore key that never leaves the device, so no backup or transfer may carry them:
- * a restored copy could never be opened and push would stay broken until the app's data is cleared (#810 review).
+ * a restored copy could never be opened and push would stay broken until the app's data is cleared (#810 review). The
+ * WebView's store holds the device key and host pins, which never leave the phone: a new or restored phone gets fresh
+ * keys and is paired or invited again.
  */
 public class BackupRulesTest {
     private static String read(String path) throws Exception {
@@ -38,6 +40,20 @@ public class BackupRulesTest {
         assertEquals(2, count(extraction, exclude));
         assertTrue(extraction.indexOf("<cloud-backup>") < extraction.indexOf(exclude));
         assertTrue(extraction.contains("<device-transfer>"));
+    }
+
+    @Test
+    public void everyPathOutExcludesTheWebViewStore() throws Exception {
+        String exclude = "<exclude domain=\"root\" path=\"app_webview\" />";
+        assertEquals(1, count(read("src/main/res/xml/backup_rules.xml"), exclude));
+        String extraction = read("src/main/res/xml/data_extraction_rules.xml");
+        assertEquals(2, count(extraction, exclude));
+        int cloud = extraction.indexOf("<cloud-backup>");
+        int transfer = extraction.indexOf("<device-transfer>");
+        int first = extraction.indexOf(exclude);
+        int second = extraction.indexOf(exclude, first + 1);
+        assertTrue(cloud < first && first < extraction.indexOf("</cloud-backup>"));
+        assertTrue(transfer < second && second < extraction.indexOf("</device-transfer>"));
     }
 
     @Test

@@ -22,10 +22,11 @@ export interface MapPoint {
 
 export type LabelAnchor = "start" | "middle" | "end";
 
-/** A label's anchor point (the top of its block) and which way its text runs from it. */
+/** A label's anchor point (the top of its block), which way its text runs from it, and the block's size. */
 export interface MapLabel extends MapPoint {
   readonly anchor: LabelAnchor;
   readonly width: number;
+  readonly height: number;
 }
 
 export interface OrbitNode extends MapPoint {
@@ -53,6 +54,8 @@ export interface OrbitLayout {
   readonly width: number;
   readonly height: number;
   readonly center: MapPoint & { readonly r: number };
+  /** "This device", above the hub: no link crosses it (#3538). */
+  readonly hubLabel: MapLabel;
   readonly nodes: readonly OrbitNode[];
   readonly links: readonly OrbitLink[];
 }
@@ -76,12 +79,91 @@ interface Metrics {
   readonly local: number;
   readonly lock: number;
   readonly labelH: number;
+  /** One line of a label: its name alone (devices-map.css `.dmap-label` line-height). */
+  readonly nameH: number;
   readonly charW: number;
   readonly maxChars: number;
+  /** The widest count badge ("99+") and its height (devices-map.css `.dmap-count`). */
+  readonly badgeW: number;
+  readonly badgeH: number;
 }
 
-const WIDE: Metrics = { node: 19, hub: 28, local: 15, lock: 6, labelH: 30, charW: 7, maxChars: 22 };
-const COMPACT: Metrics = { node: 13, hub: 20, local: 11, lock: 5, labelH: 13, charW: 5.6, maxChars: 10 };
+const WIDE: Metrics = {
+  node: 19,
+  hub: 28,
+  local: 15,
+  lock: 6,
+  labelH: 30,
+  nameH: 15,
+  charW: 7,
+  maxChars: 22,
+  badgeW: 24,
+  badgeH: 16,
+};
+const COMPACT: Metrics = {
+  node: 13,
+  hub: 20,
+  local: 11,
+  lock: 5,
+  labelH: 13,
+  nameH: 12,
+  charW: 5.6,
+  maxChars: 10,
+  badgeW: 21,
+  badgeH: 13,
+};
+
+/** The gap kept round this device, its label, this machine's node and its badge: an orbit node's own (`taken`). */
+const HUB_GAP = 4;
+
+/** Where a node's terminal-count badge is drawn: on its upper-right edge (devices-map.css `.dmap-count`). */
+export function countBadgeBox(node: MapPoint & { readonly r: number }, mode: MapMode): Box {
+  const m = mode === "wide" ? WIDE : COMPACT;
+  return { x: node.x + node.r + 6 - m.badgeW, y: node.y - node.r - 5, w: m.badgeW, h: m.badgeH };
+}
+
+const boxOf = (label: MapLabel): Box => ({
+  x: label.anchor === "start" ? label.x : label.anchor === "end" ? label.x - label.width : label.x - label.width / 2,
+  y: label.y,
+  w: label.width,
+  h: label.height,
+});
+
+const grown = (box: Box, by: number): Box => ({ x: box.x - by, y: box.y - by, w: box.w + by * 2, h: box.h + by * 2 });
+
+/** How far a circle's edge is from a box; negative when they overlap. */
+const circleToBox = (c: MapPoint & { readonly r: number }, box: Box) =>
+  Math.hypot(c.x - clamp(c.x, box.x, box.x + box.w), c.y - clamp(c.y, box.y, box.y + box.h)) - c.r;
+
+/** How far along the ray from `from` along (ux, uy) it leaves `box`; 0 when it never enters it. */
+function exitAlong(from: MapPoint, ux: number, uy: number, box: Box): number {
+  let enter = -Infinity;
+  let exit = Infinity;
+  for (const [origin, u, low, high] of [
+    [from.x, ux, box.x, box.x + box.w],
+    [from.y, uy, box.y, box.y + box.h],
+  ] as const) {
+    if (Math.abs(u) < 1e-9) {
+      if (origin < low || origin > high) return 0;
+    } else {
+      const a = (low - origin) / u;
+      const b = (high - origin) / u;
+      enter = Math.max(enter, Math.min(a, b));
+      exit = Math.min(exit, Math.max(a, b));
+    }
+  }
+  return enter < exit && exit > 0 ? exit : 0;
+}
+
+/**
+ * Where this machine docks: in the gap between two orbit links nearest straight below this device, never above it where
+ * "This device" is. With one node (straight below) there is no gap below, so it docks to the lower left.
+ */
+function dockAngle(count: number, step: number): number {
+  if (count === 0) return Math.PI / 2;
+  if (count === 1) return (Math.PI * 5) / 6;
+  return -Math.PI / 2 + Math.ceil(count / 2) * step;
+}
 
 const r1 = (value: number) => Math.round(value * 10) / 10;
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
@@ -102,9 +184,20 @@ function ordered(entries: readonly MapEntry[]): MapEntry[] {
 }
 
 /** A compact label sits under its node, slid sideways just enough to stay inside the map. */
-function compactLabel(node: MapPoint & { readonly r: number }, labelWidth: number, width: number): MapLabel {
+function compactLabel(
+  node: MapPoint & { readonly r: number },
+  labelWidth: number,
+  width: number,
+  height: number,
+): MapLabel {
   const half = labelWidth / 2 + 2;
-  return { x: r1(clamp(node.x, half, width - half)), y: r1(node.y + node.r + 3), anchor: "middle", width: labelWidth };
+  return {
+    x: r1(clamp(node.x, half, width - half)),
+    y: r1(node.y + node.r + 3),
+    anchor: "middle",
+    width: labelWidth,
+    height,
+  };
 }
 
 export function layoutOrbit(entries: readonly MapEntry[], width: number, mode: MapMode): OrbitLayout {
@@ -141,25 +234,50 @@ export function layoutOrbit(entries: readonly MapEntry[], width: number, mode: M
     const ey = inner ? ry * innerScale.y : ry;
     return { entry, angle, x: center.x + Math.cos(angle) * ex, y: center.y + Math.sin(angle) * ey, r: m.node };
   });
-  const localAngle = Math.PI / 2 + (count > 0 ? step / 2 : 0);
-  const localDist = (m.hub + clear) / 2 + 1;
-  const localNode =
-    local === undefined
-      ? null
-      : {
-          entry: local,
-          angle: localAngle,
-          x: center.x + Math.cos(localAngle) * localDist,
-          y: center.y + Math.sin(localAngle) * localDist,
-          r: m.local,
-        };
+  const widthOf = (name: string) => Math.ceil(Math.min(name.length, m.maxChars) * m.charW + 4);
+  const hubLabel: MapLabel = {
+    x: center.x,
+    y: r1(center.y - m.hub - 4 - m.nameH),
+    anchor: "middle",
+    width: widthOf("This device"),
+    height: m.nameH,
+  };
+  const hubLabelBox = boxOf(hubLabel);
+  const hubBox = grown({ x: center.x - m.hub, y: center.y - m.hub, w: m.hub * 2, h: m.hub * 2 }, HUB_GAP);
+  const nodeBox = (node: MapPoint & { readonly r: number }): Box =>
+    grown({ x: node.x - node.r, y: node.y - node.r, w: node.r * 2, h: node.r * 2 }, 3);
 
-  // Everything a label must not cover: the space round this device and every node.
+  // This machine docks as close as its disc and its count badge keep the gap from this device and its label.
+  const localAngle = dockAngle(count, step);
+  const at = (dist: number) => ({
+    x: center.x + Math.cos(localAngle) * dist,
+    y: center.y + Math.sin(localAngle) * dist,
+    r: m.local,
+  });
+  const clearOfHub = (dist: number) => {
+    const node = at(dist);
+    return circleToBox(center, countBadgeBox(node, mode)) >= HUB_GAP && circleToBox(node, hubLabelBox) >= HUB_GAP;
+  };
+  let localDist = m.hub + m.local + HUB_GAP;
+  while (!clearOfHub(localDist)) localDist += 0.5;
+  const localNode = local === undefined ? null : { entry: local, angle: localAngle, ...at(localDist) };
+  const localLabel =
+    localNode === null
+      ? null
+      : placeLabel(
+          localNode,
+          widthOf(localNode.entry.name),
+          m,
+          [hubBox, grown(hubLabelBox, HUB_GAP), grown(countBadgeBox(localNode, mode), 1), ...placed.map(nodeBox)],
+          bounds,
+        );
+
+  // Everything a label must not cover: the space round this device, every node, and this machine's label.
   const taken: Box[] = [
     { x: center.x - clear, y: center.y - clear, w: clear * 2, h: clear * 2 },
-    ...placed.map((node) => ({ x: node.x - node.r - 3, y: node.y - node.r - 3, w: node.r * 2 + 6, h: node.r * 2 + 6 })),
+    ...placed.map(nodeBox),
+    ...(localLabel === null ? [] : [boxOf(localLabel)]),
   ];
-  const widthOf = (name: string) => Math.ceil(Math.min(name.length, m.maxChars) * m.charW + 4);
   const nodes: OrbitNode[] = placed.map((node) => ({
     id: node.entry.id,
     x: r1(node.x),
@@ -169,31 +287,29 @@ export function layoutOrbit(entries: readonly MapEntry[], width: number, mode: M
     label:
       mode === "wide"
         ? placeLabel(node, widthOf(node.entry.name), m, taken, bounds)
-        : compactLabel(node, widthOf(node.entry.name), width),
+        : compactLabel(node, widthOf(node.entry.name), width, m.labelH),
   }));
-  if (localNode !== null)
+  if (localNode !== null && localLabel !== null)
     nodes.push({
       id: localNode.entry.id,
       x: r1(localNode.x),
       y: r1(localNode.y),
       r: localNode.r,
       angle: localNode.angle,
-      label: {
-        x: r1(localNode.x + localNode.r + 5),
-        y: r1(localNode.y - m.labelH / 2),
-        anchor: "start",
-        width: widthOf(localNode.entry.name),
-      },
+      label: localLabel,
     });
 
+  // A link leaving this device upwards starts past "This device", so no line runs through the words.
+  const labelClear = grown(hubLabelBox, 2);
   const links: OrbitLink[] = placed.map((node) => {
     const { ux, uy } = toward(center, node);
     const relay = node.entry.route === "relay" || node.entry.device === true;
     const short = node.r + 7 + m.lock;
+    const from = Math.max(m.hub + 4, exitAlong(center, ux, uy, labelClear));
     return {
       id: node.entry.id,
       path: relay ? "relay" : "direct",
-      d: `M${pt(center.x + ux * (m.hub + 4), center.y + uy * (m.hub + 4))} L${pt(node.x - ux * (node.r + 3), node.y - uy * (node.r + 3))}`,
+      d: `M${pt(center.x + ux * from, center.y + uy * from)} L${pt(node.x - ux * (node.r + 3), node.y - uy * (node.r + 3))}`,
       lock: relay ? { x: r1(node.x - ux * short), y: r1(node.y - uy * short) } : null,
     };
   });
@@ -212,6 +328,7 @@ export function layoutOrbit(entries: readonly MapEntry[], width: number, mode: M
     width,
     height,
     center,
+    hubLabel,
     nodes,
     links,
   };

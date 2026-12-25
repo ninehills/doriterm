@@ -12,6 +12,7 @@ import { endOwnTerminals } from "./own-terminals.ts";
 import { pressShortcut } from "./platform-keys.ts";
 import { readSavedEnv } from "./saved-env.ts";
 import { rows } from "./sidebar-measure.ts";
+import { scratchHome } from "./scratch-home.ts";
 
 endOwnTerminals();
 
@@ -23,7 +24,9 @@ const THROUGH_THE_FEED_MS = 5_000;
 const sidebar = (page: Page) => page.getByRole("complementary", { name: "Workspace" });
 /** The space rows of this core's own group in Spaces: one per space its layout holds, apart from the group's header and its empty-state row. */
 const ownSpaceRows = (page: Page) =>
-  rows(sidebar(page).getByRole("region", { name: "Spaces" }).getByRole("region").first()).filter({
+  rows(
+    sidebar(page).getByRole("region", { name: "Spaces" }).getByRole("region", { name: "studio", exact: true }),
+  ).filter({
     hasNotText: /connected|New space there/,
   });
 const machineRow = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(`^${name}\\b`) });
@@ -91,6 +94,7 @@ test("a machine added to the core is listed on another device at once, before an
     HC_SOCKET: join(root, "c.sock"),
     // The dial runs the socket bridge with bun (#2525), so the machine's PATH is this process's.
     PATH: `${dirname(hc)}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
+    ...scratchHome(root),
   };
   const stopCore = (): void => {
     const call = '{"jsonrpc":"2.0","id":1,"method":"server.stop"}\n';

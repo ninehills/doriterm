@@ -32,7 +32,15 @@ declare const self: ServiceWorkerGlobalScope & {
 const { precache, iconFonts } = splitIconFonts(self.__WB_MANIFEST, self.location.href);
 precacheAndRoute(precache);
 cleanupOutdatedCaches();
-registerRoute(new NavigationRoute(createHandlerBoundToURL("index.html"), { denylist: [...SINGLE_DOMAIN_DENYLIST] }));
+registerRoute(
+  new NavigationRoute(createHandlerBoundToURL("index.html"), {
+    denylist: [
+      ...SINGLE_DOMAIN_DENYLIST,
+      /^\/assets\//,
+      /^\/(?:llms\.txt|robots\.txt|\.well-known\/(?:ai-catalog|ard)\.json)(?:\?|$)/,
+    ],
+  }),
+);
 
 registerRoute(
   ({ url }) => url.origin === self.location.origin && isIconFont(url),
@@ -48,6 +56,8 @@ registerRoute(
     return fetched;
   },
 );
+const isHtml = (response: Response): boolean => response.headers.get("content-type")?.startsWith("text/html") === true;
+
 // A language's grammar is kept the first time a file in it opens, so it highlights offline after that. Its name carries
 // its content hash, so a kept copy never goes stale; a new build's copy is a new name.
 registerRoute(
@@ -55,9 +65,11 @@ registerRoute(
   async ({ request }) => {
     const cache = await caches.open(CODE_CHUNK_CACHE);
     const kept = await cache.match(request);
-    if (kept !== undefined) return kept;
+    // A previous deploy could have stored index.html under a missing grammar's immutable URL.
+    if (kept !== undefined && !isHtml(kept)) return kept;
+    if (kept !== undefined) await cache.delete(request);
     const fetched = await fetch(request);
-    if (fetched.ok) await cache.put(request, fetched.clone());
+    if (fetched.ok && !isHtml(fetched)) await cache.put(request, fetched.clone());
     return fetched;
   },
 );

@@ -38,7 +38,8 @@ async function measure(terminal: Locator): Promise<Measure> {
     const rowHeight = grid[0]?.getBoundingClientRect().height ?? 0;
     const lane = element.parentElement?.querySelector("[data-terminal-scrollbar]")?.getBoundingClientRect() ?? null;
     const thumb = element.parentElement?.querySelector("[data-scrollbar-thumb]")?.getBoundingClientRect() ?? null;
-    const pane = element.getBoundingClientRect();
+    // The bar is drawn in the pane's room right of the scroller (#3682): the pane's edge is its edge.
+    const pane = (element.parentElement ?? element).getBoundingClientRect();
     const max = element.scrollHeight - element.clientHeight;
     return {
       scrollTop: element.scrollTop,
@@ -95,7 +96,7 @@ function scrollTopForThumbTop(m: Measure, top: number): number {
   return row >= m.scrollback ? m.max : row * m.rowHeight;
 }
 
-/** A terminal at `points` through Settings, wider than the terminal's default so a cell is wider than the lane's 8 px floor. */
+/** A terminal at `points` through Settings, wider than the terminal's default so a cell is wider than the bar's lane. */
 async function setFontSize(page: Page, points: number): Promise<void> {
   await page.getByRole("link", { name: "Settings" }).first().click();
   await page
@@ -140,29 +141,36 @@ async function scrollTo(terminal: Locator, top: number): Promise<void> {
 }
 
 /**
- * herdr-app's `scrollbar_lane`: from where the grid's text ends to the pane's right edge, or the last 8 px when the text
- * runs closer. Returns how far the drawn lane's left edge is from that, and how wide the room past the text is.
+ * Where the drawn lane sits against the pane's room right of the scroller (#3682): how far its left edge is from the
+ * scroller's right, how far its right edge is from the pane's, and how far the grid's text runs past the lane's left
+ * (never more than 0: the bar never covers text). `room` is how wide the room past the text is.
  */
-async function laneOffset(terminal: Locator, cols: number): Promise<{ readonly off: number; readonly room: number }> {
+async function laneFit(terminal: Locator, cols: number) {
   return terminal.evaluate((element, columns) => {
     const style = getComputedStyle(element);
-    const pane = element.getBoundingClientRect();
+    const scroller = element.getBoundingClientRect();
+    const pane = element.parentElement?.getBoundingClientRect() ?? scroller;
     const cell = parseFloat(element instanceof HTMLElement ? element.style.getPropertyValue("--term-cell-width") : "");
-    const textEnd = pane.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft) + columns * cell;
-    const left = Math.max(Math.min(textEnd, pane.right - 8), pane.left);
+    const textEnd = scroller.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft) + columns * cell;
     const lane = element.parentElement?.querySelector("[data-terminal-scrollbar]")?.getBoundingClientRect();
-    return { off: lane === undefined ? Number.NaN : Math.abs(lane.left - left), room: pane.right - textEnd };
+    if (lane === undefined) return { off: Number.NaN, edge: Number.NaN, over: Number.NaN, room: Number.NaN };
+    return {
+      off: Math.abs(lane.left - scroller.right),
+      edge: Math.abs(lane.right - pane.right),
+      over: textEnd - lane.left,
+      room: pane.right - textEnd,
+    };
   }, cols);
 }
 
-test("the bar's lane runs from the end of the text to the edge, as herdr-app's does, at every width across a cell", async ({
+test("the bar's lane is the pane's room right of the scroller, clear of the text, at every width across a cell", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await openNewTerminal(page);
-  // The lane's floor is 8 px: a cell narrower than that leaves no width where the text ends more than 8 px from the
-  // edge, so the floor branch would be the only one sampled. 16 pt gives a wider cell on both platforms (#862).
+  // A cell wider than the lane samples widths where the room past the text is far wider than the lane. 16 pt gives a
+  // wider cell on both platforms (#862).
   await setFontSize(page, 16);
   const terminal = page.locator('[data-focused="true"] [data-terminal]');
   const address = (await terminal.getAttribute("data-terminal")) ?? "";
@@ -180,11 +188,12 @@ test("the bar's lane runs from the end of the text to the edge, as herdr-app's d
       .poll(async () => {
         const grid = await gridSize(terminal);
         if (grid !== coreSize(address)) return Number.NaN;
-        return (await laneOffset(terminal, Number(grid.split(" ")[1]))).off;
+        const fit = await laneFit(terminal, Number(grid.split(" ")[1]));
+        return Math.max(fit.off, fit.edge, fit.over);
       })
       .toBeLessThanOrEqual(1);
     const cols = Number((await gridSize(terminal)).split(" ")[1]);
-    return Math.max(room, (await laneOffset(terminal, cols)).room);
+    return Math.max(room, (await laneFit(terminal, cols)).room);
   }, Promise.resolve(0));
   expect(widest).toBeGreaterThan(9);
 });

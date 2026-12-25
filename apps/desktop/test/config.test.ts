@@ -15,6 +15,7 @@ import {
   windowOptions,
 } from "../src/config/window.ts";
 import { RELAY_TRAFFIC_ARG, VERSION_ARG } from "../src/shared/bridge.ts";
+import { cspAdmits } from "./csp-source.ts";
 
 const directives = (csp: string): ReadonlyMap<string, readonly string[]> =>
   new Map(
@@ -98,11 +99,13 @@ describe("content security policy", () => {
     }
     expect(csp.get("connect-src")).toEqual([
       "'self'",
-      "ws:",
-      "wss:",
+      "ws://127.0.0.1:*",
+      "ws://localhost:*",
       "http://127.0.0.1:*",
       "http://localhost:*",
       "https://dori.ninehills.tech",
+      "wss://dori.ninehills.tech",
+      "wss://*.soniox.com",
     ]);
     expect([...csp.values()].flat()).not.toContain("'unsafe-eval'");
     expect([...csp.values()].flat()).not.toContain("'unsafe-inline'");
@@ -119,12 +122,14 @@ describe("content security policy", () => {
     );
     expect(custom.get("connect-src")).toEqual([
       "'self'",
-      "ws:",
-      "wss:",
+      "ws://127.0.0.1:*",
+      "ws://localhost:*",
       "http://127.0.0.1:*",
       "http://localhost:*",
       "https://relay.custom.example",
+      "wss://relay.custom.example",
       "https://otel.custom.example",
+      "wss://*.soniox.com",
       "https://sentry.custom.example",
     ]);
   });
@@ -193,5 +198,48 @@ describe("origin, external links and permissions", () => {
     for (const permission of ["media", "geolocation", "notifications", "clipboard-read", "openExternal"]) {
       expect(isGrantable(permission, "app://doriface/", APP_ORIGIN)).toBe(false);
     }
+  });
+});
+
+const DSN = "https://k@o1.ingest.us.sentry.io/4";
+const connect = (dsn?: string) =>
+  directives(contentSecurityPolicy(dsn === undefined ? {} : { sentryDsn: dsn })).get("connect-src") ?? [];
+
+describe("renderer connect-src", () => {
+  test("a build with a DSN reaches that DSN's ingest origin and no other reporting host", () => {
+    const sources = connect(DSN);
+    expect(sources).toContain("https://o1.ingest.us.sentry.io");
+    expect(sources).not.toContain("ws:");
+    expect(sources).not.toContain("wss:");
+    expect(sources.filter((source) => source.includes("*.ingest"))).toEqual([]);
+    expect(cspAdmits(sources, "https://o1.ingest.us.sentry.io/api/4/envelope/")).toBe(true);
+    expect(cspAdmits(sources, "https://o999.ingest.us.sentry.io/x")).toBe(false);
+  });
+
+  test("sockets reach only loopback, the relay and Soniox", () => {
+    for (const sources of [connect(), connect(DSN)]) {
+      for (const url of ["wss://evil.example", "ws://evil.example/x", "wss://dori.ninehills.tech:9999"])
+        expect({ url, admitted: cspAdmits(sources, url) }).toEqual({ url, admitted: false });
+    }
+  });
+
+  test("a build without a DSN has no reporting source", () => {
+    expect(connect().filter((source) => source.includes("sentry"))).toEqual([]);
+    expect(connect("").filter((source) => source.includes("sentry"))).toEqual([]);
+  });
+
+  test("every connection the app makes is admitted", () => {
+    for (const url of [
+      "ws://127.0.0.1:52011/v1/hc",
+      "ws://127.0.0.1:61000/abc",
+      "ws://localhost:52011/v1/push",
+      "http://127.0.0.1:52011/v1/e2ee",
+      "wss://dori.ninehills.tech/v1/client",
+      "https://dori.ninehills.tech/v1/pair/abc",
+      "wss://stt-rt.soniox.com/transcribe-websocket",
+      "wss://stt-rt.eu.soniox.com/transcribe-websocket",
+      "https://o1.ingest.us.sentry.io/api/4/envelope/",
+    ])
+      expect({ url, admitted: cspAdmits(connect(DSN), url) }).toEqual({ url, admitted: true });
   });
 });

@@ -121,8 +121,8 @@ test("M14: attended replacement needs another current client, not the host or ol
   expect(viewOf(mergeAtDoor(WITH_OTHER, [], [record]).stored).members.has(FRESH.pub)).toBe(true);
 });
 
-test("a readmit's card nonce is unique in the mesh, except for an identical replacement", () => {
-  const reused = readmitFixture({ fields: { nonce: nonce(3) } });
+test("a readmit's card nonce is unused by its holder and other readmits, except for an identical replacement", () => {
+  const reused = readmitFixture({ holder: A, fields: { nonce: nonce(3) } });
   expect(door(reused, SOLE)).toMatchObject({ ok: false, reason: "card nonce reused" });
   const one = readmitFixture();
   const past = [...SOLE, one];

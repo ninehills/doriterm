@@ -3,7 +3,7 @@ import { Button, cn, EmptyState, IconButton, SegmentedControl, Spinner, useT } f
 import { FileText, FileWarning, GitBranch } from "lucide-react";
 import { CopyButton, WrapToggle } from "../viewer/text-controls.tsx";
 import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
-import type { Panels } from "../workspace/use-panels.ts";
+import type { Panels } from "../panels/use-panels.ts";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { CHANGES_COMMITTED } from "./changes-kind.ts";
 import type { DiffMode } from "./diff-view.tsx";
@@ -204,6 +204,8 @@ export function DiffPaneView(props: {
           ) : null}
           <div
             data-slot="diff-body"
+            role="region"
+            aria-label={`Changed lines in ${path}`}
             tabIndex={0}
             className="flex min-h-0 flex-1 flex-col py-2 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
           >

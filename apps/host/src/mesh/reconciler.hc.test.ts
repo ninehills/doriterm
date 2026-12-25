@@ -64,7 +64,8 @@ async function mesh(names: readonly string[], sshTarget?: string) {
   const clock = new FakeClock();
   let current = viewOf(self.member, ...members.map((core) => core.member));
   const policy = new DialPolicy({ clock, random: seededRandom(5), onDue: () => undefined });
-  await local.serve(new LineGrants({ view: () => current, policy, dial: dialCore(members) }));
+  const lines = new LineGrants({ view: () => current, policy, dial: dialCore(members) });
+  await local.serve(lines);
   const machines = recorded(self.control.machines);
   const reconciler = new Reconciler({
     machines,
@@ -73,6 +74,7 @@ async function mesh(names: readonly string[], sshTarget?: string) {
     selfHostId: self.member.hostId,
     clock,
     log: () => undefined,
+    reachedCore: (hostId) => lines.reachedCore(hostId),
   });
   const run = (view: MeshView): Promise<void> => {
     current = view;
@@ -218,6 +220,24 @@ describe("the reconciler against real hc (R-1, R-2, R-9, R-10, R-11)", () => {
     },
     LONG,
   );
+
+  test("a line that reaches a core other than its card's, both listed, removes neither entry and names both cores (#1735)", async () => {
+    const { self, members, machines, reconciler, run, list } = await mesh(["b", "c"]);
+    const [b, c] = members;
+    if (b === undefined || c === undefined) throw new Error("cores");
+    await self.control.machines.add("old", directVia(b));
+    await self.control.machines.add("other", directVia(c));
+    const before = (await list()).map(shapeOf).toSorted();
+    const card = { ...b.member, hcId: c.control.coreId };
+    machines.calls.length = 0;
+    await run(viewOf(self.member, card));
+    expect(machines.calls.some((call) => call.startsWith("rm "))).toBe(false);
+    expect((await list()).map(shapeOf).toSorted()).toEqual(before);
+    expect(reconciler.status.get(b.member.hostId)).toEqual({
+      state: "stuck",
+      reason: `core mismatch: b's line reached core ${b.control.coreId}, its card names core ${c.control.coreId}`,
+    });
+  });
 
   test(
     "a member's core already added with a via command is migrated to the mesh line, and the note says it was a command",

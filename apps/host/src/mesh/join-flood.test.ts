@@ -1,6 +1,6 @@
 import { CloseCode } from "@doriface/crypto";
 import { memoryLinkPair, type MemoryEnd } from "@doriface/crypto/testing";
-import { MAX_RECORDS } from "@doriface/mesh";
+import { MAX_STORED_RECORDS } from "@doriface/mesh";
 import { afterEach, describe, expect, test } from "bun:test";
 import { failure, inviteDeps, joinerContext, ownOf, removeSides, runJoin, side } from "../testing/join-harness.ts";
 import { signPubOf } from "../testing/mesh-history.ts";
@@ -64,7 +64,7 @@ describe("section 10.2: a known line the join cannot consume closes the session 
     const joined = failure(runJoiner(new MeshLines(joinerEnd, JOINER_EXPECTS), joinerContext(b, a)));
     inviter.send({ t: "offer", mesh: a.mesh.read()?.meshId ?? "", inviter: signPubOf(a.m), nonce: "n" });
     await inviter.next();
-    for (let sent = 0; sent <= MAX_RECORDS; sent += 256)
+    for (let sent = 0; sent <= MAX_STORED_RECORDS; sent += 256)
       inviter.send({ t: "records", records: Array(256).fill(found) });
     expect(await joined).toBe("the welcome holds more records than a mesh may");
     expect(joinerEnd.closeCode).toBe(CloseCode.CryptoFailure);

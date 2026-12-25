@@ -1,4 +1,4 @@
-import { DEFAULT_PUSH_PREFS } from "@doriface/protocol";
+import { DEFAULT_PUSH_PREFS, muteKey } from "@doriface/protocol";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   CLAUDE_AFTER_SCREEN,
@@ -10,6 +10,7 @@ import {
   CLAUDE_STEPS_SCREEN,
 } from "../../../../packages/protocol/src/testing/prompt-screens.ts";
 import { verifyVapid } from "../testing/push-receiver.ts";
+import { NOTICE_READ_TIMEOUT_MS } from "./notice-read.ts";
 import { ENDPOINT, HOST_ID, type Rig, rig, statusEvent, terminal } from "../testing/push-rig.ts";
 
 const rigs: Rig[] = [];
@@ -94,6 +95,32 @@ describe("who gets a notice", () => {
     expect(r.posted).toHaveLength(1);
   });
 
+  test("a machine muted by its core id stays muted on its own host, where its terminals have no machine (#2567)", async () => {
+    const r = await subscribed();
+    r.core.self = "core-box";
+    r.core.machines = [{ name: "studio", id: "core-host" }];
+    r.service.attach(r.core);
+    r.service.setPrefs("device-a", ENDPOINT, { ...DEFAULT_PUSH_PREFS, muted: [muteKey("core-box")] });
+    await r.service.event(statusEvent("t1", { state: "done" }));
+    expect(r.posted).toHaveLength(0);
+    await r.service.event(statusEvent("t2", { state: "done" }, "studio"));
+    expect(r.posted).toHaveLength(1);
+    // As hc sends it from an added machine: the address carries the machine and the event names none.
+    await r.service.event(statusEvent("studio/t3", { state: "done" }));
+    expect(r.posted).toHaveLength(2);
+  });
+
+  test("a machine added after the ids were read is looked up again, so its mute holds from its first notice", async () => {
+    const r = await subscribed();
+    r.service.setPrefs("device-a", ENDPOINT, { ...DEFAULT_PUSH_PREFS, muted: [muteKey("core-lab")] });
+    await r.service.event(statusEvent("t1", { state: "done" }));
+    expect(r.core.coreReads).toBe(1);
+    r.core.machines = [...r.core.machines, { name: "lab", id: "core-lab" }];
+    await r.service.event(statusEvent("t2", { state: "done" }, "lab"));
+    expect(r.core.coreReads).toBe(2);
+    expect(r.posted).toHaveLength(1);
+  });
+
   test("a revoked device gets nothing, even before its subscriptions are pruned", async () => {
     const r = await subscribed();
     r.paired.delete("device-a");
@@ -123,6 +150,35 @@ describe("who gets a notice", () => {
     );
     expect(accepted).toEqual(endpoints.map(() => false));
     expect(r.store.list()).toEqual([]);
+  });
+});
+
+describe("reading the terminal a notice names (#1929)", () => {
+  test("a terminal read that never answers still posts the notice once its short bound passes", async () => {
+    const r = await subscribed();
+    r.core.hang = true;
+    const event = r.service.event(statusEvent("t1", { state: "done" }));
+    expect(r.posted).toHaveLength(0);
+    expect(r.timers.map((timer) => timer.ms)).toEqual([NOTICE_READ_TIMEOUT_MS]);
+    r.timers[0]?.step();
+    await event;
+    const [notice] = await r.notices();
+    expect(notice).toMatchObject({ k: "done" });
+    expect(r.service.resolve(String(Reflect.get(Object(notice), "n")))?.context).toEqual({ machine: "build-box" });
+  });
+
+  test("a permission notice reads its terminal once, for the prompt and for its name alike", async () => {
+    const r = await subscribed();
+    const asking = { state: "blocked", kind: "permission", app: "claude-code" };
+    r.core.terminals.set("t3", terminal("t3", asking));
+    r.core.screens.set("t3", CLAUDE_PROMPT_SCREEN);
+    await r.service.event(statusEvent("t3", asking));
+    expect(r.core.terminalReads).toBe(1);
+    expect(r.timers).toEqual([]);
+    const [notice] = await r.notices();
+    const entry = r.service.resolve(String(Reflect.get(Object(notice), "n")));
+    expect(entry?.mark?.terminal).toBe("t3");
+    expect(entry?.context).toMatchObject({ machine: "build-box", agent: "claude-code" });
   });
 });
 

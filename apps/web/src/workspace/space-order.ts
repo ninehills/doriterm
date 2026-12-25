@@ -1,6 +1,6 @@
+import { t, useCommittedRef } from "@doriface/ui";
 import { moveSpace as movedIn } from "@doriface/protocol/layout";
-import { t } from "@doriface/ui";
-import { useCallback, useRef } from "react";
+import { useCallback } from "react";
 import { spacePlace } from "./space-place.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
 
@@ -22,11 +22,13 @@ export function useSpaceMove(
   layouts: readonly MachineLayout[],
   refused: (message: string) => void,
 ): (id: string, to: number) => void {
-  const latest = useRef({ layouts, refused });
-  latest.current = { layouts, refused };
-  return useCallback((id: string, to: number): void => {
-    void moveSpace(latest.current.layouts, id, to).catch((cause: unknown) => {
-      latest.current.refused(cause instanceof Error ? cause.message : String(cause));
-    });
-  }, []);
+  const latest = useCommittedRef({ layouts, refused });
+  return useCallback(
+    (id: string, to: number): void => {
+      void moveSpace(latest.current.layouts, id, to).catch((cause: unknown) => {
+        latest.current.refused(cause instanceof Error ? cause.message : String(cause));
+      });
+    },
+    [latest],
+  );
 }

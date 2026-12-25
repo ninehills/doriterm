@@ -5,12 +5,11 @@
  * every measured launch after it is a returning user's cold launch, whose restored terminal shows that prompt.
  */
 import { chromium, type Browser, type Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Core, corePids, liveTerminals } from "./core-rpc.ts";
 import { cdpSocket, launchTiming, type RunningApp, startApp } from "./launch-timing.ts";
-import { treePids } from "./process-memory.ts";
+import { endProcesses, treePids } from "./process-memory.ts";
 
 export const WINDOWS = process.platform === "win32";
 /**
@@ -96,14 +95,7 @@ export async function quit(app: RunningApp, browser: Browser | undefined, keep: 
   } catch {
     // The browser endpoint is already gone with the app.
   }
-  for (const left of tree) {
-    try {
-      if (WINDOWS) execFileSync("taskkill", ["/F", "/T", "/PID", String(left)], { stdio: "ignore" });
-      else process.kill(left, "SIGKILL");
-    } catch {
-      // That process had already exited.
-    }
-  }
+  endProcesses(tree);
 }
 
 async function pressNewTab(page: Page): Promise<void> {
@@ -169,9 +161,12 @@ export async function seed(label: Label, scale: number, forceScale: boolean): Pr
     await page.addLocatorHandler(consent, (choice) => choice.getByRole("button", { name: "Decline all" }).click(), {
       times: 1,
     });
-    await page.waitForSelector("#root > *", { timeout: 60_000 });
-    const use = page.getByRole("button", { name: "Use this computer" });
-    if (await use.isVisible({ timeout: 30_000 }).catch(() => false)) await use.click();
+    // Which screen this is shows only after "Starting Doriterm", and the question may cover it: it hides the page from
+    // getByRole, not its buttons.
+    const button = (name: string) => page.getByRole("button", { name, includeHidden: true });
+    const use = button("Use this computer");
+    await use.or(button("New tab")).or(button("New terminal")).first().waitFor({ timeout: 60_000 });
+    if (await use.isVisible()) await use.click();
     await pressNewTab(page);
     const terminal = page.locator("[data-focused='true'] [data-terminal]");
     await terminal.getByRole("textbox").focus({ timeout: 60_000 });

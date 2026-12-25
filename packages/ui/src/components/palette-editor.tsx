@@ -2,6 +2,9 @@ import { useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import { ColorSwatch } from "./color-swatch.tsx";
 
+// ANSI slots keep their identity when a theme changes or two slots share a color.
+const ANSI_SLOTS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] as const;
+
 export interface PaletteEditorProps {
   /** The 16 terminal colours, ansi0..ansi15, as #rrggbb. */
   readonly colors: readonly string[];
@@ -22,17 +25,23 @@ export function PaletteEditor({ colors, selected, onSelect, showValues = true, c
       aria-label={t("Terminal palette")}
       className={cn("grid grid-cols-4 gap-1 sm:grid-cols-8", className)}
     >
-      {colors.map((color, index) => (
-        <ColorSwatch
-          key={index}
-          color={color}
-          label={`${index}`}
-          {...(showValues ? { value: color } : {})}
-          selected={index === selected}
-          aria-label={showValues ? t("palette {index}, {color}", { index, color }) : t("palette {index}", { index })}
-          onClick={() => onSelect(index)}
-        />
-      ))}
+      {ANSI_SLOTS.map((slot) => {
+        const color = colors[slot];
+        if (color === undefined) return null;
+        return (
+          <ColorSwatch
+            key={slot}
+            color={color}
+            label={`${slot}`}
+            {...(showValues ? { value: color } : {})}
+            selected={slot === selected}
+            aria-label={
+              showValues ? t("palette {index}, {color}", { index: slot, color }) : t("palette {index}", { index: slot })
+            }
+            onClick={() => onSelect(slot)}
+          />
+        );
+      })}
     </div>
   );
 }

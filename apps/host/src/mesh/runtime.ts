@@ -76,6 +76,7 @@ export class MeshRuntime {
       clock,
       log,
       reserve: (hostId) => this.lines.reserveAdd(hostId),
+      reachedCore: (hostId) => this.lines.reachedCore(hostId),
     });
     this.driver = new MeshDriver({
       reconciler: this.reconciler,
@@ -114,9 +115,10 @@ export class MeshRuntime {
     });
   }
 
-  /** Any authenticated session from a member, an hc line or a sync session, is its presence (section 8.2). */
-  presence(signPub: string): void {
-    this.policy.presence(signPub);
+  /** Any authenticated session from a member shows that it is online (section 8.2). */
+  presence(signPub: string, stream: SecureLink["stream"]): void {
+    if (stream === "mesh") this.gossip.syncedBy(signPub);
+    else this.policy.presence(signPub);
   }
 
   #due(member: string, reason: DueReason): void {

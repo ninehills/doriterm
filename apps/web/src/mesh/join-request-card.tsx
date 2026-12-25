@@ -1,3 +1,4 @@
+import { useMachineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
 import { Button, IconButton, cn, t, useT } from "@doriface/ui";
 import { Bot, Monitor, Smartphone, X } from "lucide-react";
@@ -6,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useWidthTier } from "../layout/width-tier.ts";
 import { formatAge } from "../workspace/model.ts";
 import { useNow } from "../workspace/use-now.ts";
-import { refusalText, settledText } from "./attention.tsx";
+import { refusalText, settledText } from "./join-answer-text.ts";
 import { pendingAnswer } from "./groups.ts";
 import { holderOf, type JoinRequest } from "./mesh-reader.ts";
 import { useJoinAnswer } from "./use-join-answer.ts";
@@ -138,7 +139,7 @@ function Card({ request, holder, now, more, compact, onAnswer, onLater }: CardPr
           {translate("Update the inviting machine to compare a join code.")}
         </p>
       ) : (
-        <p aria-label={translate("Join code")} className="font-mono text-2xl tabular-nums">
+        <p aria-label={translate("Join code")} data-selectable="all" className="font-mono text-2xl tabular-nums">
           {join.code}
         </p>
       )}
@@ -167,6 +168,7 @@ function Card({ request, holder, now, more, compact, onAnswer, onLater }: CardPr
  */
 export function JoinRequestCard({ connection }: { readonly connection: HcConnection }) {
   useT();
+  const attachedName = useMachineName(connection);
   const { read, answer } = useMesh(connection);
   const now = useNow();
   const compact = useWidthTier() === "compact";
@@ -203,7 +205,7 @@ export function JoinRequestCard({ connection }: { readonly connection: HcConnect
         <Card
           key={first.join.nonce}
           request={first}
-          holder={read.phase === "ready" ? holderOf(first, read.status) : connection.hello.core.name}
+          holder={read.phase === "ready" ? holderOf(first, read.status) : attachedName}
           now={now}
           more={waiting.length - 1}
           compact={compact}

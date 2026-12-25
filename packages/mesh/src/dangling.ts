@@ -2,7 +2,8 @@
 // waits in a pool of at most MAX_DANGLING records, oldest dropped first, and joins the set when what it waits for lands.
 
 import { door, holds, missingFor, type RefusalReason, shareIndex } from "./door.ts";
-import { cardOf, hashOf, isSigned, parseRecord, verifyCard } from "./records/codec.ts";
+import { admittedBy } from "./overflow.ts";
+import { hashOf, isSigned, parseRecord } from "./records/codec.ts";
 import { MAX_DANGLING, type Signed } from "./records/types.ts";
 
 export interface DoorMerge {
@@ -19,13 +20,9 @@ export interface DoorMerge {
 /** One delivery of a record: a copy with another signature is another delivery, so a forged copy never shadows the real one. */
 const copy = (record: Signed): string => `${hashOf(record)} ${record.sig}`;
 
-/** The signPub a stored found or admit lets sign: the subject of its card. */
 function admittedKey(record: Signed): string | undefined {
   const body = parseRecord(record);
-  if (body?.type === "readmit") return body.subject.signPub;
-  if (body?.type !== "found" && body?.type !== "admit") return undefined;
-  const card = cardOf(body);
-  return card === undefined ? undefined : verifyCard(card)?.signPub;
+  return body === undefined ? undefined : admittedBy(body);
 }
 
 /**

@@ -1,9 +1,8 @@
-import { Button, useT } from "@doriface/ui";
-import { useState } from "react";
+import { Button, buttonVariants, useT } from "@doriface/ui";
+import { lazy, Suspense, useState, useTransition } from "react";
 import { useConnection } from "../connection/store.ts";
 import { isIos, runsInstalled } from "../device/install.ts";
 import { useStorageMark } from "../storage/storage-mark.ts";
-import { ConnectDeviceSheet } from "../workspace/connect-device-dialog.tsx";
 import { RestoreEntry } from "../restore/restore-entry.tsx";
 import type { PairingOffer } from "./fragment.ts";
 import { InstallGuideCard } from "./install-guide-card.tsx";
@@ -11,16 +10,37 @@ import { InviteField } from "./invite-field.tsx";
 import { MeshJoinGuide } from "./mesh-join-guide.tsx";
 import { StorageMarkNotice } from "./storage-mark-notice.tsx";
 
+const ConnectDeviceSheet = lazy(() =>
+  import("../workspace/connect-device-dialog.tsx").then((module) => ({ default: module.ConnectDeviceSheet })),
+);
+
+function InstalledNotice() {
+  const t = useT();
+  const ios = isIos();
+  return (
+    <p className="max-w-measure text-prose text-muted-foreground">
+      {ios
+        ? t(
+            "This app has its own storage, so it starts as a device of its own and is not paired with anything yet. An app added to the Home Screen keeps separate storage from the Safari tab you installed it from, which is why it asks again. If this app was paired before, iOS cleared its data (it can do that to a Home Screen app's storage), so it needs pairing once more; your machines and their terminals are untouched. Opening or pasting an invite below pairs it in place.",
+          )
+        : t(
+            "This app has its own storage, so it starts as a device of its own and is not paired with anything yet. An installed app keeps separate storage from the tab you installed it from, which is why it asks again. If this app was paired before, the browser cleared its data, so it needs pairing once more. Opening or pasting an invite below pairs it in place.",
+          )}
+    </p>
+  );
+}
+
 /** The same entry point for a fresh tab and a separate, empty iOS home-screen storage partition. */
 export function JoinEntry({ onOffer }: { readonly onOffer: (offer: PairingOffer) => void }) {
   const t = useT();
   const connection = useConnection();
   const [connecting, setConnecting] = useState(false);
+  const [pending, startConnecting] = useTransition();
   const mark = useStorageMark();
   const marked = mark.kind !== "new" && connection.phase === "unconfigured";
   const restoreFirst = marked && mark.kind === "cleared";
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-4 py-10 md:px-6">
+    <main className="mx-auto flex min-h-dvh w-full max-w-[calc(var(--container-measure)+3rem)] flex-col justify-center gap-5 px-4 py-10 text-base md:px-6">
       <h1 className="text-2xl font-semibold text-balance">{t("Join a mesh")}</h1>
       <p className="max-w-measure text-base text-muted-foreground">
         {t(
@@ -30,24 +50,18 @@ export function JoinEntry({ onOffer }: { readonly onOffer: (offer: PairingOffer)
       {marked ? (
         <StorageMarkNotice mark={mark} />
       ) : runsInstalled() && connection.phase === "unconfigured" ? (
-        <p className="max-w-measure text-prose text-muted-foreground">
-          {isIos()
-            ? t(
-                "This app has its own storage, so it starts as a device of its own and is not paired with anything yet. An app added to the Home Screen keeps separate storage from the Safari tab you installed it from, which is why it asks again. If this app was paired before, iOS cleared its data (it can do that to a Home Screen app's storage), so it needs pairing once more; your machines and their terminals are untouched. Opening or pasting an invite below pairs it in place.",
-              )
-            : t(
-                "This app has its own storage, so it starts as a device of its own and is not paired with anything yet. An installed app keeps separate storage from the tab you installed it from, which is why it asks again. If this app was paired before, the browser cleared its data, so it needs pairing once more. Opening or pasting an invite below pairs it in place.",
-              )}
-        </p>
+        <InstalledNotice />
       ) : null}
       {connection.phase === "open" ? (
         <>
-          <Button size="lg" onClick={() => setConnecting(true)}>
+          <Button size="lg" loading={pending} onClick={() => startConnecting(() => setConnecting(true))}>
             {t("Connect a device")}
           </Button>
-          {connecting ? (
-            <ConnectDeviceSheet connection={connection.connection} onClose={() => setConnecting(false)} />
-          ) : null}
+          <Suspense fallback={null}>
+            {connecting ? (
+              <ConnectDeviceSheet connection={connection.connection} onClose={() => setConnecting(false)} />
+            ) : null}
+          </Suspense>
           <h2 className="border-t border-border pt-4 font-semibold text-foreground">
             {t("Have an invite from another machine?")}
           </h2>
@@ -64,9 +78,9 @@ export function JoinEntry({ onOffer }: { readonly onOffer: (offer: PairingOffer)
         </div>
       ) : null}
       {connection.phase === "open" ? null : (
-        <Button size="lg" variant="ghost" render={<a href="/settings#connect" />}>
+        <a className={buttonVariants({ size: "lg" })} href="/settings#connect">
           {t("From a terminal")}
-        </Button>
+        </a>
       )}
     </main>
   );

@@ -5,6 +5,14 @@ export function ConnectingState() {
   const t = useT();
   const shown = useShownAfter(true);
   return shown ? (
-    <EmptyState icon={<Spinner />} title={t("Connecting to your host")} description={t("Opening the session.")} />
+    <EmptyState
+      icon={
+        <span className="grid size-8 place-items-center">
+          <Spinner />
+        </span>
+      }
+      title={t("Connecting to your host")}
+      description={t("Opening the session.")}
+    />
   ) : null;
 }

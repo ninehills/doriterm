@@ -5,7 +5,7 @@ import type { Zone } from "../layout/drop-zone.ts";
 import { tabKey } from "../layout/view.ts";
 import { awayCore, findTerminal, landingPane, type LayoutTab, localOf } from "./layout-model.ts";
 import type { SpaceDrop } from "./space-drop.tsx";
-import { draggedTab } from "./terminal-drag.tsx";
+import { draggedTab } from "./tab-identifiers.ts";
 import { paneToTabWrite, tabDropWrite, terminalDropWrite, withoutPane } from "./terminal-drop.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
 
@@ -149,9 +149,9 @@ export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }
       const drop = { tab: tab.id, target: target.pane, zone: target.zone };
       const fresh = { pane: freshId("p"), container: freshId("s") };
       let shown: string | null = null;
-      const written = await layout.edit((doc) => {
+      const written = await layout.edit((doc, trial) => {
         const write = terminalDropWrite(doc, localOf(address), drop, fresh, core);
-        shown = write?.pane ?? null;
+        if (trial !== true) shown = write?.pane ?? null;
         return write?.doc ?? null;
       });
       if (written && shown !== null) show(tab.key, shown);
@@ -192,10 +192,9 @@ export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }
       const newTab = freshId("tb");
       let createdTab: string | null = null;
       let createdPane: string | null = null;
-      const written = await layout.edit((doc) => {
+      const written = await layout.edit((doc, trial) => {
         const write = paneToTabWrite(doc, tab.id, pane, newTab, layout.pins);
-        createdTab = write?.tab ?? null;
-        createdPane = write?.pane ?? null;
+        if (trial !== true) [createdTab, createdPane] = [write?.tab ?? null, write?.pane ?? null];
         return write?.doc ?? null;
       });
       if (!written || createdTab === null || createdPane === null) return null;

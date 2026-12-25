@@ -1,5 +1,6 @@
 import type { BrowserWindowConstructorOptions, WebPreferences } from "electron";
-import { DICTATION_ARG, RELAY_TRAFFIC_ARG, VERSION_ARG, type DesktopPlatform } from "../shared/bridge.ts";
+import { DICTATION_ARG, MATERIAL_ARG, RELAY_TRAFFIC_ARG, VERSION_ARG, type DesktopPlatform } from "../shared/bridge.ts";
+import { TRANSPARENT_BACKGROUND, type WindowMaterial } from "./window-material.ts";
 
 /** The web app's top row (sidebar and Settings headers, h-11) that the window buttons share. */
 export const TITLEBAR_ROW_HEIGHT = 44;
@@ -47,9 +48,12 @@ export const MAC_RAIL_WIDTH = 76;
 
 /**
  * The web app reads --titlebar-inset-start to keep what it draws in the top-left corner out from under the window
- * buttons. Full screen hides the buttons, so the shell removes this sheet there.
+ * buttons. Full screen hides the buttons, so the shell removes this sheet there. A medium-width window swaps in
+ * --sidebar-rail-width-medium (64 px), which would put the rail's edge through the green button, so it is pinned too.
+ * insertCSS sheets cascade before the page's own, so a plain :root here loses to the tokens' :root for every variable
+ * the page also defines (both rail widths): :root:root outranks it.
  */
-export const MAC_INSET_CSS = `:root { --titlebar-inset-start: ${TITLEBAR_INSET_START}px; --sidebar-rail-width: ${MAC_RAIL_WIDTH}px; }`;
+export const MAC_INSET_CSS = `:root:root { --titlebar-inset-start: ${TITLEBAR_INSET_START}px; --sidebar-rail-width: ${MAC_RAIL_WIDTH}px; --sidebar-rail-width-medium: ${MAC_RAIL_WIDTH}px; }`;
 
 export function secureWebPreferences(
   preload: string,
@@ -123,6 +127,7 @@ export function windowOptions(
   platform: DesktopPlatform,
   webPreferences: WebPreferences,
   look: WindowLook,
+  material?: WindowMaterial,
 ): BrowserWindowConstructorOptions {
   const base: BrowserWindowConstructorOptions = {
     title: "Doriterm",
@@ -130,8 +135,15 @@ export function windowOptions(
     minWidth: MIN_WINDOW_SIZE.width,
     minHeight: MIN_WINDOW_SIZE.height,
     show: false,
-    backgroundColor: look.background,
-    webPreferences,
+    backgroundColor: material === undefined ? look.background : TRANSPARENT_BACKGROUND,
+    ...(material !== undefined && "vibrancy" in material
+      ? { ...material, visualEffectState: "followWindow" as const }
+      : material),
+    // A window over a material tells its page so: only there does the preload offer the workspace's opacity over it.
+    webPreferences:
+      material === undefined
+        ? webPreferences
+        : { ...webPreferences, additionalArguments: [...(webPreferences.additionalArguments ?? []), MATERIAL_ARG] },
   };
   if (platform !== "darwin") return base;
   return { ...base, titleBarStyle: "hiddenInset", trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION } };

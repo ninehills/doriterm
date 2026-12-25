@@ -18,10 +18,13 @@ const sentence = (reason: string): string => `${reason.charAt(0).toUpperCase()}$
 
 const MALFORMED = "The relay's answer is malformed.";
 
-/** What the relay answered for one slot, before it is checked against a code. */
+/**
+ * What the relay answered for one slot, before it is checked against a code. `refused` marks the relay's own answer that
+ * no host holds the slot (its 404); an unreachable relay or another status is a failure that may pass, not a refusal.
+ */
 export type SlotAnswer =
   | { readonly ok: true; readonly record: PairSlotRecord }
-  | { readonly ok: false; readonly reason: string };
+  | { readonly ok: false; readonly reason: string; readonly refused?: true };
 
 /**
  * Asks the relay which host holds `slot`. The answer is untrusted: the host's signature over its slot and Noise key
@@ -34,10 +37,12 @@ export async function lookupSlot(slot: string, relayUrl: string, signal?: AbortS
   } catch {
     return { ok: false, reason: t("The relay cannot be reached. Check the network and try again.") };
   }
-  if (response.status === 404)
-    return { ok: false, reason: t("No host is pairing with this code. It may have expired.") };
-  if (!response.ok)
+  if (response.status === 404) {
+    return { ok: false, refused: true, reason: t("No host is pairing with this code. It may have expired.") };
+  }
+  if (!response.ok) {
     return { ok: false, reason: t("The relay answered {status}. Try a new code.", { status: response.status }) };
+  }
   const body: unknown = await response.json().catch(() => null);
   const hostId = field(body, "hostId");
   const noise = field(body, "noiseStaticPub");
@@ -65,7 +70,7 @@ export async function lookupSlot(slot: string, relayUrl: string, signal?: AbortS
 
 /** The offer for a whole `code` from its slot's answer, checked now: the answer may have been asked for earlier. */
 export function offerFromSlot(answer: SlotAnswer, code: string, relayUrl: string, now = Date.now()): PairingParse {
-  if (!answer.ok) return answer;
+  if (!answer.ok) return { ok: false, reason: answer.reason };
   const verdict = pairSlotVerdict(answer.record, slotOf(code), now);
   if (verdict !== "signed") return { ok: false, reason: sentence(pairSlotRefusal(verdict)) };
   const { hostId, noiseStaticPub, signPub } = answer.record;

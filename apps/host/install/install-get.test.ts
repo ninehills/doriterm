@@ -2,9 +2,15 @@ import { afterEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { releasePublicKey, signRelease } from "@doriface/crypto";
 
-// install.sh as release.yml publishes it: stamped with its tag, so it installs that release (#1969).
-const SCRIPT = readFileSync(join(import.meta.dir, "install.sh"), "utf8");
+// install.sh as release.yml publishes it: stamped with its tag, so it installs that release (#1969). It trusts a test
+// key in place of the release key, so the rig can sign its releases.
+const SECRET = new Uint8Array(32).fill(9);
+const SCRIPT = readFileSync(join(import.meta.dir, "install.sh"), "utf8").replace(
+  /^RELEASE_KEYS=".*"$/m,
+  `RELEASE_KEYS="${releasePublicKey(SECRET)}"`,
+);
 const sha256 = (text: string): string => new Bun.CryptoHasher("sha256").update(text).digest("hex");
 
 const roots: string[] = [];
@@ -45,7 +51,6 @@ function rig(options: Options) {
     "#!/bin/sh",
     `echo "doriface-host $*" >> "${log}"`,
     `if [ "$1" = --help ]; then echo "${options.autoUpdate === false ? "" : "  --auto-update <ch>"}"; fi`,
-    `if [ "$1" = verify-release ]; then [ "$(cat "$3")" = valid ] && exit 0; exit 1; fi`,
     "",
   ].join("\n");
   for (const [name, base] of [
@@ -55,9 +60,16 @@ function rig(options: Options) {
     if (!options.on.includes(name) || base === undefined) continue;
     mkdirSync(base, { recursive: true });
     writeFileSync(join(base, "doriface-host-linux-x64"), host);
-    writeFileSync(join(base, "SHA256SUMS.txt"), `${sha256(host)}  doriface-host-linux-x64\n`);
-    if ((options.signature ?? "valid") !== "none")
-      writeFileSync(join(base, "SHA256SUMS.txt.sig"), options.signature ?? "valid");
+    const sums = `${sha256(host)}  doriface-host-linux-x64\n`;
+    writeFileSync(join(base, "SHA256SUMS.txt"), sums);
+    const signature = options.signature ?? "valid";
+    if (signature !== "none")
+      writeFileSync(
+        join(base, "SHA256SUMS.txt.sig"),
+        signature === "valid"
+          ? signRelease(new TextEncoder().encode(sums), SECRET)
+          : `${Buffer.alloc(64).toString("base64")}\n`,
+      );
   }
   if (options.unstampedManifest === true) {
     const manifestDir = join(root, "get", "host", "stable");
@@ -94,15 +106,13 @@ function rig(options: Options) {
   return { run, root };
 }
 
-test("a stamped install.sh downloads its release from GET_ORIGIN, has the binary check the signature, and updates itself", () => {
+test("a stamped install.sh downloads its release from GET_ORIGIN, checks the signature itself, and updates itself", () => {
   const result = rig({ on: ["get", "github"] }).run();
   expect(result.code).toBe(0);
   expect(result.out).toContain("/get/v/0.1.17");
   expect(result.out).not.toContain("/github/");
-  expect(result.calls.slice(0, 2)).toEqual([
-    "systemctl --user show-environment",
-    expect.stringMatching(/^doriface-host verify-release .*SHA256SUMS\.txt .*SHA256SUMS\.txt\.sig$/),
-  ]);
+  expect(result.out).toContain("\nSHA256SUMS.txt is signed by a Doriterm release key\n");
+  expect(result.calls.slice(0, 2)).toEqual(["systemctl --user show-environment", "doriface-host --help"]);
   expect(result.installed).toBe(true);
   expect(result.execStart).toEndWith("--auto-update stable");
 });
@@ -155,9 +165,7 @@ test("an unstamped install.sh resolves the latest version from GET_ORIGIN/host/s
   const result = rig({ on: ["get"], release: "v0.1.18", unstampedManifest: true }).run();
   expect(result.code).toBe(0);
   expect(result.out).toContain("/get/v/0.1.18");
-  expect(result.calls.slice(0, 2)).toEqual([
-    "systemctl --user show-environment",
-    expect.stringMatching(/^doriface-host verify-release .*SHA256SUMS\.txt .*SHA256SUMS\.txt\.sig$/),
-  ]);
+  expect(result.out).toContain("\nSHA256SUMS.txt is signed by a Doriterm release key\n");
+  expect(result.calls.slice(0, 2)).toEqual(["systemctl --user show-environment", "doriface-host --help"]);
   expect(result.installed).toBe(true);
 });

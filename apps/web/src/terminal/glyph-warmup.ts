@@ -16,6 +16,32 @@ const PER_SLICE = 2;
 /** Idle time a slice needs left before it starts, so none runs into the next frame. */
 const SLICE_MS = 12;
 
+/** Bytes at or above 0x80 in any of a word's four: only such a word can hold a wide character's lead byte. */
+const HIGH_BITS = 0x80808080;
+
+/**
+ * Whether `bytes` hold a wide character's lead byte. Output is mostly ASCII, so four bytes are read at a time and only a
+ * word with a byte at or above 0x80 is looked into: a per-byte callback over every chunk of a flood was a twelfth of the
+ * page's main-thread time.
+ */
+function hasWideLead(bytes: Uint8Array): boolean {
+  // Words are read from the first four-byte boundary; a typed array view cannot start between two.
+  const head = (4 - (bytes.byteOffset & 3)) & 3;
+  const count = bytes.length > head ? (bytes.length - head) >>> 2 : 0;
+  if (count === 0) return leadIn(bytes, 0, bytes.length);
+  if (leadIn(bytes, 0, head)) return true;
+  const words = new Uint32Array(bytes.buffer, bytes.byteOffset + head, count);
+  for (let word = 0; word < count; word++) {
+    if (((words[word] ?? 0) & HIGH_BITS) !== 0 && leadIn(bytes, head + word * 4, head + word * 4 + 4)) return true;
+  }
+  return leadIn(bytes, head + count * 4, bytes.length);
+}
+
+function leadIn(bytes: Uint8Array, from: number, to: number): boolean {
+  for (let at = from; at < to; at++) if ((bytes[at] ?? 0) >= FIRST_WIDE_LEAD) return true;
+  return false;
+}
+
 /** Characters already laid out, per font: the browser's fallback cache is per page, shared by every view. */
 const warmed = new Map<string, Set<string>>();
 
@@ -54,7 +80,7 @@ export class GlyphWarmup {
   note(bytes: Uint8Array): void {
     if (this.#stopped) return;
     // Without a lead byte of a wide character, there is nothing to decode; a split character waits in the decoder.
-    if (!bytes.some((byte) => byte >= FIRST_WIDE_LEAD)) {
+    if (!hasWideLead(bytes)) {
       this.#decoder.decode(bytes, { stream: true });
       return;
     }
@@ -88,13 +114,19 @@ export class GlyphWarmup {
     if (this.#queue.length === 0 || this.#scheduled) return;
     this.#scheduled = true;
     // Observable while there is work left: a test waits for it, never for a time.
-    this.#element.dataset["glyphWarmup"] = "busy";
+    if (this.#element.dataset["glyphWarmup"] !== "busy") this.#element.dataset["glyphWarmup"] = "busy";
     this.#schedule((deadline) => this.#slice(deadline));
   }
 
   #slice(deadline: IdleDeadline): void {
     this.#scheduled = false;
     if (this.#stopped) return;
+    // On a busy display the entire idle interval can be shorter than one step. Don't add and remove an
+    // empty row on every frame while waiting for enough time to lay out the first pair.
+    if (deadline.timeRemaining() <= SLICE_MS) {
+      this.#wake();
+      return;
+    }
     const scale = this.#scaleOf();
     const host = this.#element.ownerDocument.createElement("div");
     // A row and wide cells as the renderer makes them: a bare element lays the text out under other rules, and the

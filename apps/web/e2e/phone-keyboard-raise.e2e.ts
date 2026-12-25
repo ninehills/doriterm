@@ -57,6 +57,9 @@ async function openTerminal(page: Page, name: RegExp): Promise<void> {
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.click();
   await expect(page.locator("[data-terminal]")).toContainText("$", { timeout: 15_000 });
+  // The screen slides in from the right (push-stack): a box read mid-push is off where the terminal settles, so a tap
+  // aimed at it can land past the screen's edge and focus nothing.
+  await atRest(page);
 }
 
 for (const buttonsTakeFocus of [true, false]) {

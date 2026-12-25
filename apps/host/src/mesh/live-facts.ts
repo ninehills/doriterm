@@ -3,7 +3,8 @@ import type { Clock } from "./clock.ts";
 import type { DialPolicy } from "./dial-policy.ts";
 import type { Gossip } from "./gossip.ts";
 import type { MeshLiveFacts } from "./host-hooks.ts";
-import type { LineStatus, MeshEntry } from "./reconciler.ts";
+import type { MeshEntry } from "./listed-lines.ts";
+import type { LineStatus } from "./reconciler.ts";
 import type { LineFacts, PeerFacts } from "./status-sources.ts";
 
 /** The running mesh parts `mesh status` reads its live facts from (design sections 8.2 and 8.6). */

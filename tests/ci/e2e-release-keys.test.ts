@@ -16,8 +16,8 @@ test("only CI's desktop e2e packaging builds with the e2e release keys; no other
     (job.steps ?? []).filter((step) => step.env?.[FLAG] !== undefined),
   );
   expect(setters.map((step) => [step.name, step.run, step.env?.[FLAG]])).toEqual([
-    ["Package (electron-builder --dir)", "bun run pack", "1"],
-    ["Package (electron-builder --dir)", "bun run pack", "1"],
+    ["Package (electron-builder --dir)", "bun run pack:e2e", "1"],
+    ["Package (electron-builder --dir)", "bun run pack:e2e", "1"],
   ]);
 });
 

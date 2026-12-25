@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { base64urlEncode, generateEd25519 } from "@doriface/crypto";
 import { memoryLinkPair } from "@doriface/crypto/testing";
-import { MAX_RECORDS } from "@doriface/mesh";
+import { MAX_STORED_RECORDS } from "@doriface/mesh";
 import { JOINER_EXPECTS, type MeshLine, MeshLines, parseLine, recordLines, ROSTER_EXPECTS } from "@doriface/mesh/join";
 import { chmodSync, existsSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -112,8 +112,8 @@ test("the roster record limit counts signed duplicates across frames before merg
       if (!found) throw new Error("missing founder");
       return recordLines([...line.records, ...Array.from({ length: size - line.records.length }, () => found)]);
     });
-  await expect(batch(MAX_RECORDS).enroll()).rejects.toThrow("the roster is current");
-  await expect(batch(MAX_RECORDS + 1).enroll()).rejects.toThrow("MCP roster exceeds record limit");
+  await expect(batch(MAX_STORED_RECORDS).enroll()).rejects.toThrow("the roster is current");
+  await expect(batch(MAX_STORED_RECORDS + 1).enroll()).rejects.toThrow("MCP roster exceeds record limit");
   expect(existsSync(peer.path)).toBe(false);
 });
 

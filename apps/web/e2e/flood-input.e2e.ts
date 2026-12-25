@@ -6,7 +6,9 @@ import type { Locator, Page } from "@playwright/test";
 import { E2E_HOST_ENV } from "./config.ts";
 import { setConfirmClose } from "./close-confirm.ts";
 import { clickToDialog } from "./close-probe.ts";
-import { type HcSocket, routeHcSocket } from "./hc-socket.ts";
+import { FrameKind } from "@doriface/protocol";
+import { routeHcSocket } from "./hc-socket.ts";
+import { floodMeter } from "./flood-meter.ts";
 import { readSavedEnv } from "./saved-env.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
@@ -64,31 +66,6 @@ test("with three terminals flooding, Close still asks on every click (#560)", as
   console.log(`#560 click-to-dialog ms: ${times.map((ms) => Math.round(ms)).join(", ")}; long tasks: ${longTasks}`);
 });
 
-const DATA = 0;
-const CREDIT = 1;
-
-/** Payload bytes of hc frames of one kind per channel, in messages read as latin1 text (hc-socket's form). */
-function frameBytes(messages: readonly string[], kind: number): Map<number, number> {
-  const totals = new Map<number, number>();
-  for (const message of messages) {
-    const bytes = Buffer.from(message, "latin1");
-    for (let at = 0; at + 9 <= bytes.byteLength; at += 9 + bytes.readUInt32LE(at + 5)) {
-      if (bytes[at + 4] !== kind) continue;
-      const channel = bytes.readUInt32LE(at);
-      const size = kind === CREDIT ? bytes.readUInt32LE(at + 9) : bytes.readUInt32LE(at + 5);
-      totals.set(channel, (totals.get(channel) ?? 0) + size);
-    }
-  }
-  return totals;
-}
-
-/** DATA received and CREDIT sent on the flooding terminal's stream: the channel that carried the most output. */
-function flow(link: HcSocket): { channel: number; data: number; credit: number } {
-  const data = frameBytes(link.received(), DATA);
-  const [channel] = [...data].reduce((most, entry) => (entry[1] > most[1] ? entry : most), [-1, -1]);
-  return { channel, data: data.get(channel) ?? 0, credit: frameBytes(link.sent(), CREDIT).get(channel) ?? 0 };
-}
-
 /**
  * From here on the page counts the credit it hands its sockets, per channel (`window.creditSent`). The route carries
  * each frame on when it gets to it, so a spec can wait until it has carried every credit the page sent.
@@ -109,7 +86,7 @@ async function countCreditSent(page: Page): Promise<void> {
       }
       send.call(this, data);
     };
-  }, CREDIT);
+  }, FrameKind.Credit);
 }
 
 /** How long a terminal that draws again has to draw a newer flood line, inside the cases' 180 s budget (#2205). */
@@ -168,7 +145,8 @@ test("credit goes back only for output the page has drawn, so the 256 KiB window
 }) => {
   // A loaded runner takes tens of seconds over the draws below (#2108).
   test.setTimeout(180_000);
-  const link = await routeHcSocket(page);
+  const { observe, flow } = floodMeter();
+  await routeHcSocket(page, observe);
   await page.goto("/");
   await countCreditSent(page);
   const terminal = await openNewTerminal(page);
@@ -184,7 +162,7 @@ test("credit goes back only for output the page has drawn, so the 256 KiB window
   await expect
     .poll(
       async () => {
-        const { channel, data } = flow(link);
+        const { channel, data } = flow();
         if (data < 64 * 1024) return 0;
         return page.evaluate(
           (stream) => (Reflect.get(window, "creditSent") as Map<number, number>).get(stream) ?? 0,
@@ -210,7 +188,7 @@ test("credit goes back only for output the page has drawn, so the 256 KiB window
   });
   // The window is measured once the route has carried every credit the page sent: one it carries late is not credit
   // given while nothing was drawn (#2108).
-  const { channel } = flow(link);
+  const { channel } = flow();
   const credited = await page.evaluate(
     (stream) => (Reflect.get(window, "creditSent") as Map<number, number>).get(stream) ?? 0,
     channel,
@@ -218,10 +196,10 @@ test("credit goes back only for output the page has drawn, so the 256 KiB window
   // The page has drawn, and credited, the flood's first lines: a count of 0 means the counter misses its frames, and the
   // wait below would pass at once (#2205).
   expect(credited, "credit the page counted on the flooding stream").toBeGreaterThan(0);
-  await expect.poll(() => flow(link).credit).toBeGreaterThanOrEqual(credited);
-  const before = flow(link);
+  await expect.poll(() => flow().credit).toBeGreaterThanOrEqual(credited);
+  const before = flow();
   await page.waitForTimeout(2_000);
-  const after = flow(link);
+  const after = flow();
   expect(after.credit - before.credit).toBe(0);
   expect(after.data - before.data).toBeLessThanOrEqual(256 * 1024);
 
@@ -229,7 +207,7 @@ test("credit goes back only for output the page has drawn, so the 256 KiB window
   const seen = await armFloodDraw(terminal);
   await page.evaluate(() => (Reflect.get(window, "restoreFrames") as () => void)());
   expect(await drawnFlood(page)).toBeGreaterThan(seen);
-  await expect.poll(() => flow(link).credit).toBeGreaterThan(after.credit);
+  await expect.poll(() => flow().credit).toBeGreaterThan(after.credit);
 });
 
 test("a terminal in a hidden tab is not drawn while its program floods, and catches up once shown (#560)", async ({

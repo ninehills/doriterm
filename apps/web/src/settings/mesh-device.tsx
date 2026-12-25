@@ -1,36 +1,47 @@
 import { Button, SettingRow, TechnicalDetails, useT } from "@doriface/ui";
 import { Monitor, Server } from "lucide-react";
 import type { MemberEntry } from "../connection/mesh-connections.ts";
+import type { ConnectionState } from "../connection/store.ts";
 import { formatAge } from "../workspace/model.ts";
+import { sortedMachines } from "./machine-choice.ts";
+import { ResumeReason } from "./resume-reason.tsx";
 import { AgentSkill } from "./agent-skill-line.tsx";
 import { formatTransportWithRtt, transportShortLabel } from "./session-path.ts";
+import { measuredConnection, useHostRoundTrip } from "./use-host-round-trip.ts";
 
 export function MeshDevice({
   name,
   mesh,
   fingerprint,
   installed,
-  online,
+  entries,
   onLeave,
 }: {
   readonly name: string;
   readonly mesh: string;
   readonly fingerprint: string;
   readonly installed: boolean;
-  readonly online: number;
+  readonly entries: readonly MemberEntry[];
   readonly onLeave: () => void;
 }) {
   const tr = useT();
+  const online = entries.filter(({ state }) => state.phase === "open" && state.resuming !== true).length;
   return (
     <SettingRow
       title={name}
       description={
         <>
           <span className="block">{installed ? tr("Home-screen app") : tr("Browser")}</span>
-          <span className="block">{tr("Member of {mesh} · {count} machines online", { mesh, count: online })}</span>
+          <span className="block">
+            {online === 1
+              ? tr("Member of {mesh} · 1 machine online", { mesh })
+              : tr("Member of {mesh} · {count} machines online", { mesh, count: online })}
+          </span>
           <details className="mt-1">
             <summary className="cursor-pointer">{tr("Details")}</summary>
-            <span className="font-mono [overflow-wrap:anywhere]">{fingerprint}</span>
+            <span data-selectable className="font-mono [overflow-wrap:anywhere]">
+              {fingerprint}
+            </span>
           </details>
         </>
       }
@@ -39,20 +50,11 @@ export function MeshDevice({
   );
 }
 
-/** The ordering used by both the machine list and the default invitation machine. */
-export function sortedMachines(entries: readonly MemberEntry[]): readonly MemberEntry[] {
-  return entries.toSorted(
-    (a, b) =>
-      Number(b.state.phase === "open") - Number(a.state.phase === "open") ||
-      a.target.hostName.localeCompare(b.target.hostName) ||
-      a.target.hostId.localeCompare(b.target.hostId),
-  );
-}
-
 function stateOf(entry: MemberEntry, tr: ReturnType<typeof useT>): string {
   switch (entry.state.phase) {
     case "open":
-      return tr("Online");
+      // A session being carried on over a new socket is not online yet: the row says what the status bar says (#2421).
+      return entry.state.resuming === true ? tr("Reconnecting") : tr("Online");
     case "connecting":
       return tr("Connecting");
     case "failed":
@@ -67,6 +69,14 @@ function transportOf(entry: MemberEntry, tr: ReturnType<typeof useT>): string {
   if (entry.state.phase !== "open") return tr("Relay");
   const label = transportShortLabel(entry.state.path, entry.state.directKind);
   return formatTransportWithRtt(label, entry.state.path === "direct" ? entry.state.directRttMs : undefined);
+}
+
+function MachineRoundTrip({ state }: { readonly state: ConnectionState }) {
+  const tr = useT();
+  const roundTrip = useHostRoundTrip(measuredConnection(state));
+  return roundTrip === undefined ? null : (
+    <span className="block tabular-nums">{tr("{ms} ms round trip", { ms: roundTrip })}</span>
+  );
 }
 
 /** Every machine has one row; the local marker is supplied only by the shell's own-computer identity. */
@@ -115,6 +125,8 @@ export function MeshMachineList({
                       </span>
                     ) : null}
                     <span>{`${stateOf(entry, tr)} · ${transportOf(entry, tr)}`}</span>
+                    <ResumeReason state={entry.state} />
+                    <MachineRoundTrip state={entry.state} />
                     {entry.state.phase !== "open" && entry.lastSeen !== undefined ? (
                       <span className="block">
                         {tr("Last seen {age} ago", { age: formatAge(entry.lastSeen, Date.now()) })}

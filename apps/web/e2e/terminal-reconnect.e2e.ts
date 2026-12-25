@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { FrameDecoder, FrameKind } from "@doriface/protocol";
-import { expect, laidOutBox, openNewTerminal, terminalCount, test, pressNewTab } from "./fixtures.ts";
+import { expect, laidOutBox, openNewTerminal, terminalCount, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
@@ -99,19 +99,6 @@ test("a terminal whose program ends while the connection is down closes its tab 
   await expect.poll(socket.opened, { timeout: 15_000 }).toBeGreaterThan(opened);
   await expect(tabs).toHaveCount(tabsBefore - 1, { timeout: 15_000 });
   await expect(page.getByText(/has finished/)).toHaveCount(0);
-});
-
-test("New tab while reconnecting says it could not open one instead of doing nothing", async ({ page }) => {
-  const socket = await routeHcSocket(page);
-  await page.goto("/");
-  await openNewTerminal(page);
-  await socket.drop(true);
-  // The page has noticed the drop once it redials and is refused (the notice itself waits 10 s).
-  await expect.poll(socket.refused).toBeGreaterThan(0);
-  await pressNewTab(page.getByRole("button", { name: "New tab" }));
-  await expect(page.getByText("Could not open a new tab")).toBeVisible();
-  await expect(page.getByText(/try again once it is back/)).toBeVisible();
-  socket.restore();
 });
 
 test("the reconnect label counts down to the next attempt", async ({ page }) => {

@@ -15,7 +15,7 @@ const field = (text: string, name: string): number | undefined => {
   return match?.[1] === undefined ? undefined : Number(match[1]);
 };
 
-const readOr = (path: string): string => {
+export const readOr = (path: string): string => {
   try {
     return readFileSync(path, "utf8");
   } catch {

@@ -1,14 +1,14 @@
 import { Button, EmptyState, cn, useT } from "@doriface/ui";
 import { Unplug, WifiOff } from "lucide-react";
-import { type ReactNode, use, useRef, useSyncExternalStore } from "react";
+import { type ReactNode, use, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { runAction } from "../keys/dispatcher.ts";
 import { NO_TERMINALS } from "../roster/terminals-state.ts";
-import { machineCause } from "./machine-cause.ts";
+import { machineCause } from "../roster/machine-cause.ts";
 import { lastContact, stillRunning, stillRunningDetail } from "./machine-offline-copy.ts";
-import { unreachableTitle } from "./machine-state.ts";
+import { unreachableTitle } from "../roster/machine-state.ts";
 import { RetryButton } from "./retry-button.tsx";
-import { LiveTerminalsContext } from "./use-shown.ts";
-import { useMachinesContext } from "./use-machines.ts";
+import { LiveTerminalsContext } from "../roster/live-terminals.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
 
 export interface MachineOfflineProps {
   readonly machine: string;
@@ -45,7 +45,9 @@ export function KeepScreenOffline({
   // while the machine is away can list its terminal before it knows the machine is offline, and that view drew nothing.
   const drew = !offline && shown && view?.state === "connected";
   const shownAt = useRef<string | null>(drew ? address : null);
-  if (drew) shownAt.current = address;
+  useLayoutEffect(() => {
+    if (drew) shownAt.current = address;
+  }, [address, drew]);
   if (offline && machine !== undefined && (needsPerson || shownAt.current !== address))
     return <MachineOffline machine={machine} />;
   return children;

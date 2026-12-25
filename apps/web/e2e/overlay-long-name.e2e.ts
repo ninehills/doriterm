@@ -88,6 +88,9 @@ for (const width of [320, 390] as const) {
         // The heading reads the tab (its number, #466 ruling A); the session actions carry the name.
         const actions = header.getByRole("button", { name: `Session actions for ${LONG}` });
         await expect(actions).toBeVisible({ timeout: 15_000 });
+        // The terminal slides in (#3024) and its button is visible from the first sliver past the screen's edge: a hover
+        // there leaves the pointer at the edge while the button slides on from under it, so the tooltip never opens (#2837).
+        await atRest(page);
 
         await actions.hover();
         await expectInside(tooltip(page, `Session actions for ${LONG}`), "the session actions tooltip");
@@ -102,6 +105,9 @@ for (const width of [320, 390] as const) {
         await expect(sessions).toBeHidden();
 
         await actions.click();
+        // The session sheet slides up with its rows visible on the way: a click there presses one row and releases over
+        // the next, which clicks neither (#2837).
+        await atRest(page);
         await page.getByRole("button", { name: "Rename…", exact: true }).click();
         const rename = page.getByRole("dialog", { name: `Rename ${LONG}` });
         await expectInside(rename, "the Rename dialog");
@@ -109,6 +115,7 @@ for (const width of [320, 390] as const) {
         await expect(rename).toBeHidden();
 
         await actions.click();
+        await atRest(page);
         await page.getByRole("button", { name: "End session…", exact: true }).click();
         await expectInside(page.getByRole("dialog", { name: `End ${LONG}?` }), "the End dialog");
 
@@ -145,6 +152,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       expect(button, "the Show keyboard button has a box").not.toBeNull();
 
       await header.getByRole("button", { name: `Session actions for ${LONG}` }).click();
+      await atRest(page);
       await page.getByRole("button", { name: "End session…", exact: true }).click();
       const ask = page.getByRole("dialog", { name: `End ${LONG}?` });
       await expectInside(ask, "the End dialog on a short screen");

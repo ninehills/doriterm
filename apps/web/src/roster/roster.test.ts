@@ -1,8 +1,9 @@
-import { LAYOUT_DOC, PINS_DOC, storedPins } from "@doriface/protocol/layout";
+import { LAYOUT_DOC, ORDER_DOC, PINS_DOC, stampOrder, storedPins } from "@doriface/protocol/layout";
 import { describe, expect, test } from "bun:test";
 import type { RosterChange } from "./changes.ts";
 import { FakeCore, machine, space, terminal } from "./fake-core.test-support.ts";
 import { Roster } from "./roster.ts";
+import { spaceIds, until } from "./roster-wait.test-support.ts";
 
 /** A roster whose fallback timer never fires and whose reopen delay runs at once: only events and gaps move it. */
 function rosterOn(core: FakeCore) {
@@ -19,36 +20,43 @@ function rosterOn(core: FakeCore) {
   return { roster, changes, timers, stop };
 }
 
-/** Resolves once `ok` holds, woken only by the roster's own changes; fails loudly instead of hanging. */
-function until(roster: Roster, ok: () => boolean, label: string): Promise<void> {
-  if (ok()) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      stop();
-      reject(new Error(`timed out waiting for ${label}`));
-    }, 2_000);
-    const stop = roster.subscribe(() => {
-      if (!ok()) return;
-      clearTimeout(timer);
-      stop();
-      resolve();
-    });
-  });
-}
-
-/** The space ids a machine's document lists once read (an unwritten document lists none); undefined before its read. */
-const spaceIds = (roster: Roster, on: string | null): readonly string[] | undefined => {
-  const state = roster.docs.stateOf(on);
-  if (state?.phase !== "ready") return undefined;
-  if (state.doc === null) return [];
-  const spaces = state.doc["spaces"];
-  return Array.isArray(spaces)
-    ? spaces.flatMap((each) => (typeof each === "object" && each !== null && "id" in each ? [String(each.id)] : []))
-    : [];
-};
-
 const settled = (roster: Roster): Promise<void> =>
   until(roster, () => roster.snapshot.machines.listed > 0 && spaceIds(roster, null) !== undefined, "the first reads");
+
+test("placement sees the added machine's layout before the next display deadline (#4497)", async () => {
+  const core = new FakeCore();
+  core.machines = [machine("bee")];
+  const { roster, stop } = rosterOn(core);
+  let ready = false;
+  const leave = roster.subscribeDisplay(() => {
+    ready = spaceIds(roster, "bee-id") !== undefined;
+  });
+  try {
+    await until(roster, () => spaceIds(roster, "bee-id") !== undefined, "the added machine's layout");
+    expect(ready).toBe(true);
+  } finally {
+    leave();
+    stop();
+  }
+});
+
+test("a saved machine order reaches display readers before the save resolves (#4245)", async () => {
+  const core = new FakeCore();
+  core.machines = [machine("bee")];
+  const { roster, stop } = rosterOn(core);
+  let displayed = roster.snapshot.order;
+  const leave = roster.subscribeDisplay(() => {
+    displayed = roster.snapshot.order;
+  });
+  try {
+    await until(roster, () => roster.order.settled, "the initial orders");
+    expect(await roster.order.edit(() => ({ machine_order: ["core", "bee-id"] }))).toBe(true);
+    expect(displayed).toBe(roster.snapshot.order);
+  } finally {
+    leave();
+    stop();
+  }
+});
 
 test("pins follow document events and gaps, and stay available after a machine drops", async () => {
   const core = new FakeCore();
@@ -274,6 +282,33 @@ describe("a doc event is never lost to a machine list that is behind it (#1876 r
       roster,
       () => spaceIds(roster, "rohan-id")?.includes("r2") === true,
       "the layout the renamed event announced",
+    );
+    stop();
+  });
+
+  test("an order event under a machine's new name reads that machine's order again once the list carries the name (#2534 review)", async () => {
+    const core = new FakeCore();
+    core.machines = [machine("rohan")];
+    core.setDoc(ORDER_DOC, { machine_order: ["rohan-id"] }, "rohan", true);
+    const { roster, stop } = rosterOn(core);
+    await settled(roster);
+
+    core.machines = [{ ...machine("rivendell"), id: "rohan-id" }];
+    core.setDoc(ORDER_DOC, { machine_order: ["rohan-id"] }, "rivendell", true);
+    // Another device's later write: stamped past whatever this page's first read stamped.
+    core.setDoc(
+      ORDER_DOC,
+      stampOrder({ machine_order: ["rohan-id", "core"] }, { n: 99, at: 1, by: "other" }),
+      "rivendell",
+    );
+
+    await until(
+      roster,
+      () => {
+        const state = roster.snapshot.order;
+        return state.phase === "ready" && JSON.stringify(state.doc).includes('"core"');
+      },
+      "the order the renamed event announced",
     );
     stop();
   });

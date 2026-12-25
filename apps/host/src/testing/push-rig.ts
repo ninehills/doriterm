@@ -1,4 +1,11 @@
-import type { HcEvent, JsonValue, Status, Terminal } from "@doriface/protocol";
+import {
+  type HcEvent,
+  type JsonValue,
+  type RouteCores,
+  routeCores,
+  type Status,
+  type Terminal,
+} from "@doriface/protocol";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,8 +51,22 @@ export class FakeCore implements PushCore {
   /** The next `screen` / `keys` call throws this, once, as a dropped link does; a `keys` throw comes after delivery. */
   failScreen: Error | undefined;
   failKeys: Error | undefined;
+  /** `terminal` calls made; while `hang` is set, each one never answers, as a core stuck on a slow link. */
+  terminalReads = 0;
+  hang = false;
+  /** This core's permanent id, and the machines it added with theirs; `machine.list` reads count in `coreReads`. */
+  self = "core-host";
+  machines: { readonly name: string; readonly id: string }[] = [{ name: "box", id: "core-box" }];
+  coreReads = 0;
+
+  async cores(): Promise<RouteCores> {
+    this.coreReads += 1;
+    return routeCores(this.self, this.machines);
+  }
 
   async terminal(address: string): Promise<Terminal> {
+    this.terminalReads += 1;
+    if (this.hang) return new Promise(() => undefined);
     const found = this.terminals.get(address);
     if (found === undefined) throw new Error(`no terminal ${address}`);
     return found;
@@ -106,6 +127,8 @@ export interface Rig {
   readonly logs: string[];
   /** Each notice count the service recorded toward the day, in order. */
   readonly counted: string[];
+  /** Timers the service asked for, fired only by the test. */
+  readonly timers: { readonly ms: number; readonly step: () => void }[];
   status: number;
   /** Decrypts each posted body as the subscribed browser would. */
   notices(): Promise<unknown[]>;
@@ -120,6 +143,7 @@ export async function rig(): Promise<Rig> {
   const paired = new Set(["device-a", "device-b"]);
   const logs: string[] = [];
   const counted: string[] = [];
+  const timers: Rig["timers"] = [];
   const keys = await receiverKeys();
   const state = { status: 201 };
   const post: PushFetch = async (url, init) => {
@@ -136,6 +160,14 @@ export async function rig(): Promise<Rig> {
     post,
     notices: { count: (name) => void counted.push(name) },
     log: (line) => void logs.push(line),
+    schedule: (step, ms) => {
+      const timer = { ms, step };
+      timers.push(timer);
+      return () => {
+        const at = timers.indexOf(timer);
+        if (at !== -1) timers.splice(at, 1);
+      };
+    },
   });
   service.attach(core);
   return {
@@ -147,6 +179,7 @@ export async function rig(): Promise<Rig> {
     paired,
     logs,
     counted,
+    timers,
     get status() {
       return state.status;
     },

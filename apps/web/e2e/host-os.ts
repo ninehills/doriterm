@@ -6,6 +6,9 @@ const HOST_INFO_DOC = "doriface-host";
 // A host OS, faked without touching the real host's document: this page's reads are pointed at a document of the same
 // length that says the chosen OS. The rest of the hc stream passes through as it is.
 const FAKED_DOC = `${HOST_INFO_DOC.slice(0, -1)}x`;
+// A read of this core's own document; one with `on` asks another machine, whose core holds no faked document.
+const READ = `{"name":"${HOST_INFO_DOC}"}`;
+const FAKED_READ = `{"name":"${FAKED_DOC}"}`;
 
 /**
  * Makes the host under test report `os`, whatever the machine running the tests is. A spec that asserts a Mac key on
@@ -17,8 +20,10 @@ export async function fakeHostOs(page: Page, os: "linux" | "darwin"): Promise<vo
     const host = socket.connectToServer();
     socket.onMessage((frame) => {
       const text = typeof frame === "string" ? frame : frame.toString("latin1");
-      const read = `"name":"${HOST_INFO_DOC}"`;
-      host.send(text.includes(read) ? Buffer.from(text.replace(read, `"name":"${FAKED_DOC}"`), "latin1") : frame);
+      // One websocket frame carries several calls, so every read in it is rewritten, not only the first: a second reader's
+      // call in the same frame otherwise got the real host's OS. The names have the same length, so the frame's
+      // length prefixes stay true.
+      host.send(text.includes(READ) ? Buffer.from(text.replaceAll(READ, FAKED_READ), "latin1") : frame);
     });
     host.onMessage((message) => socket.send(message));
   });

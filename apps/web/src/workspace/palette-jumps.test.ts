@@ -41,7 +41,7 @@ describe("the palette's jumps", () => {
     const commands = paletteCommands({
       terminals: [],
       host: "studio",
-      route: "relay",
+      machines: ["studio"],
       platform: "mac",
       keymap: resolveKeymap("mac", new Map()),
       actions: [],

@@ -1,4 +1,4 @@
-import { MAX_RECORDS, type Signed } from "@doriface/mesh";
+import { MAX_STORED_RECORDS, type Signed } from "@doriface/mesh";
 import { JoinRefused, type MeshLines } from "@doriface/mesh/join";
 import type { BrowserIdentity } from "../mesh/identity.ts";
 import { browserCard } from "./browser-card.ts";
@@ -27,7 +27,7 @@ export async function exchangeRoster(lines: MeshLines, context: RosterContext): 
       const line = await lines.next();
       if (line.t !== "records") return line;
       records.push(...line.records);
-      if (records.length > MAX_RECORDS) throw new JoinRefused("The roster holds too many records.");
+      if (records.length > MAX_STORED_RECORDS) throw new JoinRefused("The roster holds too many records.");
       return receive();
     };
     const line = await receive();

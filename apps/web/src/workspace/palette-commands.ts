@@ -10,6 +10,7 @@ import { type ListedSpace, machineOf, spaceOfAddress, terminalTitle } from "./mo
 import { jumpOf } from "./palette-jumps.ts";
 import { agentWhere } from "./palette-where.ts";
 import type { ShellAction } from "./shell-actions.ts";
+import { agentSessions } from "./sidebar-model.ts";
 
 const AGENT = "agent:";
 const HOST = "host:";
@@ -18,8 +19,10 @@ const GENERAL: ReadonlySet<string> = new Set(["app.help", "app.devices", "app.se
 
 export interface PaletteSource {
   readonly terminals: readonly Terminal[];
+  /** The core the page goes through: the machine its bare addresses are on, for where an agent runs. */
   readonly host: string;
-  readonly route: string;
+  /** Every machine, in the person's order: the Hosts group lists them all as peers (#2534 review). */
+  readonly machines: readonly string[];
   readonly keymap: Keymap;
   readonly platform: Platform;
   /** The app actions this shell handles now, from availableActions. */
@@ -47,13 +50,16 @@ function command(source: PaletteSource, { id, unavailable }: ShellAction, group:
   return unavailable === undefined ? row : Object.assign(row, { disabled: true, hint: unavailable });
 }
 
-/** Agents (live terminals with their state), then Actions, Hosts and General, as DESIGN.md brief (c) lists them. */
+/**
+ * Agents (the live terminals the sidebar's Agents list lists, with their state; a bare shell is none, #3410), then
+ * Actions, Hosts and General, as DESIGN.md brief (c) lists them.
+ */
 export function paletteCommands(source: PaletteSource): Command[] {
   const agentsGroup = t("Agents");
   const actionsGroup = t("Actions");
   const hostsGroup = t("Hosts");
   const generalGroup = t("General");
-  const agents = source.terminals
+  const agents = agentSessions(source.terminals)
     .filter((terminal) => terminal.state === "live")
     // The palette leads with the agent that needs you, in the sidebar sections' order.
     .toSorted((a, b) => statusRank(agentStatus(a)) - statusRank(agentStatus(b)))
@@ -75,7 +81,7 @@ export function paletteCommands(source: PaletteSource): Command[] {
     ...source.actions
       .filter((action) => !GENERAL.has(action.id))
       .map((action) => command(source, action, actionsGroup)),
-    { id: `${HOST}${source.host}`, label: source.host, group: hostsGroup, hint: source.route },
+    ...source.machines.map((name): Command => ({ id: `${HOST}${name}`, label: name, group: hostsGroup })),
     ...source.actions.filter((action) => GENERAL.has(action.id)).map((action) => command(source, action, generalGroup)),
     ...(source.jumps ?? []),
   ];

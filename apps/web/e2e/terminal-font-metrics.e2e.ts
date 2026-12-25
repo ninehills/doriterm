@@ -98,6 +98,37 @@ for (const dpr of [1, 2, 1.5]) {
   });
 }
 
+test("an open terminal rounds its cells again when the window moves to a different pixel grid", async ({ page }) => {
+  const cdp = await page.context().newCDPSession(page);
+  await page.goto("/");
+  await loadFixtureFont(page);
+  await openNewTerminal(page);
+  const terminal = await configure(page, ["Terminal PUA Fixture"]);
+  const advance = await fixtureAdvance(page, await cssPixels(page, 16));
+  const checkGrid = async (width: number, dpr: number): Promise<void> => {
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height: 800,
+      deviceScaleFactor: dpr,
+      mobile: false,
+    });
+    await expect
+      .poll(() =>
+        terminal.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return {
+            pixel: parseFloat(style.getPropertyValue("--term-device-pixel")),
+            cell: parseFloat(style.getPropertyValue("--term-cell-width")),
+          };
+        }),
+      )
+      .toEqual({ pixel: 1 / dpr, cell: Math.round(advance * dpr) / dpr });
+  };
+  await checkGrid(1320, 1);
+  await checkGrid(1400, 2);
+  await checkGrid(1280, 1);
+});
+
 test("quoted configured families draw BMP and supplementary PUA glyphs through the font list (#387)", async ({
   page,
 }) => {

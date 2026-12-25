@@ -15,6 +15,8 @@ export interface Rig {
   readonly release: string;
   readonly stubs: string;
   readonly log: string;
+  /** The installer to run, when a test runs a copy of install.sh instead of the script itself. */
+  readonly script?: string;
 }
 
 const rigs: string[] = [];
@@ -123,7 +125,7 @@ export function install(
   extraEnv: Readonly<Record<string, string>> = {},
   cwd?: string,
 ) {
-  const proc = Bun.spawnSync(["/bin/sh", SCRIPT, "--from", `file://${r.release}`, ...args], {
+  const proc = Bun.spawnSync(["/bin/sh", r.script ?? SCRIPT, "--from", `file://${r.release}`, ...args], {
     cwd,
     env: {
       HOME: r.home,

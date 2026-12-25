@@ -1,0 +1,10 @@
+# Doriterm web app
+
+> Pair this browser with your machine to use your terminals and coding agents from a browser or phone.
+
+## Guides
+
+- [Getting started](https://dori.ninehills.tech/docs/)
+- [Connecting an MCP client](https://dori.ninehills.tech/docs/mcp/)
+- [Privacy policy](https://dori.ninehills.tech/privacy/)
+- [Telemetry and diagnostics](https://dori.ninehills.tech/telemetry/)

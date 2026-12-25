@@ -1,9 +1,9 @@
-import { Button, IconButton, Menu, MenuRadioGroup, MenuRadioItem, useT } from "@doriface/ui";
-import { Check, Copy, Ellipsis, WrapText } from "lucide-react";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { ViewerModesInMenu } from "./viewer-context.ts";
+import { Button, IconButton, Menu, MenuRadioGroup, MenuRadioItem, useSegmentHighlight, useT } from "@doriface/ui";
+import { Check, Copy, Ellipsis, MoveHorizontal, WrapText } from "lucide-react";
+import { type ReactNode, useContext, useEffect, useState } from "react";
 
 const COPIED_MS = 1500;
-const PRESSED = "aria-pressed:bg-selected aria-pressed:text-foreground";
 
 /** The viewer's footer (AutoRAG-app's Quick Look): what the file is on the left, its counts on the right. */
 export function ViewerFooter({ start, end }: { readonly start: ReactNode; readonly end: ReactNode }) {
@@ -30,6 +30,32 @@ export function WrapToggle({ wrap, onWrap }: { readonly wrap: boolean; readonly 
       icon={<WrapText aria-hidden />}
       pressed={wrap}
       onClick={() => onWrap(!wrap)}
+    />
+  );
+}
+
+/**
+ * Lay the Markdown page across the pane instead of its reading measure (#1529), pressed while it does; the choice
+ * lives in the pane's props, as Wrap's does. The phone's file screen, whose header already folds the views into a menu,
+ * leaves it out.
+ */
+export function FullWidthToggle({
+  fullWidth,
+  onFullWidth,
+}: {
+  readonly fullWidth: boolean;
+  readonly onFullWidth: (fullWidth: boolean) => void;
+}) {
+  const t = useT();
+  if (useContext(ViewerModesInMenu)) return null;
+  return (
+    <IconButton
+      size="sm"
+      variant="ghost"
+      label={t("Full width")}
+      icon={<MoveHorizontal aria-hidden />}
+      pressed={fullWidth}
+      onClick={() => onFullWidth(!fullWidth)}
     />
   );
 }
@@ -72,12 +98,6 @@ const MODES: readonly { readonly mode: MarkdownMode; readonly label: string }[] 
 const isMode = (value: string): value is MarkdownMode => MODES.some((option) => option.mode === value);
 
 /**
- * Whether the viewer is the phone's own file screen: its header has no room for three buttons beside the file's place.
- * Only PhoneViewerScreen provides it; a pane beside others (the desktop inspector, a tab) keeps the buttons.
- */
-export const ViewerModesInMenu = createContext(false);
-
-/**
  * Markdown's three views, as AutoRAG-app's Quick Look offers them: its source, both side by side, or the page. On the
  * phone's file screen they are one ⋯ menu that names the view in use, never three cut-off tabs (audit F4).
  */
@@ -89,8 +109,8 @@ export function MarkdownModes({
   readonly onMode: (mode: MarkdownMode) => void;
 }) {
   const t = useT();
-  const inMenu = useContext(ViewerModesInMenu);
-  if (inMenu) {
+  const highlight = useSegmentHighlight(mode);
+  if (useContext(ViewerModesInMenu)) {
     const current = MODES.find((option) => option.mode === mode)?.label ?? "";
     return (
       <Menu
@@ -118,7 +138,7 @@ export function MarkdownModes({
     <span
       role="group"
       aria-label={t("Markdown view")}
-      className="flex shrink-0 items-center gap-0.5 rounded-md bg-muted p-0.5"
+      className="isolate flex shrink-0 items-center gap-0.5 rounded-md bg-muted p-0.5"
     >
       {MODES.map((option) => (
         <Button
@@ -126,9 +146,10 @@ export function MarkdownModes({
           size="sm"
           variant="ghost"
           aria-pressed={option.mode === mode}
-          className={`h-6 px-2 ${PRESSED}`}
+          className="h-6 rounded-sm px-2 aria-pressed:text-foreground aria-pressed:hover:bg-transparent active:scale-none"
           onClick={() => onMode(option.mode)}
         >
+          {highlight(option.mode, "rounded-sm bg-selected")}
           {t(option.label)}
         </Button>
       ))}

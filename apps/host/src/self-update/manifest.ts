@@ -16,6 +16,11 @@ export interface HostManifest {
   readonly rollout: number;
   /** The lowest version that can update itself to this one; below it, install.sh is the way up. */
   readonly minimum?: string;
+  /**
+   * When the release mirror signed it, in UTC seconds. Optional: manifests signed before it existed have none, and a host
+   * older than it ignores it, as it reads only the fields it names.
+   */
+  readonly issued?: number;
   readonly targets: Readonly<Partial<Record<HostTarget, HostBuild>>>;
 }
 
@@ -48,7 +53,9 @@ export function parseHostManifest(text: string): HostManifest | null {
   const rollout = field(value, "rollout");
   const minimum = field(value, "minimum");
   const channel = field(value, "channel");
+  const issued = field(value, "issued");
   if (channel !== "stable" && channel !== "beta") return null;
+  if (issued !== undefined && (typeof issued !== "number" || !Number.isSafeInteger(issued) || issued <= 0)) return null;
   if (typeof version !== "string" || !VERSION.test(version)) return null;
   if (typeof rollout !== "number" || !Number.isInteger(rollout) || rollout < 0 || rollout > 100) return null;
   if (minimum !== undefined && (typeof minimum !== "string" || !VERSION.test(minimum))) return null;
@@ -65,7 +72,14 @@ export function parseHostManifest(text: string): HostManifest | null {
     if (typeof size !== "number" || !Number.isInteger(size) || size <= 0) return null;
     targets[target] = { url, sha256, size };
   }
-  return { version, channel, rollout, targets, ...(minimum === undefined ? {} : { minimum }) };
+  return {
+    version,
+    channel,
+    rollout,
+    targets,
+    ...(minimum === undefined ? {} : { minimum }),
+    ...(issued === undefined ? {} : { issued }),
+  };
 }
 
 const identifiers = (pre: string): string[] => (pre === "" ? [] : pre.split("."));

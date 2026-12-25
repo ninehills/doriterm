@@ -6,11 +6,20 @@ stays the source of truth: the mirror copies a published release into a private 
 
 ## What a tag does
 
-`release.yml` builds a `vX.Y.Z` tag into a draft, smoke-tests the draft on Linux, macOS and Windows, signs the draft's
+Tag a dev commit only once CI and From zero have both passed on that very commit, the version bump's merge itself.
+`release.yml` refuses any other tag before it builds (`.github/scripts/release-gate.ts`, which also runs by hand with a
+commit sha). If a tag came too early, re-run its failed `Version` job when both are green.
+
+`release.yml` builds a `vX.Y.Z` tag into a draft, smoke-tests each platform's files on Linux, macOS and Windows as soon
+as they are built (the draft's `SHA256SUMS.txt` must then list the very bytes the smokes tested, #3846), signs the draft's
 `SHA256SUMS.txt` (the `Sign the draft's checksums` job, in the `release-mirror-staging` environment, which attaches
 `SHA256SUMS.txt.sig` to the draft), publishes it, and then runs the `Mirror to dori.ninehills.tech` job. Publish waits for
 the sign job and refuses a draft without `SHA256SUMS.txt.sig`, so no release is ever public unsigned (#2297); install.sh
 refuses a release from v0.1.18 on that has no signature. If the sign job fails, re-run it; the draft stays a draft.
+Before any re-run, look at what the new attempt starts: `Draft release` replaces every file of the draft.
+
+Write what a release says into the changelog before the tag. An edit of a draft through the API must send `tag_name` along:
+without it GitHub takes the tag's name off the draft (#5267).
 
 The mirror job:
 
@@ -39,6 +48,26 @@ the draft and skips the mirror, since the staging environment holds the real sig
 reproducible and a mirrored file is never replaced, so a second dispatch of the same version fails against the staging
 bucket: try again with a new prerelease version, or empty that version's folder in the staging bucket first.
 
+## When InstaBox starts no Mac
+
+The macOS build and the arm64 smoke run on InstaBox. Before tagging, set the repository variable
+`DORITERM_RELEASE_MAC_RUNNERS` to `blacksmith` to run both on Blacksmith; delete it afterwards. A manual dispatch can choose
+with its `mac_runners` input instead. The signing jobs stay on GitHub's runners either way: they hold the keys.
+
+## The Homebrew cask
+
+On a stable tag, the `Update the Homebrew cask` job moves `Casks/doriterm.rb` in
+[code-yeongyu/homebrew-tap](https://github.com/code-yeongyu/homebrew-tap) to the release Publish just made public: its
+version and the sha256 of `Doriterm-<version>-arm64.dmg` and `Doriterm-<version>-x64.dmg` (#3360). Each sha256 is the
+release's `SHA256SUMS.txt` entry, checked against GitHub's own digest of that asset
+(`.github/scripts/homebrew-cask.ts`). A prerelease leaves the cask alone, and so does a run for a release older than the
+one the cask already names. Until the repository variable `HOMEBREW_TAP_APP_ID` is set, the whole job is skipped and
+Publish warns `Homebrew cask: NOT updated` (#4653): a skipped job is not an update. Once it is set, the job ends by
+reading the cask back from the tap and fails when that is not this release (or a newer one). Every error fails the
+release run with the reason and leaves the cask at the release before: `brew` keeps offering that one until the job is
+re-run. The job mints a short-lived GitHub App installation token from
+the repository variable `HOMEBREW_TAP_APP_ID` and secret `HOMEBREW_TAP_APP_PRIVATE_KEY` (below).
+
 ## Mirroring a release by hand
 
 Both mirrors run the one job in `release-mirror.yml`. Run it by hand (Actions, Run workflow, on `dev`) with a tag and a
@@ -66,14 +95,18 @@ the host downgrades, so the remedy for them is the next release.
 
 herdr's release server publishes no signature, so Doriterm signs the herdr-core releases it trusts, and a host installs a
 herdr-core only through a manifest signed with the release key (#2945). `core-mirror.yml` (Actions, Run workflow, on
-`dev`) takes a herdr-core version and a target. Dispatch it after reading that version's release notes:
+`dev`) takes a herdr-core version and a target. Read that version's release notes, then land a reviewed pull request that
+adds the version's sha256 for every target to `.github/core-pins.json` (from herdr's manifest, checked against the
+archives you downloaded); a version with no pins is never mirrored. Then dispatch it, to staging first:
 
 1. It downloads herdr's `core/<version>/manifest.json` and every archive it names (each must sit under that release's
    own directory).
 2. It checks the macOS archives' `herdr-core` against herdr's codesign requirement, and their `Herdr Core.app` too in
    releases that ship one (herdr bundles the core since 0.1.22; 0.1.17 ships the bare binary only). Nothing downloaded
    is ever run.
-3. It checks every archive against herdr's sha256.
+3. It checks every archive against herdr's sha256 and the sha256 pinned in `.github/core-pins.json`. A production run also
+   requires each archive to be the one named in the manifest staging signed for that version, so production mirrors
+   only what staging did.
 4. It uploads them to `core/v<version>/`, created once.
 5. It writes and signs `core/v<version>/manifest.json`, whose URLs name the origin.
 6. It moves `core/latest` forward only.
@@ -99,11 +132,17 @@ The `release-mirror` and `release-mirror-staging` environments (used by `release
 Ed25519 seed). Both environments hold the real signing key (the mirror refuses a key the builds do not trust), so both
 must allow deployments from `dev` and release tags only, in the environment's deployment branch rules; `release.yml`'s
 sign job runs on a tag push in `release-mirror-staging` and reads only `RELEASE_SIGNING_KEY`. Rotating the
-release key: ship a release whose `RELEASE_PUBLIC_KEYS` lists the old and the new key, signed
+release key: ship a release whose `RELEASE_PUBLIC_KEYS` lists the old and the new key (and install.sh's `RELEASE_KEYS`
+with them: `apps/host/install/install-signature.test.ts` fails while the two lists differ), signed
 with the old one. Then, with the new key in the environments, re-run `core-mirror.yml` for the version
 `core/latest` names and for every version still pinned. Each re-run replaces only `core/v<version>/manifest.json.sig`
 with the new key's signature over the same manifest; a manifest or an archive is never replaced. Only then sign the
 next release, the first whose builds trust the new key alone, with the new key only.
+
+`HOMEBREW_TAP_APP_ID` (repository variable) and `HOMEBREW_TAP_APP_PRIVATE_KEY` (repository secret) identify a GitHub App
+installed only on `code-yeongyu/homebrew-tap` with Contents read and write. Only `release.yml`'s homebrew job reads
+them, minting a short-lived installation token scoped to `code-yeongyu/homebrew-tap` (`permission-contents: write`) that
+is revoked when the job finishes.
 
 ## Download counts
 

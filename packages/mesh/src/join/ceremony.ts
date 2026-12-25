@@ -1,5 +1,5 @@
 import { base64urlDecode, base64urlEncode, CloseCode, closeCodeOf } from "@doriface/crypto";
-import { MAX_RECORDS, type MemberKind, type Signed } from "../records/types.ts";
+import { MAX_STORED_RECORDS, type MemberKind, type Signed } from "../records/types.ts";
 import { joinCode, joinCommit } from "./code.ts";
 import type { Offer } from "./joiner.ts";
 import { type MeshLine, type MeshLines, MeshProtocolError } from "./lines.ts";
@@ -147,7 +147,7 @@ async function readWelcome(lines: MeshLines, mesh: string, first?: MeshLine): Pr
   const read = async (line: MeshLine): Promise<readonly Signed[]> => {
     if (line.t === "records") {
       records.push(...line.records);
-      if (records.length > MAX_RECORDS) {
+      if (records.length > MAX_STORED_RECORDS) {
         const reason = "the welcome holds more records than a mesh may";
         lines.close(CloseCode.CryptoFailure, reason);
         throw new JoinRefused(reason);

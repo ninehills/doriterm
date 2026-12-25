@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { dirname, join } from "node:path";
 import { END_TOLERANCE_PX, fromEndOf, holdFromEnd, type ReaderInput, type ReplayWriter } from "./hold-view-from-end.ts";
-import type { FrameTimer } from "./output-pacer.ts";
+import { type FrameTimer, OutputPacer } from "./output-pacer.ts";
+import { bytes, KIB, manualTimers } from "./output-pacer.test-support.ts";
 
 /** Animation frames that run only when the test says so. */
 function manualFrames() {
@@ -253,5 +254,78 @@ test("stop cancels the booked frame and stops listening", () => {
   hold.stop();
   expect(frames.frames.length).toBe(0);
   expect(replay.listening).toBe(0);
+  expect(reader.listening).toBe(0);
+});
+
+test("a two-burst replay separated by an idle frame keeps the reader at their offset through the second burst (#1363)", () => {
+  const element = scroller(150, 500);
+  const fromEnd = fromEndOf(element);
+  element.scrollHeight = 100;
+  element.scrollTop = 0;
+  const frames = manualFrames();
+  const timers = manualTimers();
+  const holds: boolean[] = [];
+  const pacer = new OutputPacer(
+    (batch) => {
+      element.scrollHeight += Math.round(batch.byteLength / 100);
+    },
+    frames.frame,
+    timers.now,
+    timers.timer,
+  );
+  const reader = manualReader();
+  holdFromEnd(element, pacer, fromEnd, reader.reader, frames.frame);
+  pacer.replay({ srtt: () => 300, hold: (held) => holds.push(held) });
+  // Reset frame renders before the first burst arrives.
+  frames.nextFrame();
+  // Burst 1 arrives and writes immediately while the replay's paint is held.
+  pacer.push(bytes(100 * KIB));
+  // An idle frame runs between bursts: the hold must stay active because the replay is still open.
+  frames.nextFrame();
+  expect(element.scrollTop).toBe(Math.max(0, element.scrollHeight - element.clientHeight - fromEnd));
+  expect(reader.listening).toBe(1);
+  // Time passes between credit-limited bursts (under the 500 ms quiet window for SRTT=300).
+  timers.advance(200);
+  pacer.push(bytes(100 * KIB));
+  frames.nextFrame();
+  expect(element.scrollTop).toBe(element.scrollHeight - element.clientHeight - fromEnd);
+  expect(reader.listening).toBe(1);
+  // Quiet window elapses: the replay releases paint and notifies write listeners one last time.
+  timers.advance(500);
+  expect(holds).toEqual([true, false]);
+  frames.nextFrame();
+  expect(element.scrollTop).toBe(element.scrollHeight - element.clientHeight - fromEnd);
+  expect(reader.listening).toBe(0);
+});
+
+test("a reader who scrolls between two replay bursts is not pulled back by the second burst (#1363)", () => {
+  const element = scroller(400, 500);
+  const fromEnd = fromEndOf(element);
+  element.scrollHeight = 100;
+  element.scrollTop = 0;
+  const frames = manualFrames();
+  const timers = manualTimers();
+  const pacer = new OutputPacer(
+    (batch) => {
+      element.scrollHeight += Math.round(batch.byteLength / 100);
+    },
+    frames.frame,
+    timers.now,
+    timers.timer,
+  );
+  const reader = manualReader();
+  holdFromEnd(element, pacer, fromEnd, reader.reader, frames.frame);
+  pacer.replay({ srtt: () => 300, hold: () => {} });
+  frames.nextFrame();
+  pacer.push(bytes(100 * KIB));
+  frames.nextFrame();
+  expect(element.scrollTop).toBe(element.scrollHeight - element.clientHeight);
+  // User scrolls away during the idle gap between bursts.
+  reader.act();
+  element.scrollTop = 200;
+  timers.advance(200);
+  pacer.push(bytes(100 * KIB));
+  frames.nextFrame();
+  expect(element.scrollTop).toBe(200);
   expect(reader.listening).toBe(0);
 });

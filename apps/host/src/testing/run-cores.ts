@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { descendants, processTable } from "./process-table.ts";
 
 /** Set in the environment of a test run; every process the run starts inherits it, unless something strips it. */
 export const RUN_MARK = "DORIFACE_TEST_RUN";
@@ -119,7 +120,7 @@ function linuxRun(run: TestRun): RunProcess[] {
 async function macHeld(pids: readonly number[]): Promise<Map<number, string[]>> {
   const held = new Map<number, string[]>();
   if (pids.length === 0) return held;
-  const lsof = Bun.spawn(["lsof", "-nP", "-Fn", "-p", pids.join(",")], { stdout: "pipe", stderr: "ignore" });
+  const lsof = Bun.spawn(["/usr/sbin/lsof", "-nP", "-Fn", "-p", pids.join(",")], { stdout: "pipe", stderr: "ignore" });
   const [text, code] = await Promise.all([new Response(lsof.stdout).text(), lsof.exited]);
   // 1 when some pid has exited since ps listed it; the others are still listed.
   if (code !== 0 && code !== 1) throw new Error(`lsof exited ${code}`);
@@ -136,7 +137,7 @@ async function macRun(run: TestRun): Promise<RunProcess[]> {
   // `ps -E` appends each process's environment to its command; it shows it for this user's processes.
   const uid = process.getuid?.();
   if (uid === undefined) throw new Error("no uid to scan processes for");
-  const ps = Bun.spawn(["ps", "-Eww", "-U", String(uid), "-o", "pid=,command="], {
+  const ps = Bun.spawn(["/bin/ps", "-Eww", "-U", String(uid), "-o", "pid=,command="], {
     stdout: "pipe",
     stderr: "inherit",
   });
@@ -155,59 +156,6 @@ async function macRun(run: TestRun): Promise<RunProcess[]> {
   for (const { pid, command } of unmarked) {
     const path = under(run.dir, held.get(pid) ?? []);
     if (path !== undefined) found.push({ pid, command, herdr: true, where: `holds ${path}` });
-  }
-  return found;
-}
-
-interface ProcessRow {
-  readonly pid: number;
-  readonly ppid: number;
-  readonly pgid: number;
-  /** When it started, as `ps` prints it: with its pid, it names one process even if the pid is reused later. */
-  readonly started: string;
-  readonly command: string;
-}
-
-/** Every process of the machine with its parent and start time, from `ps` (the same columns on Linux and macOS). */
-async function processTable(): Promise<{ rows: ProcessRow[]; self: number }> {
-  const ps = Bun.spawn(["ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,lstart=,command="], {
-    env: { ...process.env, LC_ALL: "C" },
-    stdout: "pipe",
-    stderr: "inherit",
-  });
-  const [text, code] = await Promise.all([new Response(ps.stdout).text(), ps.exited]);
-  if (code !== 0) throw new Error(`ps exited ${code}`);
-  const rows = text.split("\n").flatMap((line) => {
-    const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+\s+\S+\s+\d+\s+\d+:\d+:\d+\s+\d+)\s+(.*)$/.exec(line);
-    if (match === null) return [];
-    const [, pid, ppid, pgid, state, started, command] = match;
-    // Zombies have already exited and cannot fork or hold resources; only their parent can reap their status.
-    if (state?.startsWith("Z")) return [];
-    return [
-      {
-        pid: Number(pid),
-        ppid: Number(ppid),
-        pgid: Number(pgid),
-        started: (started ?? "").replace(/\s+/g, " "),
-        command: command ?? "",
-      },
-    ];
-  });
-  return { rows, self: ps.pid };
-}
-
-/** The live processes below `roots` in `rows`, the roots excluded. */
-function descendants(roots: ReadonlySet<number>, rows: readonly ProcessRow[]): ProcessRow[] {
-  const found: ProcessRow[] = [];
-  const seen = new Set(roots);
-  for (let grew = true; grew;) {
-    grew = false;
-    for (const row of rows) {
-      if (seen.has(row.pid) || !seen.has(row.ppid)) continue;
-      seen.add(row.pid);
-      found.push(row);
-      grew = true;
-    }
   }
   return found;
 }

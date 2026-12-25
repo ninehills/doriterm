@@ -73,14 +73,20 @@ const PHRASE: Readonly<Record<NoticeLocale, Readonly<Record<NoticeKind, string>>
   },
 };
 
-/** Control characters and the marks that reorder text on screen: an agent's text must not draw a different line. */
-const UNSHOWN = /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
+/**
+ * Control and format characters (`\p{Cf}`: the marks that reorder text on screen, zero-width spaces, soft hyphens, word
+ * joiners): an agent's text must not draw a different line, nor be a name nobody can see (#1929).
+ */
+const UNSHOWN =
+  /(?<=\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)(\u200D)(?=\p{Extended_Pictographic})|[\p{Cc}\p{Cf}]/gu;
+/** Every match goes but a zero-width joiner between two emoji (a family, a person at a laptop), which draws one picture. */
+const unshown = (_match: string, joiner: string | undefined): string => joiner ?? "";
 
 /** One line of shown text: no control characters, one space between words, at most `max` characters, `…` where cut. */
 export function clipText(text: string, max: number): string {
   const line = text
     .replace(/[\t\n\r\v\f]/g, " ")
-    .replace(UNSHOWN, "")
+    .replace(UNSHOWN, unshown)
     .replace(/\s+/g, " ")
     .trim();
   const characters = [...line];

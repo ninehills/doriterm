@@ -1,4 +1,6 @@
 /** Where the phone is (a space screen, an open terminal), from the route alone. */
+import { reroutedSpaceKey, reroutedTabKey } from "../layout/view.ts";
+import { reroutedTerminalKey } from "../layout/tab-keys.ts";
 
 /** The phone's two sections, its bottom tab bar's first two tabs: the agents (the root, `/`) and the spaces (`?v=spaces`). */
 export type PhoneSection = "agents" | "spaces" | "devices" | "sessions";
@@ -95,6 +97,22 @@ export function phoneHref(route: PhoneRoute): string {
     ...(route.sheet && route.terminal !== null ? ["sheet=switch"] : []),
   ];
   return params.length === 0 ? "/" : `/?${params.join("&")}`;
+}
+
+/**
+ * A place whose keys were made while the page went through core `from`, as the page keys the same space, terminal and
+ * pane through core `to` (#2588). A history entry keeps the keys of the route it was made on.
+ */
+export function reroutedRoute(route: PhoneRoute, from: string, to: string): PhoneRoute {
+  if (from === "" || to === "" || from === to) return route;
+  const moved: PhoneRoute = {
+    ...route,
+    space: route.space === null ? null : reroutedSpaceKey(route.space, from, to),
+    terminal: route.terminal === null ? null : reroutedTerminalKey(route.terminal, from, to),
+  };
+  return route.panel === undefined
+    ? moved
+    : { ...moved, panel: { ...route.panel, tab: reroutedTabKey(route.panel.tab, from, to) } };
 }
 
 /**

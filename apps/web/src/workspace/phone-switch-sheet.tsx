@@ -1,3 +1,4 @@
+import { useLines } from "../roster/line-wait.ts";
 import {
   AgentRow,
   Button,
@@ -13,8 +14,7 @@ import { Plus, X } from "lucide-react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { type ListedSpace, type Session, spaceOfAddress, toAgent } from "./model.ts";
 import { useShown } from "./use-shown.ts";
-import { rowDetail, switchTabRows } from "./phone-space-rows.ts";
-import { needsYouCount } from "./phone-tab-bar.tsx";
+import { needsYouRowCount, rowDetail, switchTabRows } from "./phone-space-rows.ts";
 import { useSpaceSelection } from "./space-selection.ts";
 import { useNow } from "./use-now.ts";
 
@@ -89,12 +89,13 @@ function SwitchList(props: {
   const tr = useT();
   const { active, onPick, onNewInSpace, onCloseTab } = props;
   const terminals = useShown(props.terminals);
+  const lines = useLines();
   // The layout documents' spaces, as the sidebar lists them (#404).
   const { spaces } = useSpaceSelection();
   const now = useNow();
   const here = spaceOfAddress(spaces, active);
   const [shown, setShown] = useState<Shown>(here === undefined ? "all" : "space");
-  const needs = needsYouCount(terminals);
+  const needs = needsYouRowCount(spaces, terminals);
   const options = [
     ...(here === undefined
       ? []
@@ -117,6 +118,7 @@ function SwitchList(props: {
               <Button
                 variant="ghost"
                 className="h-11 justify-start gap-2 px-2 text-muted-foreground"
+                waiting={lines.of(space.machine ?? null)}
                 onClick={() => onNewInSpace(space.id)}
               >
                 <Plus aria-hidden />
@@ -140,12 +142,19 @@ function SwitchList(props: {
           {tabRows(here, terminals, active, false, now, onPick, onCloseTab)}
         </section>
       ) : sections.length === 0 ? (
-        <p className="px-2 py-6 text-center text-sm text-muted-foreground">{tr("Nothing needs you right now.")}</p>
+        <p className="px-2 py-6 text-center text-sm text-muted-foreground">
+          {shown === "needs" ? tr("Nothing needs you right now.") : tr("No spaces yet.")}
+        </p>
       ) : (
         <div className="flex flex-col gap-4">{sections}</div>
       )}
       {here === undefined ? null : (
-        <Button variant="secondary" className="h-11 w-full gap-2" onClick={() => onNewInSpace(here.id)}>
+        <Button
+          variant="secondary"
+          className="h-11 w-full gap-2"
+          waiting={lines.of(here.machine ?? null)}
+          onClick={() => onNewInSpace(here.id)}
+        >
           <Plus aria-hidden />
           <span className="min-w-0 truncate">{tr("New tab in {name}", { name: here.name })}</span>
         </Button>

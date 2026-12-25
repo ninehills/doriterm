@@ -47,7 +47,31 @@ async function openAll(doc: VaultDoc, tier: ResolvedTier, handle: TierHandle): P
   const opened = await Promise.all(
     current.map(async (envelope) => ({ envelope, payload: await handle.open(envelope) })),
   );
-  return opened.filter((item): item is Opened => item.payload !== undefined);
+  return opened.filter((item): item is Opened => item.payload !== undefined && !item.payload.tags.includes(SUPERSEDED));
+}
+
+/**
+ * Sealed tag on an entry retired in favour of a same-name twin. Two devices that write one new name from the same base
+ * copy each mint an entry, and the merge (a ciphertext union with no key) keeps both; only a device that opens them can
+ * see they share a name, so the duplicate is settled here, inside the sealed data, and nothing name-derived is stored.
+ */
+const SUPERSEDED = "vault:superseded";
+
+const earlier = (a: Opened, b: Opened): Opened =>
+  a.payload.created === b.payload.created
+    ? a.envelope.id <= b.envelope.id
+      ? a
+      : b
+    : a.payload.created < b.payload.created
+      ? a
+      : b;
+
+/** The entry every device reads for `name` (first created, then lowest id), and the same-name twins it supersedes. */
+function named(items: readonly Opened[], name: string): { winner?: Opened; twins: readonly Opened[] } {
+  const same = items.filter((item) => item.payload.name === name);
+  if (same.length === 0) return { twins: [] };
+  const winner = same.reduce(earlier);
+  return { winner, twins: same.filter((item) => item !== winner) };
 }
 
 export async function readEntry(doc: VaultDoc, ctx: VaultContext, name: string): Promise<EntryRead> {
@@ -55,7 +79,7 @@ export async function readEntry(doc: VaultDoc, ctx: VaultContext, name: string):
   if (tier === undefined) return { kind: "missing" };
   const handle = await unlockTier(doc, ctx, tier);
   if (handle === undefined) return Object.keys(doc.entries).length > 0 ? { kind: "locked" } : { kind: "missing" };
-  const match = (await openAll(doc, tier, handle)).find((item) => item.payload.name === name);
+  const match = named(await openAll(doc, tier, handle), name).winner;
   if (match === undefined) return { kind: "missing" };
   const { id, rev } = match.envelope;
   if (!ctx.ledger.accept(entryMark(id), rev)) return { kind: "rolled-back" };
@@ -79,7 +103,7 @@ export async function writeEntry(
   const handle = tier === undefined ? undefined : await unlockTier(doc, ctx, tier);
   if (tier === undefined || handle === undefined)
     throw new TypeVaultError("denied", "the mesh vault is locked on this device");
-  const existing = (await openAll(doc, tier, handle)).find((item) => item.payload.name === name);
+  const { winner: existing, twins } = named(await openAll(doc, tier, handle), name);
   const at = ctx.now();
   const id = existing?.envelope.id ?? newEntryId();
   const rev = (existing?.envelope.rev ?? 0) + 1;
@@ -87,7 +111,16 @@ export async function writeEntry(
   const payload: EntryPayload = { v: 1, name: parseEntryName(name), fields, tags: [], created, rotated: at };
   const envelope = await handle.seal({ id, rev, at, payload });
   ctx.ledger.accept(entryMark(id), rev);
-  return withEntry(doc, tier.id, envelope);
+  let next = withEntry(doc, tier.id, envelope);
+  // Each twin is retired at a higher revision, so the merge keeps the retirement over any copy that still holds it.
+  for (const twin of twins) {
+    const retired = { ...twin.payload, fields: {}, tags: [SUPERSEDED], rotated: at };
+    const draft = { id: twin.envelope.id, rev: twin.envelope.rev + 1, at, payload: retired };
+    // oxlint-disable-next-line no-await-in-loop -- each twin is folded into the document in turn
+    next = withEntry(next, tier.id, await handle.seal(draft));
+    ctx.ledger.accept(entryMark(twin.envelope.id), draft.rev);
+  }
+  return next;
 }
 
 async function announce(doc: VaultDoc, ctx: VaultContext): Promise<VaultDoc> {

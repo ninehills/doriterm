@@ -1,4 +1,12 @@
-import { encodeFrame, FrameKind, isJsonObject, pathParts } from "@doriface/protocol";
+import {
+  encodeFrame,
+  eventAddress,
+  FrameKind,
+  type HcEvent,
+  isHcEvent,
+  isJsonObject,
+  pathParts,
+} from "@doriface/protocol";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 
@@ -9,6 +17,7 @@ interface Fiber {
   readonly sibling: Fiber | null;
   readonly flags: number;
   readonly tag: number;
+  readonly type: unknown;
 }
 
 /**
@@ -33,13 +42,30 @@ function countRenders([frames, shownIn, waitForPaint = false]: readonly [
   let previous = new WeakSet<Fiber>();
   let current = new WeakSet<Fiber>();
   let fresh = 0;
+  // The first components a counted commit ran, kept for any commit over the limit: a whole-workspace render then names
+  // where it started (#3004).
+  let names: string[] = [];
+  const over: { readonly runs: number; readonly first: readonly string[] }[] = [];
+  Reflect.set(window, "__terminalOverRuns", over);
+  const componentName = (fiber: Fiber): string => {
+    const type = fiber.type;
+    if (typeof type === "function") return type.name || "anonymous";
+    if (typeof type === "object" && type !== null) {
+      const inner: unknown = Reflect.get(type, "render") ?? Reflect.get(type, "type");
+      if (typeof inner === "function") return inner.name || "anonymous";
+    }
+    return "?";
+  };
   const walk = (fiber: Fiber | null): number => {
     let count = 0;
     for (let f = fiber; f !== null; f = f.sibling) {
       current.add(f);
       if ([0, 11, 14, 15].includes(f.tag) && (f.flags & 1) !== 0) {
         count += 1;
-        if (!previous.has(f)) fresh += 1;
+        if (!previous.has(f)) {
+          fresh += 1;
+          names.push(componentName(f));
+        }
       }
       count += walk(f.child);
     }
@@ -52,11 +78,13 @@ function countRenders([frames, shownIn, waitForPaint = false]: readonly [
     onCommitFiberRoot: (_id: number, root: { current: Fiber }) => {
       current = new WeakSet<Fiber>();
       fresh = 0;
+      names = [];
       const ran = walk(root.current.child);
       previous = current;
       if (armed) {
         counts.push(ran);
         freshCounts.push(fresh);
+        if (fresh > 80) over.push({ runs: fresh, first: names.slice(0, 30) });
       }
     },
     onCommitFiberUnmount: () => undefined,
@@ -65,6 +93,8 @@ function countRenders([frames, shownIn, waitForPaint = false]: readonly [
   });
   const data = Object.getOwnPropertyDescriptor(MessageEvent.prototype, "data")?.get;
   if (data === undefined) throw new Error("MessageEvent.data is unavailable");
+  const root = document;
+  const thumbHeight = (): string | undefined => root.querySelector<HTMLElement>("[data-scrollbar-thumb]")?.style.height;
   const heard = new WeakSet<MessageEvent>();
   // A marker opens its window once, with the first message that carries it.
   const marked = new Set<string>();
@@ -82,8 +112,13 @@ function countRenders([frames, shownIn, waitForPaint = false]: readonly [
         const shown = `${marker}${String(Reflect.get(window, "__markerSuffix") ?? "")}`;
         const showsMarker = (): boolean =>
           [...document.querySelectorAll(shownIn)].some((node) => node.textContent?.trim() === shown);
+        // Overflow changes the thumb on every line. The store reads after paint in a separate task,
+        // so even two animation frames can finish before React commits that line (#3956).
+        const before = waitForPaint ? thumbHeight() : undefined;
         const close = (left: number): void => {
           if (left > 0) return void requestAnimationFrame(() => close(left - 1));
+          if (before !== undefined && (thumbHeight() ?? before) === before)
+            return void requestAnimationFrame(() => close(0));
           painted.push(showsMarker());
           armed = false;
         };
@@ -104,14 +139,38 @@ function countRenders([frames, shownIn, waitForPaint = false]: readonly [
 for (const type of ["foreground", "title"] as const) {
   test(`${type} in one of three panes paints next frame without rendering the shell (#2607)`, async ({ page }) => {
     await page.addInitScript(countRenders, [1, "h2"] as const);
-    const socket = await routeHcSocket(page);
+    // "created" also carries a cwd. The first foreground changes the roster's shape even in that same
+    // directory, so wait for hc to establish it before measuring a rename. It can arrive before the pane mounts.
+    const foregrounds = new Map<string, PromiseWithResolvers<string>>();
+    const foregroundOf = (terminal: string): PromiseWithResolvers<string> => {
+      const pending = foregrounds.get(terminal) ?? Promise.withResolvers<string>();
+      foregrounds.set(terminal, pending);
+      return pending;
+    };
+    const channels = new Set<number>();
+    const socket = await routeHcSocket(page, {
+      received(frame) {
+        // hc writes events that come together as lines of one frame.
+        for (const line of frame.slice(9).split("\n")) {
+          if (!line.startsWith("{")) continue;
+          const reply: unknown = JSON.parse(line);
+          const result = isJsonObject(reply) ? reply["result"] : undefined;
+          if (isJsonObject(result) && typeof result["channel"] === "number" && "seq" in result)
+            channels.add(result["channel"]);
+          const params: unknown = isJsonObject(reply) ? reply["params"] : undefined;
+          if (!isHcEvent(params) || params.type !== "foreground" || params.data === null) continue;
+          const terminal = eventAddress(params);
+          if (terminal !== undefined) foregroundOf(terminal).resolve(params.data.cwd);
+        }
+      },
+    });
     // The page reads git facts again every five seconds, and a read that finds them changed draws the whole workspace
     // again (over 300 components). Hold their replies from the first read until the events are counted.
     const releaseFacts = socket.holdFromHost('"dirs":');
     await page.goto("/");
     const first = await openNewTerminal(page);
     const address = await first.getAttribute("data-terminal");
-    expect(address).not.toBeNull();
+    if (address === null) throw new Error("missing terminal address");
     for (let i = 0; i < 2; i += 1) {
       // oxlint-disable-next-line no-await-in-loop -- each split adds to the pane the last one made
       await page.getByRole("button", { name: "Split right", exact: true }).first().click();
@@ -126,56 +185,35 @@ for (const type of ["foreground", "title"] as const) {
       ),
     );
     await page.locator("[data-terminal]").last().getByRole("textbox").focus();
-    const channels = new Set<number>();
-    let cwd: string | undefined;
-    for (const frame of socket.received()) {
-      const payload = frame.slice(9).split("\n")[0]?.trim() ?? "";
-      if (!payload.startsWith("{")) continue;
-      const reply: unknown = JSON.parse(payload);
-      const result = isJsonObject(reply) ? reply["result"] : undefined;
-      if (isJsonObject(result) && typeof result["channel"] === "number" && "seq" in result)
-        channels.add(result["channel"]);
-      const params = isJsonObject(reply) ? reply["params"] : undefined;
-      const data = isJsonObject(params) ? params["data"] : undefined;
-      if (
-        isJsonObject(params) &&
-        params["terminal"] === address &&
-        isJsonObject(data) &&
-        typeof data["cwd"] === "string"
-      )
-        cwd = data["cwd"];
-    }
     expect(channels.size).toBe(1);
-    if (cwd === undefined) throw new Error("no cwd event for the focused terminal");
+    const cwd = await foregroundOf(address).promise;
     // A program nobody named is shown as `program · folder` (#3056): the marker program in the terminal's own folder.
     if (type === "foreground") {
       const suffix = ` · ${pathParts(cwd).at(-1) ?? cwd}`;
       await page.evaluate((text) => Reflect.set(window, "__markerSuffix", text), suffix);
     }
-    socket.holdFromHost('"method":"event"');
-    // The roster's ten-second machine read draws the workspace again whether or not anything changed; one landing in a
-    // frame this test counts would be charged to the event. It is not sent until the events are counted.
+    // Nothing from the host reaches the page while the events are counted: only the events this test sends
+    // (sendFromHost goes past every hold). Any answer or event landing in a counted frame can draw the whole workspace
+    // again (over 360 components) and be charged to the event; naming each source in turn (git facts, the machine read,
+    // events) still let one through in a whole-suite run. The roster's ten-second machine read is not sent either.
+    const releaseHost = socket.holdFromHost(() => true);
     const release = socket.hold("machine.list");
+    const send = (params: HcEvent): void => {
+      const payload = new TextEncoder().encode(`${JSON.stringify({ jsonrpc: "2.0", method: "event", params })}\n`);
+      for (const channel of channels) socket.sendFromHost(Buffer.from(encodeFrame(channel, FrameKind.Data, payload)));
+    };
+    // The last split's size or foreground may already be queued for a batched roster render (#3004).
+    // Rename that split after closing the host gate. Its pane reads live updates immediately, but the
+    // session menu gets labels only from the committed roster, including all earlier setup events.
+    const focused = await page.locator("[data-terminal]").last().getAttribute("data-terminal");
+    if (focused === null || focused === address) throw new Error("missing separate focused split");
+    send({ seq: 999_999, type: "labels", terminal: focused, data: { labels: { "herdr.name": "roster-ready" } } });
+    await expect(page.getByRole("button", { name: "Session actions for roster-ready", exact: true })).toBeVisible();
     for (let i = 0; i < 6; i += 1) {
       const marker = `render-proof-${i}`;
-      const data = type === "title" ? { title: marker } : { pid: 123 + i, name: marker, argv: [marker], cwd };
-      for (const channel of channels) {
-        socket.sendFromHost(
-          Buffer.from(
-            encodeFrame(
-              channel,
-              FrameKind.Data,
-              new TextEncoder().encode(
-                `${JSON.stringify({
-                  jsonrpc: "2.0",
-                  method: "event",
-                  params: { seq: 1_000_000 + i, type, terminal: address, data },
-                })}\n`,
-              ),
-            ),
-          ),
-        );
-      }
+      const base = { seq: 1_000_000 + i, terminal: address };
+      if (type === "title") send({ ...base, type, data: { title: marker } });
+      else send({ ...base, type, data: { pid: 123 + i, name: marker, argv: [marker], cwd } });
       // oxlint-disable-next-line no-await-in-loop -- each event is painted before the next one is sent
       await expect.poll(() => page.evaluate(() => Reflect.get(window, "__terminalPainted").length)).toBe(i + 1);
     }
@@ -183,15 +221,20 @@ for (const type of ["foreground", "title"] as const) {
       painted: Reflect.get(window, "__terminalPainted"),
       retainedFlags: Reflect.get(window, "__terminalRuns"),
       runs: Reflect.get(window, "__terminalFreshRuns"),
+      over: Reflect.get(window, "__terminalOverRuns"),
     }));
     release();
     releaseFacts();
+    releaseHost();
     console.log(`${type} render evidence ${JSON.stringify(evidence)}`);
     expect(evidence.painted).toEqual(Array.from({ length: 6 }, () => true));
     expect(evidence.runs.length).toBeGreaterThanOrEqual(6);
     // What shows the terminal runs and nothing else: its pane (about 23 components) and its sidebar row with the row's
     // labelled actions (about 39), against about 550 when the whole shell ran (#2607).
-    expect(Math.max(...evidence.runs)).toBeLessThanOrEqual(80);
+    expect(
+      Math.max(...evidence.runs),
+      `components that ran first: ${JSON.stringify(evidence.over)}`,
+    ).toBeLessThanOrEqual(80);
   });
 }
 
@@ -215,9 +258,6 @@ test("a terminal's output runs only the components that read its scroll position
     ),
   );
   await terminal.getByRole("textbox").focus();
-  // No process, title or status event reaches the page meanwhile, and the roster's ten-second machine read, which
-  // draws the workspace again, is not sent: only the terminal's own output arrives.
-  socket.holdFromHost('"method":"event"');
   const release = socket.hold("machine.list");
   const LINES = 6;
   // First sample: output that does not change scrollback skips React scroll commits altogether (#3611).
@@ -227,6 +267,14 @@ test("a terminal's output runs only the components that read its scroll position
   );
   await page.keyboard.press("Enter");
   await expect(terminal.locator(".term-row").filter({ hasText: /^render-sampler-ready\s*$/ })).toBeVisible();
+  // Keep only this terminal's output. RPC replies and the event feed can redraw the workspace
+  // independently of the marker, even when no foreground or title changes (#3956).
+  const stream = socket
+    .sentFrames()
+    .find((frame) => frame.readUInt32LE(0) !== 0 && frame[4] === FrameKind.Data)
+    ?.toString("latin1", 0, 4);
+  if (stream === undefined) throw new Error("missing sampler stream");
+  const releaseHost = socket.holdFromHost((frame) => !frame.startsWith(stream));
   // Each trigger prints just one marker, so a later marker cannot open or close a sample still in progress.
   const sampleRange = async (start: number, end: number): Promise<void> => {
     for (let i = start; i <= end; i += 1) {
@@ -245,8 +293,8 @@ test("a terminal's output runs only the components that read its scroll position
   }));
   await page.keyboard.press("Enter");
   await expect(terminal.locator(".term-row").filter({ hasText: /^render-scrollback-ready\s*$/ })).toBeVisible();
-  // Wait for the pre-fill scrollback commit to settle before sampling per-line scrollback growth.
-  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  // The pre-fill has committed once the scrollbar first appears.
+  await expect(page.locator("[data-scrollbar-thumb]")).toBeVisible();
   const runsBeforeOverflow = await page.evaluate(() => (Reflect.get(window, "__terminalFreshRuns") as number[]).length);
   await sampleRange(LINES + 1, LINES * 2);
   const overflowEvidence = await page.evaluate(
@@ -258,6 +306,7 @@ test("a terminal's output runs only the components that read its scroll position
   );
   release();
   releaseFacts();
+  releaseHost();
   console.log(
     `output render evidence unchanged=${JSON.stringify(unchangedEvidence)} overflow=${JSON.stringify(overflowEvidence)}`,
   );

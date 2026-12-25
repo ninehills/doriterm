@@ -119,14 +119,16 @@ function staleWrite(frame: Buffer): Buffer {
   return Buffer.concat([header, payload]);
 }
 
+interface SocketObserver {
+  readonly sent?: (frame: string) => void;
+  readonly received?: (frame: string) => void;
+}
+
 /**
- * Call before page.goto: every connection to the e2e host passes through the returned handle. `observe` subscribes to
- * frames as they are sent or delivered, so a spec can await a particular request or answer without polling.
+ * Call before page.goto: every connection to the e2e host passes through the returned handle. A shared observer sees
+ * every connection; pass a factory when a partial frame must stay with its own connection.
  */
-export async function routeHcSocket(
-  page: Page,
-  observe?: { readonly sent?: (frame: string) => void; readonly received?: (frame: string) => void },
-): Promise<HcSocket> {
+export async function routeHcSocket(page: Page, observer?: SocketObserver | (() => SocketObserver)): Promise<HcSocket> {
   /** Each open connection: the page's end, and the end the route opened to the host. */
   const live = new Map<WebSocketRoute, WebSocketRoute>();
   const sent: string[] = [];
@@ -144,6 +146,7 @@ export async function routeHcSocket(
   const received: string[] = [];
   const hostHolds = new Set<HostHold>();
   await page.routeWebSocket(`ws://127.0.0.1:${E2E_HOST_PORT}/v1/hc`, (socket) => {
+    const observe = typeof observer === "function" ? observer() : observer;
     const deliverOne = (frame: Buffer | string, text: string): void => {
       received.push(text);
       observe?.received?.(text);

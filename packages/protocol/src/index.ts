@@ -1,6 +1,8 @@
 export * from "./__generated__/hc-api.ts";
 export * from "./__generated__/mcp-tools.ts";
+export * from "./address.ts";
 export * from "./frame.ts";
+export * from "./input-mark.ts";
 export * from "./json.ts";
 export * from "./jsonrpc.ts";
 export * from "./lines.ts";
@@ -15,6 +17,7 @@ export * from "./host-info.ts";
 export * from "./agent-skill.ts";
 export * from "./mesh-status.ts";
 export * from "./push.ts";
+export * from "./push-mutes.ts";
 export * from "./notice-text.ts";
 export * from "./space-name.ts";
 export { isMeshName, meshRevokeCommand } from "./mesh-name.ts";
@@ -31,6 +34,12 @@ export {
   type MeshRelayUsageRow,
   type RelayUsageDoc,
 } from "./relay-usage.ts";
+export {
+  PAIRED_DEVICES_DOC,
+  parsePairedDevicesDoc,
+  type PairedDeviceEntry,
+  type PairedDevicesDoc,
+} from "./paired-devices.ts";
 export { isTerminal } from "./event-guards.ts";
 export {
   hasPromptReader,
@@ -59,7 +68,7 @@ export {
   type ApprovalCheck,
   type ApprovalMark,
 } from "./approval-prompt.ts";
-export { livePrompt, promptStillThere, readApproval, type ApprovalCore } from "./approval-live.ts";
+export { livePrompt, readApproval, type ApprovalCore } from "./approval-live.ts";
 export { readTodoProgress, readsTodos, type TodoProgress } from "./todo-screen.ts";
 export {
   answerApproval,

@@ -10,9 +10,12 @@ function sameTerminalShape(a: Terminal, b: Terminal): boolean {
   if (a === b) return true;
   if (((a.foreground ?? null) === null) !== ((b.foreground ?? null) === null)) return false;
   if (a.foreground?.cwd !== b.foreground?.cwd) return false;
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-  for (const key of keys) {
+  for (const key of Object.keys(a)) {
     if (!SHOWN.has(key) && Reflect.get(a, key) !== Reflect.get(b, key)) return false;
+  }
+  // The second record can introduce optional fields, including fields from a newer host.
+  for (const key of Object.keys(b)) {
+    if (!Object.hasOwn(a, key) && !SHOWN.has(key) && Reflect.get(a, key) !== Reflect.get(b, key)) return false;
   }
   return true;
 }

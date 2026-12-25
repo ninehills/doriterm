@@ -4,7 +4,8 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { findMatches, type FindMatch, MatchCache, matchAtOrBefore, stepMatch } from "./find.ts";
 import type { CellSource } from "./links.ts";
 import { scrollTopAtRow, type ScrollBox } from "./scrollbar.ts";
-import { scrollViewTo, type TerminalScroll, useScrollState } from "./terminal-scroll.tsx";
+import { scrollViewTo } from "./terminal-scroll-store.ts";
+import { type TerminalScroll, useScrollState } from "./terminal-scroll.tsx";
 
 /** Each terminal's last query, so reopening its find bar shows it selected (herdr-app keeps one per terminal). */
 const queries = new Map<string, string>();
@@ -72,8 +73,8 @@ export function TerminalFind({ wt, address, scroll, written, opened, onClose }: 
   const [query, setQuery] = useState(() => queries.get(address) ?? "");
   // Each read of the scroll state (after a scroll or a write) draws again; only changed cells or a new query search again.
   const box = useScrollState(scroll).view?.box ?? null;
-  const cache = useRef(new MatchCache());
-  const matches = box === null ? [] : cache.current.get(written.current, query, (next) => search(wt, next));
+  const [cache] = useState(() => new MatchCache());
+  const matches = box === null ? [] : cache.get(written.current, query, (next) => search(wt, next));
   const [current, setCurrent] = useState<number | null>(() =>
     box === null ? null : matchAtOrBefore(search(wt, query), bottomRow(box)),
   );
@@ -109,7 +110,8 @@ export function TerminalFind({ wt, address, scroll, written, opened, onClose }: 
               key={mark.key}
               aria-hidden
               data-find-match={mark.current ? "current" : ""}
-              className={`pointer-events-none absolute ${mark.current ? FIND_CURRENT_CLASS : FIND_MATCH_CLASS}`}
+              // z-1: over the terminal's scroller, which is painted above the pane's other content (styles.css).
+              className={`pointer-events-none absolute z-1 ${mark.current ? FIND_CURRENT_CLASS : FIND_MATCH_CLASS}`}
               style={{ left: mark.left, top: mark.top, width: mark.width, height: mark.height }}
             />
           ))}

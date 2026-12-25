@@ -4,7 +4,7 @@ import { useT } from "../i18n.ts";
 import { cn } from "../lib/cn.ts";
 import { Button } from "./button.tsx";
 import { IconButton } from "./icon-button.tsx";
-import { fieldLabelClass, inputClass } from "./input.tsx";
+import { fieldLabelClass, inputClass } from "./control-styles.ts";
 import { Notice } from "./notice.tsx";
 import { Spinner } from "./spinner.tsx";
 import { VOICE_ERROR_COPY, type VoiceError } from "./voice-copy.ts";
@@ -57,8 +57,7 @@ const WRAP_ACTIONS = "coarse:flex-wrap [&>div:last-child]:coarse:w-full [&>div:l
 /** Dictation for a terminal: docked where the key bar sits on phones, and under the focused pane on desktop. */
 export function VoiceStrip(props: VoiceStripProps) {
   const t = useT();
-  const { state, target, language, onCancel, onStop, onType, onRetry, onEdit, onAllow, onDevice, className } = props;
-  const focusTranscript = props.focusTranscript ?? false;
+  const { state, target, language, onCancel, onAllow, onDevice, className } = props;
   const transcriptId = useId();
   const shell = cn(
     "flex shrink-0 flex-col gap-2 border-t border-border bg-chrome px-2 pt-2 pb-[max(0.5rem,var(--safe-bottom))]",
@@ -69,11 +68,6 @@ export function VoiceStrip(props: VoiceStripProps) {
     event.stopPropagation();
     onCancel?.();
   };
-  const close = (label = t("Close")) => (
-    <Button variant="ghost" size="sm" onClick={onCancel}>
-      {label}
-    </Button>
-  );
   const frame = (body: ReactNode) => (
     <section
       aria-label={t("Dictation into {target}", { target })}
@@ -88,7 +82,12 @@ export function VoiceStrip(props: VoiceStripProps) {
 
   if (state.kind === "unavailable") {
     return frame(
-      <Notice tone="info" title={t("Dictation isn't available here")} actions={close()} className={WRAP_ACTIONS}>
+      <Notice
+        tone="info"
+        title={t("Dictation isn't available here")}
+        actions={cancelButton(onCancel, t("Close"))}
+        className={WRAP_ACTIONS}
+      >
         {state.why}
       </Notice>,
     );
@@ -101,7 +100,7 @@ export function VoiceStrip(props: VoiceStripProps) {
         className={WRAP_ACTIONS}
         actions={
           <>
-            {close(t("Not now"))}
+            {cancelButton(onCancel, t("Not now"))}
             {state.device ? (
               <Button variant="secondary" size="sm" onClick={onDevice}>
                 {t("On this device only")}
@@ -133,68 +132,57 @@ export function VoiceStrip(props: VoiceStripProps) {
       />,
     );
   }
-  if (state.kind === "error") {
-    const copy = VOICE_ERROR_COPY[state.reason];
-    return frame(
-      <Notice
-        tone={copy.tone}
-        title={copy.title(language)}
-        className={WRAP_ACTIONS}
-        actions={
-          <>
-            {close()}
-            {copy.retry ? (
-              <Button variant="secondary" size="sm" onClick={onRetry}>
-                {t("Try again")}
-              </Button>
-            ) : null}
-          </>
-        }
-      >
-        {copy.body(language)}
-        {state.detail === undefined ? null : (
-          <span data-voice-detail className="mt-1 block text-muted-foreground">
-            {t("The system reported {detail}.", { detail: state.detail })}
-          </span>
-        )}
-      </Notice>,
-    );
-  }
-  if (state.kind === "ready") {
-    const typed = state.transcript.trim() !== "";
-    return frame(
-      <>
-        <label className={cn("px-1", fieldLabelClass)} htmlFor={transcriptId}>
-          {t("Transcript for {target}", { target })}
-        </label>
-        <p role="status" className="sr-only">
-          {t("Transcript ready. Edit it, then type it into {target}.", { target })}
-        </p>
-        <textarea
-          id={transcriptId}
-          rows={2}
-          autoFocus={focusTranscript}
-          value={state.transcript}
-          onChange={(event) => onEdit?.(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && typed) onType?.();
-          }}
-          className={cn(inputClass, "h-auto resize-none py-1.5 leading-normal")}
-        />
-        <p className="px-1 text-prose text-pretty text-muted-foreground">
-          {t("Types at the cursor. Return in the terminal sends it.")}
-        </p>
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={onCancel} className="coarse:flex-1">
-            {t("Discard")}
-          </Button>
-          <Button variant="primary" size="sm" disabled={!typed} onClick={onType} className="coarse:flex-[2]">
-            {t("Type into {target}", { target })}
-          </Button>
-        </div>
-      </>,
-    );
-  }
+  if (state.kind === "error") return frame(voiceFailure(props, state, t));
+  if (state.kind === "ready") return frame(transcriptEditor(props, transcriptId, state.transcript, t));
+  return frame(captureStatus(props, state, t));
+}
+
+function transcriptEditor(
+  { target, onType, onEdit, onCancel, focusTranscript = false }: VoiceStripProps,
+  transcriptId: string,
+  transcript: string,
+  t: ReturnType<typeof useT>,
+) {
+  const typed = transcript.trim() !== "";
+  return (
+    <>
+      <label className={cn("px-1", fieldLabelClass)} htmlFor={transcriptId}>
+        {t("Transcript for {target}", { target })}
+      </label>
+      <p role="status" className="sr-only">
+        {t("Transcript ready. Edit it, then type it into {target}.", { target })}
+      </p>
+      <textarea
+        id={transcriptId}
+        rows={2}
+        autoFocus={focusTranscript}
+        value={transcript}
+        onChange={(event) => onEdit?.(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && typed) onType?.();
+        }}
+        className={cn(inputClass, "h-auto resize-none py-1.5 leading-normal")}
+      />
+      <p className="px-1 text-prose text-pretty text-muted-foreground">
+        {t("Types at the cursor. Return in the terminal sends it.")}
+      </p>
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" size="sm" onClick={onCancel} className="coarse:flex-1">
+          {t("Discard")}
+        </Button>
+        <Button variant="primary" size="sm" disabled={!typed} onClick={onType} className="coarse:flex-[2]">
+          {t("Type into {target}", { target })}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function captureStatus(
+  { target, language, onCancel, onStop }: VoiceStripProps,
+  state: Extract<VoiceState, { readonly kind: "preparing" | "listening" | "transcribing" }>,
+  t: ReturnType<typeof useT>,
+) {
   const listening = state.kind === "listening";
   const status =
     state.kind === "preparing"
@@ -202,7 +190,7 @@ export function VoiceStrip(props: VoiceStripProps) {
       : listening
         ? t("Listening · {language}", { language })
         : t("Transcribing for {target}…", { target });
-  return frame(
+  return (
     <>
       <p className="flex items-center justify-between px-1 text-prose text-muted-foreground">
         <span role="status">{status}</span>
@@ -245,6 +233,46 @@ export function VoiceStrip(props: VoiceStripProps) {
           </Button>
         )}
       </div>
-    </>,
+    </>
+  );
+}
+
+function voiceFailure(
+  { language, onCancel, onRetry }: VoiceStripProps,
+  state: Extract<VoiceState, { readonly kind: "error" }>,
+  t: ReturnType<typeof useT>,
+) {
+  const copy = VOICE_ERROR_COPY[state.reason];
+  return (
+    <Notice
+      tone={copy.tone}
+      title={copy.title(language)}
+      className={WRAP_ACTIONS}
+      actions={
+        <>
+          {cancelButton(onCancel, t("Close"))}
+          {copy.retry ? (
+            <Button variant="secondary" size="sm" onClick={onRetry}>
+              {t("Try again")}
+            </Button>
+          ) : null}
+        </>
+      }
+    >
+      {copy.body(language)}
+      {state.detail === undefined ? null : (
+        <span data-voice-detail className="mt-1 block text-muted-foreground">
+          {t("The system reported {detail}.", { detail: state.detail })}
+        </span>
+      )}
+    </Notice>
+  );
+}
+
+function cancelButton(onCancel: VoiceStripProps["onCancel"], label: string) {
+  return (
+    <Button variant="ghost" size="sm" onClick={onCancel}>
+      {label}
+    </Button>
   );
 }

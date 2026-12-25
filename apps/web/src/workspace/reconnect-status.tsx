@@ -1,11 +1,14 @@
 import type { DirectTransport } from "@doriface/protocol";
 import { INDICATOR_MIN_MS, type ShowTiming, Spinner, StatusBarItem, t, useShownAfter, useT } from "@doriface/ui";
 import { Cable, Globe, WifiOff } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import type { HcConnection } from "@doriface/client";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ConnectionPath } from "../connection/connect.ts";
 import type { DirectReason } from "../connection/direct-attempt.ts";
+import { useCutOff } from "../roster/line-wait.ts";
 import { hostFailure } from "../connection/host-failure.ts";
-import { type ConnectionSettings, staysOnThisComputer } from "../connection/settings.ts";
+import { type ConnectionNotice, reconnectingLabel, reconnectingTo, showsConnected } from "./connection-notices.ts";
+import { heldOffline } from "../connection/settings.ts";
 import { connectionStore, type ConnectionState, useConnection } from "../connection/store.ts";
 import { useOnline } from "../pwa/use-online.ts";
 import {
@@ -14,6 +17,8 @@ import {
   transportShortLabel,
   transportWord,
 } from "../settings/session-path.ts";
+import { useMachineLine } from "../terminal/use-machine-line.ts";
+import { machineOf } from "./model.ts";
 import { HostDownHelp } from "./host-down-help.tsx";
 import { PHONE_LINE, PHONE_LINE_TEXT } from "./phone-line.ts";
 
@@ -27,39 +32,13 @@ function useSecondsUntil(at: number | null, longest: number): number | null {
   return at === null ? null : Math.max(1, Math.min(longest, Math.ceil((at - now) / 1000)));
 }
 
-export interface ConnectionNotice {
-  /** The short words: a status bar item. */
-  readonly label: string;
-  /** The whole sentence: a tooltip, or the phone terminal's notice line. */
-  readonly detail: string;
-  /** Offline waits on the network, not on a timer: a still glyph, not a spinner. */
-  readonly offline: boolean;
-}
-
-/**
- * The machine the workspace reconnects to, named while it reaches more than one (#2464): a paired member that drops is
- * said by name, and the view stays on it. One host has no other to be told apart from, so it is not named.
- */
-export const reconnectingTo = (settings: Pick<ConnectionSettings, "members" | "hostName">): string =>
-  settings.members.length > 1 ? settings.hostName : "";
-
-/** The short words while the link is redialed: `Reconnecting to studio in 4 s`, or without a name or a countdown. */
-export function reconnectingLabel(machine: string, seconds: number | null): string {
-  if (machine === "") {
-    return seconds === null ? t("Reconnecting…") : t("Reconnecting in {seconds} s", { seconds });
-  }
-  return seconds === null
-    ? t("Reconnecting to {machine}…", { machine })
-    : t("Reconnecting to {machine} in {seconds} s", { machine, seconds });
-}
-
 /**
  * How long a lost link goes unsaid, and how long its notice then stays. The page keeps the screen it had, resumes the
  * session by itself and reads back what it missed (history-backfill.ts), so a blip, a handover or a host restart needs
  * nothing from the person and says nothing. Only an outage past 10 s is said, in one small item outside the terminal,
  * and half a second on screen keeps it from blinking (#2853, #2033).
  */
-export const LINK_NOTICE_TIMING: ShowTiming = { delayMs: 10_000, minMs: INDICATOR_MIN_MS };
+const LINK_NOTICE_TIMING: ShowTiming = { delayMs: 10_000, minMs: INDICATOR_MIN_MS };
 
 /**
  * What to say about the workspace's connection while it is not usable, or null while it is: said only once the link
@@ -69,20 +48,24 @@ export const LINK_NOTICE_TIMING: ShowTiming = { delayMs: 10_000, minMs: INDICATO
 export function useConnectionNotice(): ConnectionNotice | null {
   const notice = useCurrentNotice();
   const shown = useOutageShown("link", notice === null ? null : "link");
-  const last = useRef<ConnectionNotice | null>(null);
-  if (notice !== null) last.current = notice;
-  return shown ? (notice ?? last.current) : null;
+  return useHeldNotice(notice, shown);
 }
 
 /**
  * The machine of the terminal in view while its line has been down for {@link LINK_NOTICE_TIMING}, else null: hc
  * redials by itself and the keys typed meanwhile wait for it, so a line back within that time says nothing.
  */
-export function useAwayShown(away: string | null): string | null {
+function useAwayShown(away: string | null): string | null {
   const shown = useOutageShown("machine", away);
-  const last = useRef<string | null>(null);
-  if (away !== null) last.current = away;
-  return shown ? (away ?? last.current) : null;
+  return useHeldNotice(away, shown);
+}
+
+function useHeldNotice<T>(notice: T | null, shown: boolean): T | null {
+  const last = useRef<T | null>(null);
+  useLayoutEffect(() => {
+    if (notice !== null) last.current = notice;
+  }, [notice]);
+  return shown ? (notice ?? last.current) : null;
 }
 
 /** An outage is due once past its delay: then it shows at once, and stays its minimum. */
@@ -121,7 +104,7 @@ function useCurrentNotice(): ConnectionNotice | null {
   const online = useOnline();
   const failed = state.phase === "failed" ? state : null;
   const seconds = useSecondsUntil(failed?.retryAt ?? null, Math.ceil((failed?.retryInMs ?? 0) / 1000));
-  if (!online && !staysOnThisComputer(connectionStore.settings))
+  if (heldOffline(online, connectionStore.settings, false))
     return {
       label: tr("Offline"),
       detail: tr("Offline. Reconnects when the network is back."),
@@ -154,10 +137,36 @@ function useCurrentNotice(): ConnectionNotice | null {
  * The added machine the terminal in view runs on, while its line is down: keys typed meanwhile wait for it (HeldInput,
  * #1489). Said beside the terminal, in the status bar or the phone's line, never drawn over its output (#2464).
  */
-const machineNotice = (machine: string, why: string | null): ConnectionNotice => {
-  const sentence = t("Reconnecting to {name}. Your typing will be sent.", { name: machine });
+const machineNotice = (away: MachineAway, why: string | null): ConnectionNotice => {
+  if (away.offline) {
+    const detail = t("Offline. Reconnects to {name} when the network is back. Your typing will be sent.", {
+      name: away.machine,
+    });
+    return { label: t("Offline"), detail, offline: true };
+  }
+  const sentence = t("Reconnecting to {name}. Your typing will be sent.", { name: away.machine });
   return { label: sentence, detail: why ?? sentence, offline: false };
 };
+
+/** The added machine of the terminal in view while it cannot be reached, and whether a lost network is why. */
+export interface MachineAway {
+  readonly machine: string;
+  readonly offline: boolean;
+}
+
+/**
+ * The added machine of the terminal in view while it cannot be reached, past {@link LINK_NOTICE_TIMING}: its line is
+ * down, or the network is gone. That line crosses the network even when the workspace's own link stays on this computer,
+ * so a loopback workspace says Offline for it under the same rule as every other link (heldOffline, #2283).
+ */
+export function useMachineAway(connection: HcConnection, address: string, shown: boolean): MachineAway | null {
+  const online = useOnline();
+  const lineDown = useMachineLine(connection, address, shown);
+  const machine = shown ? (machineOf(address) ?? null) : null;
+  const offline = machine !== null && heldOffline(online, connectionStore.settings, true);
+  const away = useAwayShown(offline ? machine : lineDown);
+  return away === null ? null : { machine: away, offline };
+}
 
 const glyph = (notice: ConnectionNotice, box: "size-3.5" | "size-4") => (
   <span className={`flex shrink-0 items-center justify-center ${box}`}>
@@ -185,9 +194,9 @@ export function ReconnectStatus() {
  * The status bar item while the focused terminal's machine line is down (useMachineLine names that machine); past the
  * grace its tooltip says why it is not back yet (`why`, machine-down.tsx), while hc keeps redialing by itself.
  */
-export function MachineLineStatus({ machine, why }: { readonly machine: string; readonly why: string | null }) {
+export function MachineLineStatus({ away, why }: { readonly away: MachineAway; readonly why: string | null }) {
   useT();
-  const notice = machineNotice(machine, why);
+  const notice = machineNotice(away, why);
   return (
     <span role="status" className="flex min-w-0" title={notice.detail}>
       <StatusBarItem icon={glyph(notice, "size-3.5")}>
@@ -211,19 +220,17 @@ export function MachineOfflineStatus({ machine }: { readonly machine: string }) 
   );
 }
 
-/** Connected is the open session's baseline only while no notice (Reconnecting, Offline) applies. */
-export const showsConnected = (phase: string, notice: ConnectionNotice | null): boolean =>
-  phase === "open" && notice === null;
-
 /**
  * The bar's quiet baseline while the session is open and nothing is wrong (#1456): a change to Reconnecting or Offline
- * then reads against it. Exactly one connection item shows at a time, since this one gives way to ReconnectStatus.
+ * then reads against it. At most one connection item shows at a time: this one goes when the line looks down (#5135), and
+ * ReconnectStatus comes once the outage has lasted its 10 s.
  */
 export function ConnectedStatus() {
   const tr = useT();
   const state = useConnection();
   const notice = useConnectionNotice();
-  if (!showsConnected(state.phase, notice)) return null;
+  const cutOff = useCutOff();
+  if (cutOff !== null || !showsConnected(state.phase, notice)) return null;
   return (
     <span data-connected className="flex shrink-0">
       <StatusBarItem icon={<span aria-hidden className="size-1.5 shrink-0 rounded-full bg-online" />}>

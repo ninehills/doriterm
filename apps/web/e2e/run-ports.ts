@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { BAD_PORTS } from "./bad-ports.ts";
 import { bandOutside, ephemeralRange } from "./ephemeral-range.ts";
 import { HOST_BLOCK, PORT_TRY_LIMIT } from "./port-block.ts";
 import { type ClaimOwner, claimBlock, ownerFor, releaseClaims } from "./port-claims.ts";
@@ -12,7 +13,8 @@ export const E2E_RUN_ID_ENV = "DORIFACE_E2E_RUN_ID";
 // Binds HOST_BLOCK + 2 consecutive free ports from a random base in [E2E_PORT_LOW, E2E_PORT_HIGH], then releases them
 // for this run's servers: the block for the worker hosts, then one for the web server and one for the layout host.
 // Prints them as JSON. The band lies outside the ephemeral range (#862): a port from port 0 is one the OS also hands to
-// outgoing connections, and one of those took a worker host's port between this pick and the host's listen.
+// outgoing connections, and one of those took a worker host's port between this pick and the host's listen. A base whose
+// block holds a port browsers refuse (E2E_BAD_PORTS, #3810) is never picked: no page could load from that server.
 const PICK = `
 const net = require("node:net");
 const block = Number(process.env.E2E_HOST_BLOCK);
@@ -20,6 +22,11 @@ const need = block + 2;
 const low = Number(process.env.E2E_PORT_LOW);
 const high = Number(process.env.E2E_PORT_HIGH);
 const limit = Number(process.env.E2E_PORT_TRIES);
+const bad = (process.env.E2E_BAD_PORTS || "").split(",").filter((port) => port !== "").map(Number);
+const bases = [];
+for (let base = low; base + need - 1 <= high; base++) {
+  if (bad.every((port) => port < base || port >= base + need)) bases.push(base);
+}
 const listen = (port) => new Promise((resolve) => {
   const server = net.createServer();
   server.once("error", () => resolve(undefined));
@@ -28,8 +35,8 @@ const listen = (port) => new Promise((resolve) => {
 (async () => {
   const tried = [];
   let held = [];
-  for (let tries = 0; tries < limit && held.length === 0; tries++) {
-    const base = low + Math.floor(Math.random() * (high - low - need + 2));
+  for (let tries = 0; tries < limit && held.length === 0 && bases.length > 0; tries++) {
+    const base = bases[Math.floor(Math.random() * bases.length)];
     const first = await listen(base);
     if (first === undefined) {
       tried.push({ base, blocked: 0 });
@@ -124,6 +131,7 @@ export function ensureRunPorts(options: RunPortOptions = {}): void {
         E2E_PORT_LOW: String(band.first),
         E2E_PORT_HIGH: String(band.last),
         E2E_PORT_TRIES: String(PORT_TRY_LIMIT),
+        E2E_BAD_PORTS: BAD_PORTS.join(","),
       },
       encoding: "utf8",
     });

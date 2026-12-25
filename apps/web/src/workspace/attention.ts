@@ -1,6 +1,7 @@
 import type { Terminal } from "@doriface/protocol";
-import type { AgentStatus } from "@doriface/ui";
+import { type AgentStatus, statusRank } from "@doriface/ui";
 import type { Seen } from "../layout/view.ts";
+import { agentKind } from "./agent-kind.ts";
 
 /**
  * A terminal as the workspace shows it: hc's terminal, plus the marks this client adds. `offline` is a machine that
@@ -19,17 +20,34 @@ const OSC_STATES: Readonly<Record<string, AgentStatus>> = {
 
 /**
  * The one status selector every surface uses (sidebar section, pane chip, tab glyph, space attention).
- * A program that never reported OSC 7501, or reported a word outside the protocol's, reads as idle; one on a machine
- * that cannot be reached reads as unknown; and a finish this screen has already been shown reads idle, since herdr-app's
- * `done` is "finished while the user wasn't looking" (#611).
+ * The root 7501 record decides, except that another record of the program's (a tool or a sub-agent reporting under its
+ * own id) that is working or needs the person raises it: hc keeps those beside the root, never in its place, so an
+ * agent whose tool reports on its own record is at work while its root still reads idle (#3539). A program that
+ * reported a word outside the protocol's reads as idle; a known agent that has sent no report at all reads as unknown,
+ * since nothing says whether it works or waits (#3539); one on a machine that cannot be reached reads as unknown; and a
+ * finish this screen has already been shown reads idle, since herdr-app's `done` is "finished while the user wasn't
+ * looking" (#611).
  */
 export function agentStatus(terminal: Session): AgentStatus {
   if (terminal.state === "finished") return terminal.seen === true ? "idle" : "done";
   if (terminal.offline === true) return "unknown";
-  const word = terminal.status?.state;
-  const status = word !== undefined && Object.hasOwn(OSC_STATES, word) ? (OSC_STATES[word] ?? "idle") : "idle";
-  return status === "done" && terminal.seen === true ? "idle" : status;
+  const root = wordOf(terminal.status?.state);
+  let raised: AgentStatus = root ?? "idle";
+  for (const record of Object.values(terminal.records ?? {})) {
+    const word = wordOf(record.state);
+    if (word !== null && RAISES.has(word) && statusRank(word) < statusRank(raised)) raised = word;
+  }
+  if (root === null && raised === "idle" && terminal.reported !== true && agentKind(terminal) !== null)
+    return "unknown";
+  return raised === "done" && terminal.seen === true ? "idle" : raised;
 }
+
+/** The words another record raises an agent to: it is at work, or it needs the person. */
+const RAISES: ReadonlySet<AgentStatus> = new Set(["blocked", "working"]);
+
+/** A 7501 word as a status: null when there is none, idle for a word outside the protocol's. */
+const wordOf = (word: string | undefined): AgentStatus | null =>
+  word === undefined ? null : Object.hasOwn(OSC_STATES, word) ? (OSC_STATES[word] ?? "idle") : "idle";
 
 /**
  * Which finish of a terminal is asking for the person, as the screen that looks at it records having seen that: the turn
@@ -79,6 +97,13 @@ export function someoneElseNeedsYou(terminals: readonly Session[], inView: strin
 
 /** A live terminal whose agent needs the person: what "N needs you" counts and opens. */
 const waitsForYou = (terminal: Session): boolean => terminal.state === "live" && agentStatus(terminal) === "blocked";
+
+/** Live agents blocked on a question, counted for the phone tab bar and the space in view. */
+export function needsYouCount(terminals: readonly Session[]): number {
+  let count = 0;
+  for (const terminal of terminals) if (waitsForYou(terminal)) count += 1;
+  return count;
+}
 
 /** How many terminals other than `inView` need you: the phone session sheet's next-agent count (#1467). */
 export function waitingBesides(terminals: readonly Session[], inView: string): number {

@@ -71,6 +71,15 @@ const ROWS: readonly SettingHit[] = [
     "后台运行",
     "托盘",
   ]),
+  row("general", "setting-native-surfaces", "Draw omo natively", "Shows omo's conversation as native text and panels", [
+    "omo",
+    "native",
+    "surface",
+    "panels",
+    "dsp",
+    "原生",
+    "面板",
+  ]),
   row("general", "setting-install", "Install Doriterm", "As an app on this device", [
     "install",
     "app",
@@ -99,6 +108,21 @@ const ROWS: readonly SettingHit[] = [
     "更新",
     "更新通道",
     "检查更新",
+  ]),
+  row(
+    "general",
+    "setting-auto-install",
+    "Install updates automatically",
+    "Restart into downloaded updates while away",
+    ["auto", "automatic", "update", "install", "idle", "自动更新", "自动安装", "更新"],
+  ),
+  row("general", "setting-core-update", "herdr-core", "Check for and install newer herdr-core on this computer", [
+    "herdr-core",
+    "core",
+    "update",
+    "kernel",
+    "内核",
+    "更新",
   ]),
   row("general", "setting-guide", "Getting started", "The first-run guide", ["guide", "tour", "引导", "入门", "新手"]),
   row("general", "setting-timings", "Timings on this device", "How long taps, terminals and loads took here", [
@@ -140,6 +164,13 @@ const ROWS: readonly SettingHit[] = [
     "舒适",
     "宽松",
   ]),
+  row(
+    "appearance",
+    "setting-appearance-window-opacity",
+    "Window opacity",
+    "How much the workspace covers the system material behind the window",
+    ["opacity", "window", "transparency", "material", "vibrancy", "不透明度", "透明度", "窗口透明"],
+  ),
   row("appearance", "setting-appearance-animation", "Animation", "Motion speed and reduced motion", [
     "animation",
     "motion",
@@ -175,6 +206,13 @@ const ROWS: readonly SettingHit[] = [
     "Show typing before the host echoes it",
     "Predictive typing on slow links",
     ["predict", "local echo", "latency", "typing", "预测", "预测输入", "本地回显", "延迟", "打字"],
+  ),
+  row(
+    "terminal",
+    "terminal-lineloading-limit",
+    "Line loading limit",
+    "Maximum scrollback lines loaded at once per batch when opening a terminal",
+    ["lineloading-limit", "scrollback", "history", "batch", "行加载", "回滚", "历史行"],
   ),
   row("device", "setting-pair-device", "Pair a device", "Pair a phone or computer with this host", [
     "pair a device",

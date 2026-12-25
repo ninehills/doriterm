@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_RELAY_URL, DEFAULT_SETTINGS, loadSettings, saveSettings, staysOnThisComputer } from "./settings.ts";
+import {
+  DEFAULT_RELAY_URL,
+  DEFAULT_SETTINGS,
+  heldOffline,
+  loadSettings,
+  saveSettings,
+  staysOnThisComputer,
+} from "./settings.ts";
 
 test.each([
   ["ws://127.0.0.1:7766/v1/hc", true],
@@ -16,6 +23,29 @@ test.each([
 
 test("a relay link never stays on this computer", () => {
   expect(staysOnThisComputer({ ...DEFAULT_SETTINGS, loopbackUrl: "ws://127.0.0.1:7766/v1/hc" })).toBe(false);
+});
+
+describe("a lost network holds the links in use that need it (#2283)", () => {
+  const loopback = { ...DEFAULT_SETTINGS, mode: "loopback" as const, loopbackUrl: "ws://127.0.0.1:7766/v1/hc" };
+  const relay = { ...DEFAULT_SETTINGS, loopbackUrl: "ws://127.0.0.1:7766/v1/hc" };
+
+  test("a loopback workspace showing a terminal on an added machine is offline: that machine's line needs the network", () => {
+    expect(heldOffline(false, loopback, true)).toBe(true);
+  });
+
+  test("a loopback workspace showing only this computer's terminals is not: its link needs no network", () => {
+    expect(heldOffline(false, loopback, false)).toBe(false);
+  });
+
+  test("a relay workspace is offline whatever it shows", () => {
+    expect(heldOffline(false, relay, false)).toBe(true);
+    expect(heldOffline(false, relay, true)).toBe(true);
+  });
+
+  test("with the network up nothing is held", () => {
+    expect(heldOffline(true, loopback, true)).toBe(false);
+    expect(heldOffline(true, relay, false)).toBe(false);
+  });
 });
 
 /** A Storage holding one saved connection, as a browser that once had a custom relay typed in would. */
@@ -35,6 +65,10 @@ const CUSTOM = { ...DEFAULT_SETTINGS, relayUrl: "wss://relay.custom.invalid", ho
 const PLAINTEXT = { ...DEFAULT_SETTINGS, relayUrl: "ws://127.0.0.1:9999", hostId: "h", hostKey: "k" };
 /** A file written before the roster existed: its one host becomes a roster of one, selected. */
 const CUSTOM_ROSTER = { ...CUSTOM, members: [{ hostId: "h", hostName: "", hostKey: "k", directUrl: "" }] };
+
+test("the test runner defaults to the release relay policy even when it sets DEV", () => {
+  expect(loadSettings(saved(PLAINTEXT)).relayUrl).toBe(DEFAULT_RELAY_URL);
+});
 
 test("a release build keeps a valid wss relay address and rejects plaintext ws relays", () => {
   expect(loadSettings(saved(CUSTOM), { devBuild: false })).toEqual(CUSTOM_ROSTER);

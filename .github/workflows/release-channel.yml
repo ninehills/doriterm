@@ -3,9 +3,13 @@ name: Release channel
 # Moves a channel on dori.ninehills.tech (#1969, docs/releasing.md): head prints the pointer, promote sets the rollout of
 # the version the channel offers, rollback points the channel back at the version before while it still offers the one
 # named, and yank stops every feed, manifest and /dl link from naming a version while /v/<version>/ keeps serving it.
-# Each operation re-signs the host manifest. Runs only on dev, from the environment that holds the bucket-scoped R2 key
-# pair and the release signing key.
+# Each operation re-signs the host manifest; resign does only that. Every Monday a scheduled run re-signs both channels
+# on both targets, so the manifest a host reads is never more than about a week old (hosts note one older than 45 days
+# in their log). Runs only on dev, from the environment that holds the bucket-scoped R2 key pair and the release
+# signing key.
 on:
+  schedule:
+    - cron: "23 4 * * 1"
   workflow_dispatch:
     inputs:
       target:
@@ -19,7 +23,7 @@ on:
         default: stable
       operation:
         type: choice
-        options: [head, promote, rollback, yank]
+        options: [head, promote, rollback, yank, resign]
         default: head
       version:
         description: The version the operation names (promote, rollback, yank)
@@ -33,27 +37,31 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: release-channel-${{ inputs.target }}-${{ inputs.channel }}
-  cancel-in-progress: false
-
 env:
-  BUN_VERSION: 1.4.5
+  BUN_VERSION: 1.5.0
 
 jobs:
   channel:
-    name: Channel ${{ inputs.operation }}
+    name: Channel ${{ github.event_name == 'schedule' && 'resign' || inputs.operation }} (${{ matrix.target }} ${{ matrix.channel }})
     if: github.ref == 'refs/heads/dev'
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ github.event_name == 'schedule' && fromJSON('["staging","production"]') || fromJSON(format('["{0}"]', inputs.target)) }}
+        channel: ${{ github.event_name == 'schedule' && fromJSON('["stable","beta"]') || fromJSON(format('["{0}"]', inputs.channel)) }}
+    concurrency:
+      group: release-channel-${{ matrix.target }}-${{ matrix.channel }}
+      cancel-in-progress: false
     # A GitHub-hosted runner: this job holds the bucket keys and the release signing key, so it does no build and
     # installs only what release-r2.ts imports (@doriface/crypto), without install scripts (#3832).
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: ${{ inputs.target == 'production' && 'release-mirror' || 'release-mirror-staging' }}
+    environment: ${{ matrix.target == 'production' && 'release-mirror' || 'release-mirror-staging' }}
     env:
-      BUCKET: ${{ inputs.target == 'production' && 'doriterm-releases' || 'doriterm-releases-staging' }}
-      ORIGIN: ${{ inputs.target == 'production' && 'https://dori.ninehills.tech' || 'https://staging.dori.ninehills.tech' }}
-      CHANNEL: ${{ inputs.channel }}
-      OPERATION: ${{ inputs.operation }}
+      BUCKET: ${{ matrix.target == 'production' && 'doriterm-releases' || 'doriterm-releases-staging' }}
+      ORIGIN: ${{ matrix.target == 'production' && 'https://dori.ninehills.tech' || 'https://staging.dori.ninehills.tech' }}
+      CHANNEL: ${{ matrix.channel }}
+      OPERATION: ${{ github.event_name == 'schedule' && 'resign' || inputs.operation }}
       VERSION: ${{ inputs.version }}
       PERCENT: ${{ inputs.percent }}
     steps:

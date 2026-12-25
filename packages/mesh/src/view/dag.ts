@@ -67,6 +67,7 @@ export class Dag {
   readonly history: History;
   readonly #past = new Map<string, ReadonlySet<string>>();
   #index: Index | undefined;
+  #forked: ReadonlyMap<string, readonly (readonly string[])[]> | undefined;
 
   constructor(records: readonly Rec[], history = new History()) {
     this.byId = new Map(records.map((r) => [r.id, r]));
@@ -131,6 +132,25 @@ export class Dag {
   common(a: string, b: string): PastSet {
     if (this.#index === undefined) void this.index;
     return this.history.reach.common(a, b);
+  }
+
+  /**
+   * Each of `by`'s counters that more than one record of the DAG holds, as the ids holding it: a fork needs one. A
+   * signer without such a counter never forked, whatever set is asked about.
+   */
+  forkedCounters(by: string): readonly (readonly string[])[] {
+    if (this.#forked === undefined) {
+      const ids = new Map<string, Map<number, string[]>>();
+      for (const r of this.byId.values()) {
+        const counters = ids.get(r.by) ?? new Map<number, string[]>();
+        ids.set(r.by, counters);
+        counters.set(r.n, [...(counters.get(r.n) ?? []), r.id]);
+      }
+      this.#forked = new Map(
+        [...ids].map(([signer, counters]) => [signer, [...counters.values()].filter((held) => held.length > 1)]),
+      );
+    }
+    return this.#forked.get(by) ?? [];
   }
 
   /** id ∈ past(of). */

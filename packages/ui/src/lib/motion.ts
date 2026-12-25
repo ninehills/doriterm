@@ -145,6 +145,8 @@ export const motionTimings = (tokens: MotionTokens) => {
     settle: timing("settle", "standard"),
     /** A pane nudging toward an edge it cannot move focus past. */
     nudge: timing("micro", "out"),
+    /** A copied terminal selection's cells lighting once and fading (copy-pulse.ts, #3459 U6). */
+    copy: timing("standard", "out"),
   } as const satisfies Record<string, MotionTiming>;
 };
 

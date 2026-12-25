@@ -53,7 +53,8 @@ function anyRecordFromMemberStrangerOrForger(r: Rng, log: readonly Signed[], non
       return revoke(pick(r, [A, B, C]).pub, pick(r, ["revoke", "compromised"] as const));
     case 4: {
       const joiner = pick(r, joiners);
-      const card = signCard(cardBody(joiner, MESH, by.pub, r.next() < 0.2 ? AB_NONCE : nonce()), joiner.secret);
+      const reuse = r.next() < 0.2 && by === A;
+      const card = signCard(cardBody(joiner, MESH, by.pub, reuse ? AB_NONCE : nonce()), joiner.secret);
       return signRecord({ v: 2, mesh: MESH, type: "admit", by: by.pub, n, prev, subject: { card } }, by.secret);
     }
     case 5: {

@@ -15,7 +15,7 @@ export function useMeshOffline(uplink: MeshUplink | undefined): MeshUplink | nul
   return uplink;
 }
 
-export function meshOfflineDetail(uplink: MeshUplink, now: number): string {
+function meshOfflineDetail(uplink: MeshUplink, now: number): string {
   const age = formatAge(Date.parse(uplink.since), now);
   const head =
     uplink.reason === null
